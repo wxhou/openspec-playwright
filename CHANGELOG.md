@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - 站点的语言与规范切换在选中右侧选项时，选中框左侧的强调色边框不再缺失
+- API 项目重跑 `init --no-frontend` 时遵循 minimal 模式，不再被 API 目标强制为 frontend
+- API 项目配合 `--auto-pipeline` 时在写入前报错，不再生成带浏览器安装、Gate 步骤缺失 token 的工作流
+- API 模板在设置 `BASE_URL` 时不再启动本地 `webServer`，远程 API 不会等待本地服务超时
 
 ## [0.3.126] - 2026-11-28
 

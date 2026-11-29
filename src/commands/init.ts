@@ -581,7 +581,9 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     miniSignal,
   });
   let mode: "frontend" | "minimal" =
-    target === "api" ? "frontend" : resolveInitMode(options, frontendSignal);
+    target === "api" && options.frontend !== false
+      ? "frontend"
+      : resolveInitMode(options, frontendSignal);
   // Interactive target menu: clean first scaffold, no target flags. An
   // injected prompt is the test seam and skips the TTY check.
   const selection = await resolveTargetSelection({
@@ -608,6 +610,14 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     target = selection.target;
     mode = selection.mode;
     selectionMade = true;
+  }
+  // The auto pipeline runs Playwright with browser installs and has no API
+  // variant; the CLI rejects the --api flag combination, but an API target
+  // resolved from disk reaches this point without it.
+  if (options.autoPipeline && target === "api") {
+    throw new Error(
+      "--auto-pipeline does not support the API target. Remove --auto-pipeline, or scaffold the Web or mini-program target instead.",
+    );
   }
   // Both guards only matter when this run writes a Playwright scaffold; a
   // minimal-mode refresh touches neither target's files.

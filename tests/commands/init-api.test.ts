@@ -43,6 +43,7 @@ describe("API scaffold generation", () => {
     expect(config).not.toContain("chromium");
     expect(config).not.toContain("screenshot");
     expect(config).toContain("baseURL");
+    expect(config).toContain("scriptName && !process.env.BASE_URL");
 
     for (const file of ["seed.spec.ts", "api-client.ts", "test-data.ts", "README.md"]) {
       expect(existsSync(join(testsDir, file)), file).toBe(true);

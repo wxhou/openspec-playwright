@@ -78,6 +78,30 @@ describe("init target menu", () => {
     );
   });
 
+  it("honors --no-frontend in an existing API project", async () => {
+    await run("api");
+    const { init } = await import("../../src/commands/init.js");
+    await init(
+      { tools: "none", frontend: false },
+      { homeDir: join(dir, "home"), isTTY: false, stdinIsTTY: false },
+    );
+    expect(existsSync(join(dir, "tests", "README.md"))).toBe(true);
+  });
+
+  it("refuses --auto-pipeline on an API project before writing the pipeline", async () => {
+    await run("api");
+    const { init } = await import("../../src/commands/init.js");
+    await expect(
+      init(
+        { tools: "none", autoPipeline: true },
+        { homeDir: join(dir, "home"), isTTY: false, stdinIsTTY: false },
+      ),
+    ).rejects.toThrow(/--auto-pipeline does not support the API target/);
+    expect(
+      existsSync(join(dir, ".github", "workflows", "openspec-auto.yml")),
+    ).toBe(false);
+  });
+
   it("selecting the general option keeps a signal-hit project in minimal mode", async () => {
     writeFileSync(
       join(dir, "package.json"),

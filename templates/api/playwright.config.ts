@@ -34,14 +34,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
 
-  // Only start a local server when the project actually has one. A remote
-  // BASE_URL needs no webServer.
-  webServer: scriptName
-    ? {
-        command: `npm run ${scriptName}`,
-        url: baseURL,
-        timeout: 120000,
-        reuseExistingServer: !process.env.CI,
-      }
-    : undefined,
+  // Only start a local server when the project has one and no explicit
+  // BASE_URL points elsewhere; a remote BASE_URL needs no webServer.
+  webServer:
+    scriptName && !process.env.BASE_URL
+      ? {
+          command: `npm run ${scriptName}`,
+          url: baseURL,
+          timeout: 120000,
+          reuseExistingServer: !process.env.CI,
+        }
+      : undefined,
 });
