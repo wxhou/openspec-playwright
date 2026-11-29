@@ -1318,6 +1318,21 @@ export async function generateSeedTest(
     );
   }
 
+  // Generate test-data.ts
+  const testDataPath = join(testsDir, "test-data.ts");
+  if (existsSync(testDataPath)) {
+    console.log(chalk.gray("  - test-data.ts already exists, skipping"));
+  } else {
+    const testDataContent = await readFile(
+      TEMPLATE_DIR + "/test-data.ts",
+      "utf-8",
+    );
+    writeFileSync(testDataPath, testDataContent);
+    console.log(
+      chalk.green("  ✓ Generated: tests/playwright/test-data.ts"),
+    );
+  }
+
   console.log(
     chalk.gray("  (Customize BASE_URL and credentials for your app)"),
   );

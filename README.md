@@ -397,6 +397,25 @@ Auth variables are shown in the quick start above; `E2E_AUTH_CHECK_PATH` optiona
 
 In CI, set the `E2E_AUTH_*` values as repository variables; the workflow passes them to the test step. For multi-user CI, add the per-role credential pairs as secrets and forward them in the workflow env — the shipped workflow forwards only `E2E_USERNAME` / `E2E_PASSWORD`.
 
+### Test data isolation
+
+Web projects get `tests/playwright/test-data.ts`. Import its fixture from a spec in the same directory:
+
+```ts
+import { test, expect } from "./test-data";
+
+test("creates a fresh record", async ({ data }) => {
+  const name = data.unique("record"); // base + UUID, unique per attempt
+  data.onCleanup(async () => {
+    // TODO(user): delete the record through your API or UI
+  });
+  // TODO(user): create the record using `name`
+  expect(name.length).toBeGreaterThan(0);
+});
+```
+
+Cleanup runs in reverse registration order after each test, including when the test fails. Values are unique across parallel workers, retries, and machines. The helper does not create business objects or ship sample data — create them in the test with your own API or UI.
+
 ## Architecture
 
 <details>

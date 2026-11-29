@@ -343,6 +343,25 @@ export function miniProgramChecks(projectRoot: string): DoctorCheck[] {
   return checks;
 }
 
+/**
+ * Test-data helper check. Web only: the mini target uses wxa fixtures and
+ * has no test-data.ts. Missing is advisory, so `ok` stays true.
+ */
+export function testDataChecks(
+  target: ReturnType<typeof resolveProjectTarget>,
+  hasFile: boolean,
+): Array<{ category: string; name: string; ok: boolean; message: string }> {
+  if (target === "miniprogram") return [];
+  return [
+    {
+      category: "Test Data",
+      name: "test-data",
+      ok: true,
+      message: hasFile ? "found" : "not found (optional)",
+    },
+  ];
+}
+
 export async function doctor(options: DoctorOptions = {}) {
   const checks: Array<{
     category: string;
@@ -1050,6 +1069,11 @@ export async function doctor(options: DoctorOptions = {}) {
     ok: hasSeed,
     message: hasSeed ? "found" : "not found (optional)",
   });
+
+  // Test data helper — web target only; the mini target uses wxa fixtures.
+  checks.push(
+    ...testDataChecks(target, existsSync(join(testsDir, "test-data.ts"))),
+  );
 
   // App server detection (diagnostic only — not a prerequisite). The
   // mini-program target has no webServer: each worker starts its own

@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
 import {
   getAllAdapters,
+  getAdapter,
+  buildCommandMeta,
   slashCommandForAdapter,
   type EditorAdapter,
 } from "../src/commands/editors.js";
+import { bundledTemplatePath } from "../src/shared/drift.js";
 
 // The slash-command hint used to be an id whitelist inside the registry
 // ("claude" | "codebuddy" → colon). A new editor could join the registry
@@ -30,6 +34,24 @@ describe("slash-command form comes from the adapter", () => {
     for (const adapter of getAllAdapters("opsx")) {
       if (COLON_FORM.includes(adapter.id)) continue;
       expect(adapter.commandForm).toBe("hyphen");
+    }
+  });
+});
+
+describe("e2e command renders the test-data instruction in both styles", () => {
+  const body = readFileSync(bundledTemplatePath("templates/e2e-command.md"), "utf-8");
+  const paragraph = body.split("\n").find((line) => line.startsWith("**Test data**:"));
+
+  it("carries the same paragraph in 1.x and 2.x output", () => {
+    expect(paragraph).toBeTruthy();
+    for (const style of ["opsx", "openspec"] as const) {
+      const adapter = getAdapter("claude", style);
+      expect(adapter).toBeTruthy();
+      const rendered = adapter!.formatCommand(buildCommandMeta(body));
+      expect(rendered).toContain(paragraph!);
+      expect(rendered).toContain("tests/playwright/test-data.ts");
+      expect(rendered).toContain("data.unique");
+      expect(rendered).toContain("data.onCleanup");
     }
   });
 });

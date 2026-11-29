@@ -197,7 +197,7 @@ Create `openspec/changes/<name>/specs/playwright/test-plan.md`. Inputs: specs, a
 
 **State mutual exclusion**: before each test case, identify state boundaries and which elements disappear/appear. Assert mutual exclusion explicitly.
 
-**Test data**: each case prepares the data it needs and cleans up with the same mechanism (UI or API), in reverse order; use unique values per run and no dependence on another test's leftovers, so it can run alone, be retried, or run in parallel. Prefer API setup/cleanup when the UI path is not the behavior under test.
+**Test data**: import the fixture from `tests/playwright/test-data.ts` and use `data.unique(base)` for every generated value plus `data.onCleanup(fn)` for its cleanup. Each case prepares the data it needs and cleans up with the same mechanism (UI or API), in reverse order; use unique values per run and no dependence on another test's leftovers, so it can run alone, be retried, or run in parallel. Prefer API setup/cleanup when the UI path is not the behavior under test.
 
 **Idempotency**: If test-plan.md exists → read and supplement missing cases, never regenerate.
 

@@ -347,6 +347,25 @@ npx playwright test --project=setup
 
 CI 中把 `E2E_AUTH_*` 设为仓库变量；workflow 会将它们传给测试步骤。多用户 CI 需要把每个角色的凭据设为 secrets，并在 workflow env 中转发——内置 workflow 只转发 `E2E_USERNAME` / `E2E_PASSWORD`。
 
+### 测试数据隔离
+
+Web 项目会生成 `tests/playwright/test-data.ts`。在同目录的用例中导入该 fixture：
+
+```ts
+import { test, expect } from "./test-data";
+
+test("创建一条新记录", async ({ data }) => {
+  const name = data.unique("record"); // base + UUID，每次运行唯一
+  data.onCleanup(async () => {
+    // TODO(user)：通过你的 API 或界面删除这条记录
+  });
+  // TODO(user)：使用 name 创建记录
+  expect(name.length).toBeGreaterThan(0);
+});
+```
+
+清理按注册的逆序在每个用例结束后执行，用例失败时也会执行。生成值在并行 worker、重试与跨机器场景下唯一。该模板不创建业务对象、也不内置示例数据——请在测试中用你自己的 API 或界面创建。
+
 ## 架构
 
 <details>

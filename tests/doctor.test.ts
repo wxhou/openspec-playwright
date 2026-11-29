@@ -1,4 +1,29 @@
 import { describe, it, expect } from "vitest";
+import { testDataChecks } from "../src/commands/doctor.js";
+
+// ─── Test-data helper check ──────────────────────────────────────────────────
+
+describe("testDataChecks", () => {
+  it("web + missing → advisory, still ok", () => {
+    const [check] = testDataChecks("web", false);
+    expect(check).toEqual({
+      category: "Test Data",
+      name: "test-data",
+      ok: true,
+      message: "not found (optional)",
+    });
+  });
+
+  it("web + found → found", () => {
+    const [check] = testDataChecks("web", true);
+    expect(check.ok).toBe(true);
+    expect(check.message).toBe("found");
+  });
+
+  it("miniprogram → no check", () => {
+    expect(testDataChecks("miniprogram", false)).toEqual([]);
+  });
+});
 
 // ─── Doctor check logic tests ─────────────────────────────────────────────────
 // Test the structured data that doctor collects (pure logic, no mocks needed)
