@@ -1,17 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { testDataChecks } from "../src/commands/doctor.js";
+import { testDataChecks, isOptionalCheck } from "../src/commands/doctor.js";
 
 // ─── Test-data helper check ──────────────────────────────────────────────────
 
 describe("testDataChecks", () => {
-  it("web + missing → advisory, still ok", () => {
+  it("web + missing → not ok but optional, so it stays advisory", () => {
     const [check] = testDataChecks("web", false);
     expect(check).toEqual({
       category: "Test Data",
       name: "test-data",
-      ok: true,
+      ok: false,
       message: "not found (optional)",
     });
+    expect(isOptionalCheck("test-data")).toBe(true);
   });
 
   it("web + found → found", () => {

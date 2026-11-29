@@ -463,6 +463,23 @@ describe("update.ts: drift-aware no-op", () => {
     syncProjectTemplates(tmpDir, tmpDir);
     expect(readFileSync(dest, "utf-8")).toBe("# Test Plan playbook v2");
   });
+
+  it("test-data.ts is backfilled when missing and never overwrites edits", async () => {
+    const { syncProjectTemplates } = await import("../src/commands/update.js");
+
+    const src = join(tmpDir, "templates", "test-data.ts");
+    mkdirSync(join(tmpDir, "templates"), { recursive: true });
+    writeFileSync(src, "export const test = 1;\n");
+
+    syncProjectTemplates(tmpDir, tmpDir);
+    const dest = join(testsDir, "test-data.ts");
+    expect(readFileSync(dest, "utf-8")).toBe("export const test = 1;\n");
+
+    writeFileSync(dest, "// customized\n");
+    writeFileSync(src, "export const test = 2;\n");
+    syncProjectTemplates(tmpDir, tmpDir);
+    expect(readFileSync(dest, "utf-8")).toBe("// customized\n");
+  });
 });
 
 describe("update.ts: --no-mcp registered + --no-cli recursion", () => {

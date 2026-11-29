@@ -51,6 +51,7 @@ const OPTIONAL_NAMES = new Set([
   "auth-setup",
   "storage-state",
   "seed",
+  "test-data",
   "dev-script",
   "base-url",
   "reachable",
@@ -345,7 +346,7 @@ export function miniProgramChecks(projectRoot: string): DoctorCheck[] {
 
 /**
  * Test-data helper check. Web only: the mini target uses wxa fixtures and
- * has no test-data.ts. Missing is advisory, so `ok` stays true.
+ * has no test-data.ts. Optional, so a missing file is a warning, not a failure.
  */
 export function testDataChecks(
   target: ReturnType<typeof resolveProjectTarget>,
@@ -356,7 +357,7 @@ export function testDataChecks(
     {
       category: "Test Data",
       name: "test-data",
-      ok: true,
+      ok: hasFile,
       message: hasFile ? "found" : "not found (optional)",
     },
   ];

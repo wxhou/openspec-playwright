@@ -13,16 +13,28 @@ import { test as base, expect } from "@playwright/test";
 
 export type Cleanup = () => Promise<void> | void;
 
+const RUN_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+
 /**
  * Return `<runId>-<base>-<uuid>` (the prefix is omitted when `runId` is
  * absent). Uniqueness comes from the UUID; `runId` only groups values for
- * cross-test cleanup.
+ * cross-test cleanup. `runId` must be a safe token so it cannot smuggle
+ * separators or quotes into generated values.
  */
-export function makeUniqueValue(base: string, runId = process.env.E2E_RUN_ID): string {
+export function makeUniqueValue(base: string, runId?: string): string {
   if (base.trim() === "") {
     throw new Error("makeUniqueValue: base must be a non-empty string");
   }
-  const prefix = runId && runId.trim() !== "" ? `${runId.trim()}-` : "";
+  let prefix = "";
+  if (runId !== undefined && runId.trim() !== "") {
+    const trimmed = runId.trim();
+    if (!RUN_ID_PATTERN.test(trimmed)) {
+      throw new Error(
+        "makeUniqueValue: runId may contain only letters, digits, '.', '_' and '-'",
+      );
+    }
+    prefix = `${trimmed}-`;
+  }
   return `${prefix}${base}-${randomUUID()}`;
 }
 
@@ -63,10 +75,14 @@ export interface DataApi {
 }
 
 export const test = base.extend<{ data: DataApi }>({
-  data: async ({}, use) => {
+  // Depend on `request` purely for teardown order: Playwright disposes a
+  // fixture's dependencies after the fixture itself, so cleanups may still
+  // call the API after the test body (including on failure) has finished.
+  data: async ({ request }, use) => {
+    void request;
     const cleanups: Cleanup[] = [];
     await use({
-      unique: (base) => makeUniqueValue(base),
+      unique: (base) => makeUniqueValue(base, process.env.E2E_RUN_ID),
       onCleanup: (fn) => addCleanup(cleanups, fn),
     });
     await runCleanups(cleanups);

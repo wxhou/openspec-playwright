@@ -31,6 +31,11 @@ describe("makeUniqueValue", () => {
     expect(makeUniqueValue("order", "  ")).toMatch(/^order-[0-9a-f-]{36}$/);
   });
 
+  it("rejects a run id with unsafe characters", () => {
+    expect(() => makeUniqueValue("order", "run 1")).toThrow(/runId may contain only/);
+    expect(() => makeUniqueValue("order", "run/1")).toThrow(/runId may contain only/);
+  });
+
   it("rejects an empty or whitespace-only base", () => {
     expect(() => makeUniqueValue("")).toThrow(/non-empty/);
     expect(() => makeUniqueValue("   ")).toThrow(/non-empty/);

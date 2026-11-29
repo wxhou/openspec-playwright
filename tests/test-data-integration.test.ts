@@ -14,6 +14,11 @@ import { fileURLToPath } from "url";
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PLAYWRIGHT_CLI = join(REPO_ROOT, "node_modules", "playwright", "cli.js");
 const TEMPLATE = join(REPO_ROOT, "templates", "test-data.ts");
+function dayStamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+}
 function makeConfig(root: string): string {
   return `import { defineConfig } from "@playwright/test";
 export default defineConfig({ testDir: "./tests", outputDir: ${JSON.stringify(join(root, "test-results"))}, reporter: "line", timeout: 15_000 });
@@ -21,8 +26,9 @@ export default defineConfig({ testDir: "./tests", outputDir: ${JSON.stringify(jo
 }
 
 function makeProject(): string {
-  mkdirSync(join(REPO_ROOT, "tmp"), { recursive: true });
-  const root = mkdtempSync(join(REPO_ROOT, "tmp", "pw-testdata-"));
+  const base = join(REPO_ROOT, "tmp", dayStamp());
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(join(base, "pw-testdata-"));
   mkdirSync(join(root, "tests"), { recursive: true });
   copyFileSync(TEMPLATE, join(root, "tests", "test-data.ts"));
   writeFileSync(join(root, "playwright.config.ts"), makeConfig(root));
@@ -33,7 +39,7 @@ function runPlaywright(root: string, args: string[], env: Record<string, string>
   const result = spawnSync(process.execPath, [PLAYWRIGHT_CLI, "test", ...args], {
     cwd: root,
     encoding: "utf-8",
-    timeout: 60_000,
+    timeout: 45_000,
     env: { ...process.env, CI: "1", ...env },
   });
   return { status: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
@@ -70,7 +76,69 @@ test("fails after registering cleanup", async ({ data }) => {
     expect(status).not.toBe(0);
     expect(output).toMatch(/expect|toBe/i);
     expect(readFileSync(marker, "utf-8")).toBe("cleaned");
+  }, 60_000);
+
+  it("lets cleanup use the request fixture after the test body", () => {
+    const root = makeProject();
+    roots.push(root);
+    writeFileSync(
+      join(root, "tests", "cleanup-request.spec.ts"),
+      `import { test, expect } from "./test-data";
+test("cleanup may call the API context", async ({ data, request }) => {
+  data.onCleanup(() => request.storageState());
+  expect(1).toBe(1);
+});
+`,
+    );
+
+    const { status, output } = runPlaywright(root, ["--retries=0", "--workers=1"]);
+
+    expect(status, output).toBe(0);
+  }, 60_000);
+
+  it("fails the test when a cleanup action throws", () => {
+    const root = makeProject();
+    roots.push(root);
+    writeFileSync(
+      join(root, "tests", "cleanup-fails.spec.ts"),
+      `import { test, expect } from "./test-data";
+test("body passes but cleanup throws", async ({ data }) => {
+  data.onCleanup(() => {
+    throw new Error("cleanup boom");
   });
+  expect(1).toBe(1);
+});
+`,
+    );
+
+    const { status, output } = runPlaywright(root, ["--retries=0", "--workers=1"]);
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("cleanup boom");
+  }, 60_000);
+
+  it("prefixes fixture values with E2E_RUN_ID", () => {
+    const root = makeProject();
+    roots.push(root);
+    const out = join(root, "value.txt");
+    writeFileSync(
+      join(root, "tests", "run-id.spec.ts"),
+      `import { test } from "./test-data";
+import { writeFileSync } from "node:fs";
+test("writes a value", async ({ data }) => {
+  writeFileSync(process.env.OUT!, data.unique("v"));
+});
+`,
+    );
+
+    const { status, output } = runPlaywright(root, ["--retries=0", "--workers=1"], {
+      OUT: out,
+      E2E_RUN_ID: "run-9",
+    });
+
+    expect(status, output).toBe(0);
+    expect(readFileSync(out, "utf-8")).toMatch(/^run-9-v-[0-9a-f-]{36}$/);
+  }, 60_000);
 
   it("keeps values unique across parallel workers and a retry", () => {
     const root = makeProject();
@@ -91,7 +159,7 @@ function overlap(name: string, attempt: number) {
   appendFileSync(join(dir, "events.log"), \`\${name}-\${attempt} start \${start}\\n\`);
   const barrier = join(dir, "started");
   appendFileSync(barrier, "x");
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     if (existsSync(barrier) && readFileSync(barrier, "utf-8").length >= 2) break;
   }
@@ -132,5 +200,5 @@ for (const name of ["a", "b"]) {
     const b = interval("b-0");
     expect(a.start).toBeLessThanOrEqual(b.end);
     expect(b.start).toBeLessThanOrEqual(a.end);
-  });
+  }, 60_000);
 });

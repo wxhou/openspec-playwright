@@ -271,7 +271,7 @@ OpenSpec 1.x 下步骤不变，只是命令名不同（见[命名说明](#支持
 
 1. 检测项目中的受支持编辑器——项目标记，或 [前置条件](#前置条件) 中列出的全局配置目录——并读取已由 openspec-pw 配置过的编辑器（见[初始化时选择编辑器](#初始化时选择编辑器)）
 2. 为每个选中的编辑器安装 E2E 命令或技能（路径见 [支持的 AI 编码助手](#支持的-ai-编码助手) 表）
-3. 生成 `tests/playwright/seed.spec.ts`、`auth.setup.ts`、`credentials.yaml`、`app-knowledge.md`、`test-plan.template.md`、`pages/BasePage.ts`，以及项目根的 `lint-guidelines.md` 吞错与文档注释 lint 清单（未手改时由 `update` 刷新，`remove` 清理）
+3. 生成 `tests/playwright/seed.spec.ts`、`auth.setup.ts`、`credentials.yaml`、`app-knowledge.md`、`test-plan.template.md`、`test-data.ts`、`pages/BasePage.ts`，以及项目根的 `lint-guidelines.md` 吞错与文档注释 lint 清单（未手改时由 `update` 刷新，`remove` 清理）
 
 > **`--lint-config`（opt-in）**：为 eslint 9+ 且至 git 根均无配置的项目生成最小 `eslint.config.mjs`，并向 ruff 配置追加受管 `extend-select = ["B904"]` 块。已有配置绝不编辑——只打印可粘贴片段。
 4. 生成 `playwright.config.ts`，自动检测 dev 脚本与端口（Vite/Next/Nuxt/Astro、`.env`、`--port`）
@@ -297,6 +297,7 @@ OpenSpec 1.x 下步骤不变，只是命令名不同（见[命名说明](#支持
 | **Sync** | 已初始化时规范同步 | 未初始化 |
 | **测试目录** | `tests/playwright/` 存在 | `auth.setup.ts` 存在、`storageState` 文件存在 |
 | **种子测试** | — | `seed.spec.ts` 存在 |
+| **测试数据** | — | `test-data.ts` 存在（Web） |
 | **Lint** | — | 吞错清单覆盖（linter 能解析配置时作语义检查，否则文本探测） |
 | **应用服务器** | — | 开发脚本、基础 URL、可达性 |
 | **CodeGraph** | — | CLI 可用性、索引存在、MCP 安装 |
@@ -349,7 +350,7 @@ CI 中把 `E2E_AUTH_*` 设为仓库变量；workflow 会将它们传给测试步
 
 ### 测试数据隔离
 
-Web 项目会生成 `tests/playwright/test-data.ts`。在同目录的用例中导入该 fixture：
+Web 项目会生成 `tests/playwright/test-data.ts`。该目录下的 all 模式用例以 `./test-data` 导入；`tests/playwright/changes/<name>/` 下的 change 模式用例以 `../../test-data` 导入：
 
 ```ts
 import { test, expect } from "./test-data";
@@ -357,14 +358,14 @@ import { test, expect } from "./test-data";
 test("创建一条新记录", async ({ data }) => {
   const name = data.unique("record"); // base + UUID，每次运行唯一
   data.onCleanup(async () => {
-    // TODO(user)：通过你的 API 或界面删除这条记录
+    // TODO(user)：通过你的 API 删除这条记录
   });
   // TODO(user)：使用 name 创建记录
   expect(name.length).toBeGreaterThan(0);
 });
 ```
 
-清理按注册的逆序在每个用例结束后执行，用例失败时也会执行。生成值在并行 worker、重试与跨机器场景下唯一。该模板不创建业务对象、也不内置示例数据——请在测试中用你自己的 API 或界面创建。
+清理按注册的逆序在每个用例结束后执行，用例失败时也会执行。`data` fixture 依赖 Playwright 的 `request` fixture，因此清理动作仍可调用你的 API；此时 `page` 与 `context` 已关闭——请用 API 清理，或在动作内新开 context。生成值在并行 worker、重试与跨机器场景下唯一。设置 `E2E_RUN_ID`（`A-Z`、`a-z`、`0-9`、`.`、`_`、`-`）可为所有值加上同一运行标识前缀；唯一性仍来自 UUID。该模板不创建业务对象、也不内置示例数据——请在测试中用你自己的 API 或界面创建。
 
 ## 架构
 

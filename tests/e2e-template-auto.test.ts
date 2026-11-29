@@ -50,7 +50,9 @@ describe("e2e-command template: autonomous mode", () => {
   });
 
   it("points generated tests at the test-data fixture", () => {
-    expect(template).toContain("tests/playwright/test-data.ts");
+    expect(template).toContain("test-data.ts");
+    expect(template).toContain("./test-data");
+    expect(template).toContain("../../test-data");
     expect(template).toContain("data.unique");
     expect(template).toContain("data.onCleanup");
     expect(template).toContain("in reverse order");
