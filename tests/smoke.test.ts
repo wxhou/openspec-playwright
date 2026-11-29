@@ -359,6 +359,7 @@ const CRITICAL_PACKAGE_FILES = [
   "templates/seed.spec.ts",
   "templates/auth.setup.ts",
   "templates/credentials.yaml",
+  "templates/test-data.ts",
   "templates/playwright.config.ts",
   "templates/e2e-command.md",
   "templates/pages/BasePage.ts",

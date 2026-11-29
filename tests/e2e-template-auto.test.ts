@@ -49,6 +49,16 @@ describe("e2e-command template: autonomous mode", () => {
     expect(template).toContain("Your own reading is not approval");
   });
 
+  it("points generated tests at the test-data fixture", () => {
+    expect(template).toContain("test-data.ts");
+    expect(template).toContain("./test-data");
+    expect(template).toContain("../../test-data");
+    expect(template).toContain("data.unique");
+    expect(template).toContain("data.onCleanup");
+    expect(template).toContain("in reverse order");
+    expect(template).toContain("no dependence on another test's leftovers");
+  });
+
   // CI has no browser MCP. Without a documented third rung the agent improvises
   // and reports "the tool was denied" instead of producing exploration data.
   it("documents the no-MCP fallback for headless exploration", () => {

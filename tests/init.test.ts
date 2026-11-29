@@ -112,6 +112,28 @@ describe("generateSeedTest", () => {
     expect(existsSync(join(testsDir, "credentials.yaml"))).toBe(true);
   });
 
+  it("generates test-data.ts for the web target", async () => {
+    const { generateSeedTest } = await import("../../src/commands/init.js");
+    await generateSeedTest(tmpDir, "web");
+    const testDataPath = join(testsDir, "test-data.ts");
+    expect(existsSync(testDataPath)).toBe(true);
+    expect(readFileSync(testDataPath, "utf-8")).toContain("makeUniqueValue");
+  });
+
+  it("keeps a customized test-data.ts", async () => {
+    const testDataPath = join(testsDir, "test-data.ts");
+    writeFileSync(testDataPath, "custom test data helper");
+    const { generateSeedTest } = await import("../../src/commands/init.js");
+    await generateSeedTest(tmpDir, "web");
+    expect(readFileSync(testDataPath, "utf-8")).toBe("custom test data helper");
+  });
+
+  it("does not generate test-data.ts for the miniprogram target", async () => {
+    const { generateSeedTest } = await import("../../src/commands/init.js");
+    await generateSeedTest(tmpDir, "miniprogram");
+    expect(existsSync(join(testsDir, "test-data.ts"))).toBe(false);
+  });
+
   it("generated templates carry no editor-specific command names", async () => {
     const { generateSeedTest, generatePlaywrightConfig } = await import(
       "../../src/commands/init.js"
@@ -371,9 +393,19 @@ describe("init tool selection", () => {
     expect(existsSync(join(tmpRoot, "tests/playwright/seed.spec.ts"))).toBe(true);
     expect(existsSync(join(tmpRoot, "tests/playwright/auth.setup.ts"))).toBe(true);
     expect(existsSync(join(tmpRoot, "tests/playwright/credentials.yaml"))).toBe(true);
+    expect(existsSync(join(tmpRoot, "tests/playwright/test-data.ts"))).toBe(true);
     expect(existsSync(join(tmpRoot, "tests/playwright/pages/BasePage.ts"))).toBe(true);
     expect(existsSync(join(tmpRoot, "tests/playwright/app-knowledge.md"))).toBe(true);
     expect(existsSync(join(tmpRoot, "playwright.config.ts"))).toBe(true);
+  });
+
+  it("keeps a customized test-data.ts across init runs", async () => {
+    const { init } = await import("../../src/commands/init.js");
+    await init({ tools: "none", mcp: false });
+    const testDataPath = join(tmpRoot, "tests/playwright/test-data.ts");
+    writeFileSync(testDataPath, "custom test data helper");
+    await init({ tools: "none", mcp: false });
+    expect(readFileSync(testDataPath, "utf-8")).toBe("custom test data helper");
   });
 
   it("--tools all installs every supported editor", async () => {
@@ -643,10 +675,25 @@ describe("init mode selection & transparency", () => {
     expect(existsSync(join(tmpRoot, "tests/README.md"))).toBe(true);
     // No Playwright scaffold, no e2e command, no MCP.
     expect(existsSync(join(tmpRoot, "tests/playwright/seed.spec.ts"))).toBe(false);
+    expect(existsSync(join(tmpRoot, "tests/playwright/test-data.ts"))).toBe(false);
     expect(existsSync(join(tmpRoot, "playwright.config.ts"))).toBe(false);
     expect(existsSync(join(tmpRoot, ".claude"))).toBe(false);
     // Transparency line names the minimal mode.
     expect(logs.some((l) => l.includes("Mode: minimal"))).toBe(true);
+  });
+
+  it("miniprogram target: wxa scaffold, no test-data.ts", async () => {
+    writeFileSync(
+      join(tmpRoot, "project.config.json"),
+      JSON.stringify({ appid: "test-appid" }),
+    );
+    const { init } = await import("../../src/commands/init.js");
+    await init({ tools: "none", miniprogram: true, mcp: false });
+    expect(existsSync(join(tmpRoot, "tests/playwright/test-data.ts"))).toBe(false);
+    expect(existsSync(join(tmpRoot, "tests/playwright/wxa-test.ts"))).toBe(true);
+    expect(
+      logs.some((l) => l.includes("Mode: frontend") && l.includes("target: miniprogram")),
+    ).toBe(true);
   });
 
   it("minimal mode with claude selected: README + standards + wrapper, nothing else", async () => {

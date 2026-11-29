@@ -1313,6 +1313,31 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
     }
   }
 
+  // 3a. test-data.ts — content-owned helper. A missing copy is generated so
+  // projects created before this template existed can run the e2e workflow;
+  // an existing copy may carry user edits, so a difference only warns.
+  if (!mini) {
+    const dataSrc = join(tmpDir, "templates", "test-data.ts");
+    const dataDest = join(testsDir, "test-data.ts");
+    if (existsSync(dataSrc)) {
+      const latest = readFileSync(dataSrc, "utf-8");
+      if (!existsSync(dataDest)) {
+        writeFileSync(dataDest, latest);
+        console.log(
+          chalk.green("  ✓ Generated: tests/playwright/test-data.ts"),
+        );
+      } else if (
+        normalizeEol(readFileSync(dataDest, "utf-8")) !== normalizeEol(latest)
+      ) {
+        console.log(
+          chalk.yellow(
+            "  ⚠ tests/playwright/test-data.ts differs from the bundled template — update it manually, or delete it and re-run `openspec-pw init`",
+          ),
+        );
+      }
+    }
+  }
+
   // 3b. Mini-program import wrapper — content-owned: the file is the single
   // place users upgrade the fixture import, so a modified copy is kept and
   // only a missing one is regenerated.

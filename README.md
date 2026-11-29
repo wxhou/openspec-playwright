@@ -301,7 +301,7 @@ The numbered steps are the same on OpenSpec 1.x; only the command name changes (
 
 1. Detects supported editors in the project — project markers, or the global config dirs listed under [Prerequisites](#prerequisites) — and picks up the editors already configured by openspec-pw (see [Selecting Editors on Init](#selecting-editors-on-init))
 2. Installs the E2E command or skill for each selected editor (paths in the [Supported AI Coding Assistants](#supported-ai-coding-assistants) table)
-3. Generates `tests/playwright/seed.spec.ts`, `auth.setup.ts`, `credentials.yaml`, `app-knowledge.md`, `test-plan.template.md`, `pages/BasePage.ts`, plus the project-root `lint-guidelines.md` swallow-error and docstring lint checklist (refreshed by `update` while unmodified, removed by `remove`)
+3. Generates `tests/playwright/seed.spec.ts`, `auth.setup.ts`, `credentials.yaml`, `app-knowledge.md`, `test-plan.template.md`, `test-data.ts`, `pages/BasePage.ts`, plus the project-root `lint-guidelines.md` swallow-error and docstring lint checklist (refreshed by `update` while unmodified, removed by `remove`)
 
 > **`--lint-config` (opt-in)**: creates a minimal `eslint.config.mjs` (eslint 9+ projects with no config anywhere up to the git root) and extends the ruff config with a managed `extend-select = ["B904"]` block. Existing configs are never edited — a paste-ready snippet is printed instead.
 4. Generates `playwright.config.ts` with automatic dev script and port detection (Vite/Next/Nuxt/Astro, `.env`, and `--port`)
@@ -327,6 +327,7 @@ The numbered steps are the same on OpenSpec 1.x; only the command name changes (
 | **Sync** | standards in sync when initialized | not initialized |
 | **Tests** | `tests/playwright/` exists | `auth.setup.ts` presence, `storageState` file present |
 | **Seed Test** | — | `seed.spec.ts` presence |
+| **Test Data** | — | `test-data.ts` presence (web) |
 | **Lint** | — | swallow-error checklist coverage (semantic check when the linter can resolve its config, text probe otherwise) |
 | **App Server** | — | dev script, base URL, reachability |
 | **CodeGraph** | — | CLI availability, index presence, MCP installation |
@@ -396,6 +397,25 @@ Edit `tests/playwright/credentials.yaml`:
 Auth variables are shown in the quick start above; `E2E_AUTH_CHECK_PATH` optionally asserts a path after login, before the session is saved.
 
 In CI, set the `E2E_AUTH_*` values as repository variables; the workflow passes them to the test step. For multi-user CI, add the per-role credential pairs as secrets and forward them in the workflow env — the shipped workflow forwards only `E2E_USERNAME` / `E2E_PASSWORD`.
+
+### Test data isolation
+
+Web projects get `tests/playwright/test-data.ts`. An all-mode spec in that directory imports it as `./test-data`; a change-mode spec in `tests/playwright/changes/<name>/` imports `../../test-data`:
+
+```ts
+import { test, expect } from "./test-data";
+
+test("creates a fresh record", async ({ data }) => {
+  const name = data.unique("record"); // base + UUID, unique per attempt
+  data.onCleanup(async () => {
+    // TODO(user): delete the record through your API
+  });
+  // TODO(user): create the record using `name`
+  expect(name.length).toBeGreaterThan(0);
+});
+```
+
+Cleanup runs in reverse registration order after each test, including when the test fails. The `data` fixture depends on Playwright's `request` fixture, so cleanup actions can still call your API; do not rely on `page` or `context` in cleanup — their teardown order relative to `data` follows the fixture parameter list. Use the API, or open a fresh context inside the action. Values are unique across parallel workers, retries, and machines. Set `E2E_RUN_ID` (`A-Z`, `a-z`, `0-9`, `.`, `_`, `-`) to prefix every value with one run identifier; uniqueness still comes from the UUID. The helper does not create business objects or ship sample data — create them in the test with your own API or UI. The file is user-owned: `init` and `update` only create it when missing, `update` warns on drift without overwriting, and `remove` leaves it in place.
 
 ## Architecture
 

@@ -73,6 +73,7 @@ import {
 import { cleanOptedOutCopies, ruleCopyPredicate } from "./init-rules-copy.js";
 import { maintainManagedGitignore } from "./init-gitignore-block.js";
 import { promptSelectEditors } from "./init-editor-prompt.js";
+import { generateWebScaffoldAssets } from "./init-scaffold-assets.js";
 import type { EditorAdapter, EditorId } from "./editors.js";
 import {
   ensureTestRunnerMcp,
@@ -1281,42 +1282,7 @@ export async function generateSeedTest(
     return;
   }
 
-  const seedPath = join(testsDir, "seed.spec.ts");
-  if (existsSync(seedPath)) {
-    console.log(chalk.gray("  - seed.spec.ts already exists, skipping"));
-  } else {
-    const seedContent = await readFile(TEMPLATE_DIR + "/seed.spec.ts", "utf-8");
-    writeFileSync(seedPath, seedContent);
-    console.log(chalk.green("  ✓ Generated: tests/playwright/seed.spec.ts"));
-  }
-
-  // Generate auth.setup.ts
-  const authSetupPath = join(testsDir, "auth.setup.ts");
-  if (existsSync(authSetupPath)) {
-    console.log(chalk.gray("  - auth.setup.ts already exists, skipping"));
-  } else {
-    const authContent = await readFile(
-      TEMPLATE_DIR + "/auth.setup.ts",
-      "utf-8",
-    );
-    writeFileSync(authSetupPath, authContent);
-    console.log(chalk.green("  ✓ Generated: tests/playwright/auth.setup.ts"));
-  }
-
-  // Generate credentials.yaml
-  const credsPath = join(testsDir, "credentials.yaml");
-  if (existsSync(credsPath)) {
-    console.log(chalk.gray("  - credentials.yaml already exists, skipping"));
-  } else {
-    const credsContent = await readFile(
-      TEMPLATE_DIR + "/credentials.yaml",
-      "utf-8",
-    );
-    writeFileSync(credsPath, credsContent);
-    console.log(
-      chalk.green("  ✓ Generated: tests/playwright/credentials.yaml"),
-    );
-  }
+  await generateWebScaffoldAssets(testsDir);
 
   console.log(
     chalk.gray("  (Customize BASE_URL and credentials for your app)"),

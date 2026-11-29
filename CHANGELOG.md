@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Web 项目生成 `tests/playwright/test-data.ts`：唯一值生成与按用例逆序清理，供生成的 E2E 测试隔离测试数据
+
+### Changed
+- `update` 为已有 Web 项目补写缺失的 `test-data.ts`；`data` fixture 依赖 `request`，清理动作在用例结束后仍可调用 API，`E2E_RUN_ID` 在 fixture 初始化时校验
+
 ### Fixed
 - 站点的语言与规范切换在选中右侧选项时，选中框左侧的强调色边框不再缺失
 
