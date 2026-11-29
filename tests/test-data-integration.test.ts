@@ -12,7 +12,7 @@ import { spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const PLAYWRIGHT_BIN = join(REPO_ROOT, "node_modules", ".bin", "playwright");
+const PLAYWRIGHT_CLI = join(REPO_ROOT, "node_modules", "playwright", "cli.js");
 const TEMPLATE = join(REPO_ROOT, "templates", "test-data.ts");
 function makeConfig(root: string): string {
   return `import { defineConfig } from "@playwright/test";
@@ -30,7 +30,7 @@ function makeProject(): string {
 }
 
 function runPlaywright(root: string, args: string[], env: Record<string, string> = {}) {
-  const result = spawnSync(PLAYWRIGHT_BIN, ["test", ...args], {
+  const result = spawnSync(process.execPath, [PLAYWRIGHT_CLI, "test", ...args], {
     cwd: root,
     encoding: "utf-8",
     timeout: 60_000,

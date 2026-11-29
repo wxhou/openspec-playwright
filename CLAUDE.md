@@ -25,6 +25,7 @@ npm run test:run          # all tests (requires build first)
 npm run test:smoke        # build + smoke tests only
 npm run lint              # ESLint
 npm run typecheck         # TypeScript type-check
+npm run check:lines       # 1500-line-per-file cap (also runs in test:run)
 ```
 
 ## CI / Release
@@ -54,6 +55,7 @@ When touching these files, the docs **must be updated in the same commit**:
 Before each release action, confirm the target version has already been explicitly chosen by the user and the local `package.json`/tag match it:
 
 - [ ] `npm run lint` passes
+- [ ] `npm run check:lines` passes
 - [ ] `npm run typecheck` passes
 - [ ] `npm run build && npm run test:run` passes
 - [ ] `npm run build && npm pack && tar tf openspec-playwright-*.tgz | grep scripts` succeeds (verifies `scripts/bump-docs.js` is included) and `tar tf openspec-playwright-*.tgz | grep templates/agents` lists the vendored planner agent + SOURCE.md
