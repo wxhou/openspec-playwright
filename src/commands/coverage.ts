@@ -411,10 +411,43 @@ export function parseTestCases(filePath: string): TestCase[] {
   const content = readFileSync(filePath, "utf-8");
   const tests: TestCase[] = [];
   const lines = content.split("\n");
+  let current: TestCase | null = null;
+  let currentIndent = 0;
 
   for (const line of lines) {
-    // Match test('name', ...) or test("name", ...) or test(`name`, ...)
-    const match = line.match(/test\(['"`](.+)['"`]/);
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+
+    // Comments never declare a test or issue a request.
+    if (
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("*") ||
+      trimmed.startsWith("/*")
+    ) {
+      continue;
+    }
+
+    const indent = line.length - line.trimStart().length;
+    // A line back at (or left of) the test header's column ends the body —
+    // except another test header, handled below. Module-level code after the
+    // last test must not inherit that test's routes.
+    if (
+      current !== null &&
+      indent <= currentIndent &&
+      !/^test(?:\.(?:only|skip|fixme))?\(/.test(trimmed)
+    ) {
+      current = null;
+    }
+
+    // A skipped/fixme test never runs: its body must not be credited to the
+    // previous test.
+    if (/^test\.(?:skip|fixme)\(\s*['"`]/.test(trimmed)) {
+      current = null;
+      continue;
+    }
+
+    // Match test('name', ...), test.only('name', ...), and the quoted forms.
+    const match = line.match(/test(?:\.only)?\(\s*['"`](.+)['"`]/);
     if (match) {
       const name = match[1].trim();
 
@@ -422,14 +455,40 @@ export function parseTestCases(filePath: string): TestCase[] {
       const tagMatches = name.match(/@\w+/g);
       const tags = tagMatches ? [...new Set(tagMatches.map((t) => t.toLowerCase()))] : [];
 
-      // Extract routes from the line
-      const routes = extractRoutesFromText(name);
-
-      tests.push({ name, tags, routes, file: filePath });
+      // Routes can live in the title or in the request calls below it.
+      current = {
+        name,
+        tags,
+        routes: [
+          ...extractRoutesFromText(name),
+          ...extractRequestRoutesFromText(line),
+        ],
+        file: filePath,
+      };
+      currentIndent = indent;
+      tests.push(current);
+      continue;
+    }
+    if (current) {
+      for (const route of extractRequestRoutesFromText(line)) {
+        if (!current.routes.includes(route)) current.routes.push(route);
+      }
     }
   }
 
   return tests;
+}
+
+function extractRequestRoutesFromText(text: string): string[] {
+  const routes: string[] = [];
+  // request.get('/path'), api.post('/path'), client.fetch('/path')
+  const requestPattern =
+    /\.\s*(?:fetch|get|post|put|patch|delete|head|options)\s*\(\s*['"`](\/[^'"`]*)['"`]/g;
+  let match;
+  while ((match = requestPattern.exec(text)) !== null) {
+    routes.push(match[1]);
+  }
+  return routes;
 }
 
 function extractRoutesFromText(text: string): string[] {

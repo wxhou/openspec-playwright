@@ -169,6 +169,15 @@ openspec-pw init --no-frontend   # force minimal mode despite a hit
 
 Later, `--frontend` (or a newly detected signal) adds the full scaffold incrementally and prunes the untouched `tests/README.md`; minimal projects stay supported by `update`, `doctor`, and `remove`.
 
+On a first run with no target flag and no existing Playwright scaffold, `init` also asks which target to build. The default is whatever the current detection would pick — including the mini-program priority — so Enter keeps the previous behavior:
+
+- **Web** — full browser scaffold, even when no frontend signal was found.
+- **API** — request-only scaffold (`api-client.ts`, no browser).
+- **小程序** — wxa-runner scaffold for mini-program automation.
+- **通用（仅规范）** — `tests/README.md` plus standards; no Playwright target scaffold.
+
+The menu is skipped for non-TTY runs, `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`, or an existing Web/API/mini-program scaffold. Options that cannot work in the current run are disabled with the reason shown: API under `--agents` / `--auto-pipeline`, and 通用（仅规范） under `--frontend` / `--ci` / `--auto-pipeline`. Ctrl+C cancels before any file is written, and a menu choice is reported as `selected` in the Summary basis line.
+
 ### Mini-Program Target
 
 `init` can scaffold E2E for a WeChat mini-program instead of a web app. The
@@ -185,6 +194,35 @@ support targets x86-64 Linux; there is no WebKit or Firefox project. Taro
 projects resolve and build, but Taro's own runtime may fail to initialize in
 the browser runner (`没有找到页面实例`); run the seed first and treat a
 failing seed as that app being unsupported, not as a reason to write specs.
+
+### API Target
+
+`init --api` scaffolds a browserless Playwright project for a Node/TypeScript
+API. The target is detected later by `tests/playwright/api-client.ts`, so
+`update`, `doctor` and `remove` keep following it without a state file.
+
+- **Scaffold**: `playwright.config.ts` (no browser projects, optional
+  `webServer`, `BASE_URL`/`PORT`), `seed.spec.ts`, `api-client.ts` (GET/POST/
+  PUT/PATCH/DELETE wrapper plus API login), the shared `test-data.ts`, and an
+  API-specific `tests/playwright/README.md`. No `BasePage`, `auth.setup.ts`,
+  `credentials.yaml`, test plan or app-knowledge.
+- **Auth**: `E2E_API_TOKEN` is attached as a bearer token; alternatively
+  `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` logs in through the API and
+  reuses the test's request-context cookies. Credentials are never written to
+  disk; without them tests run unauthenticated.
+- **Lifecycle**: `doctor` exempts Chromium, Playwright MCP, editor and agent
+  checks; generated CI skips `playwright install` and runs `doctor`; `remove`
+  keeps the config, client and tests and only deletes an untouched README.
+- **Not included**: OpenAPI schema/contract validation, multi-role auth,
+  Python/Go templates, or one project with both UI and API scaffolds.
+  `--api` cannot be combined with `--miniprogram`, `--no-frontend`,
+  `--auto-pipeline` or `--agents`, and an existing Web/mini scaffold is
+  refused with a migration hint.
+
+```bash
+openspec-pw init --api
+BASE_URL=https://api.example.com npx playwright test
+```
 
 ### Official Playwright Agents
 
@@ -207,7 +245,7 @@ Ownership is content-based: unmodified snapshots are refreshed by `update` and r
 
 ```bash
 openspec-pw -v            # Print version (also -V / --version)
-openspec-pw init          # Initialize integration (--tools all|none|ids… to select editors; --agents adds the official agents; --frontend/--no-frontend force the install mode; --miniprogram/--no-miniprogram select the mini-program target; --rule-files/--no-rule-files toggle per-editor rules copies; --lint-config generates/extends ESLint and ruff config for the swallow-error checklist; --hook[=static|full] installs a Claude Code Stop hook; --auto-pipeline generates the headless CI workflow; --lang zh|en selects the employee-standards language; --standards general|ml selects the standards profile)
+openspec-pw init          # Initialize integration (--tools all|none|ids… to select editors; --agents adds the official agents; --frontend/--no-frontend force the install mode; --miniprogram/--no-miniprogram select the mini-program target; --api generates a browserless API scaffold; --rule-files/--no-rule-files toggle per-editor rules copies; --lint-config generates/extends ESLint and ruff config for the swallow-error checklist; --hook[=static|full] installs a Claude Code Stop hook; --auto-pipeline generates the headless CI workflow; --lang zh|en selects the employee-standards language; --standards general|ml selects the standards profile)
 openspec-pw update        # Update CLI and commands to latest version (--lang zh|en and --standards general|ml switch an installed standards block)
 openspec-pw doctor        # Check prerequisites (Node, Playwright, OpenSpec, config, tests) + app server diagnostics
 openspec-pw install --claude # Install or verify Claude Code via the official native installer (default: print only; --run executes; --verify checks)

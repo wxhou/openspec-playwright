@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Web 项目生成 `tests/playwright/test-data.ts`：唯一值生成与按用例逆序清理，供生成的 E2E 测试隔离测试数据
+- `init --api` 生成零浏览器 API 目标：`api-client.ts` 请求封装与目标标记、request seed、API 配置与 README，复用 `test-data.ts`
+- `init` 首次运行增加交互式目标菜单（Web / API / 小程序 / 通用（仅规范））：默认沿用现有检测（含小程序优先），非 TTY、显式目标旗标或已有脚手架时跳过，不可用选项禁用并说明原因
 
 ### Changed
+- `init` Summary 的模式依据对菜单选择显示 `selected`，不再复述被覆盖的检测信号
 - `update` 为已有 Web 项目补写缺失的 `test-data.ts`；`data` fixture 依赖 `request`，清理动作在用例结束后仍可调用 API，`E2E_RUN_ID` 在 fixture 初始化时校验
+- API 目标在 `doctor` 中豁免 Chromium、Playwright MCP、编辑器与 agents 检查；CI 跳过浏览器安装并传递 `E2E_API_TOKEN`
+- `update` 按目标跳过 API 项目的 UI 资产、MCP 与 agents 同步；`remove` 保留 API 配置、客户端与测试，仅删除工具生成的 README
+- `audit` 不再要求 API 目标的 `auth.setup.ts`；`coverage` 识别客户端发出的 `request` 路由
+- `/opsx:e2e` 增加 API 覆盖段：OpenAPI/路由发现、request 探索与生成、token/cookie 鉴权、状态码诊断，不含选择器与截图证据
 
 ### Fixed
 - 站点的语言与规范切换在选中右侧选项时，选中框左侧的强调色边框不再缺失
+- API 项目重跑 `init --no-frontend` 时遵循 minimal 模式，不再被 API 目标强制为 frontend
+- API 项目配合 `--auto-pipeline` 时在写入前报错，不再生成带浏览器安装、Gate 步骤缺失 token 的工作流
+- API 模板在设置 `BASE_URL` 时不再启动本地 `webServer`，远程 API 不会等待本地服务超时
+- `coverage` 不再把 `test.skip` / `test.fixme` 的用例体、注释里的请求或测试文件末尾的模块级调用算作已覆盖路由
 
 ## [0.3.126] - 2026-11-28
 

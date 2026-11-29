@@ -557,6 +557,13 @@ export async function doctor(options: DoctorOptions = {}) {
       ok: true,
       message: "mini-program target uses Google Chrome (channel: chrome)",
     });
+  } else if (target === "api") {
+    checks.push({
+      category: "Playwright Browsers",
+      name: "browsers",
+      ok: true,
+      message: "API target uses the request fixture (no browser needed)",
+    });
   } else {
     let hasBrowsers = false;
     let browsersMsg = "not installed";
@@ -622,7 +629,17 @@ export async function doctor(options: DoctorOptions = {}) {
 
   // Playwright MCP — check each detected editor adapter
   const adapters = detectAdapters(projectRoot);
-  if (adapters.length === 0) {
+  if (target === "api") {
+    // No browser tool is part of the API target: a missing editor, MCP server
+    // or vendored agents is not a failure, and the generated CI runs this
+    // doctor step on a browserless runner.
+    checks.push({
+      category: "Playwright MCP",
+      name: "playwright-mcp",
+      ok: true,
+      message: "API target uses the request fixture (no browser MCP)",
+    });
+  } else if (adapters.length === 0) {
     checks.push({
       category: "Playwright MCP",
       name: "playwright-mcp",

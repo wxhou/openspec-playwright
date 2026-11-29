@@ -103,6 +103,81 @@ describe("parseTestCases", () => {
     const tests = parseTestCases("/fake/test.spec.ts");
     expect(tests[0].name).toBe("should work");
   });
+
+  it("extracts request routes from the test body", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("lists the users", async ({ request }) => {',
+      '  const api = createApiClient(request);',
+      "  const response = await api.get('/api/users');",
+      "  expect(response.status()).toBe(200);",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toContain("/api/users");
+  });
+
+  it("does not credit a skipped test's requests to the previous test", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("runs", async ({ request }) => {',
+      "  await request.get('/api/runs');",
+      "});",
+      "",
+      'test.skip("later", async ({ request }) => {',
+      "  await request.get('/api/skipped');",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].routes).toEqual(["/api/runs"]);
+  });
+
+  it("does not attribute module-level requests to the last test", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("runs", async ({ request }) => {',
+      "  await request.get('/api/runs');",
+      "});",
+      "",
+      "const api = createApiClient(request);",
+      "await api.get('/api/health');",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/runs"]);
+  });
+
+  it("ignores commented-out requests", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("runs", async ({ request }) => {',
+      "  // await request.get('/api/commented');",
+      "  await request.get('/api/real');",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/real"]);
+  });
+
+  it("recognizes test.only as a test", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test.only('focused', async ({ request }) => {\n  await request.get('/api/one');\n});\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("focused");
+    expect(tests[0].routes).toEqual(["/api/one"]);
+  });
 });
 
 // ─── extractKeywords ─────────────────────────────────────────────────

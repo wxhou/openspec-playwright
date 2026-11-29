@@ -658,6 +658,45 @@ describe("doctor storage-state check", () => {
     expect(parsed.ok).toBe(true);
   });
 
+  it("API target exempts browser, MCP, editor and agent checks", async () => {
+    existsMock.mockImplementation((p: Parameters<typeof existsSync>[0]) => {
+      const s = String(p).replace(/\\/g, "/");
+      return (
+        s.endsWith("playwright.config.ts") ||
+        s.endsWith("tests/playwright/api-client.ts") ||
+        s.endsWith("openspec") ||
+        s.endsWith("tests/playwright") ||
+        s.endsWith("AGENTS.md") ||
+        s.endsWith("CLAUDE.md")
+      );
+    });
+    readFileMock.mockImplementation((p: Parameters<typeof readFileSync>[0]) => {
+      const s = String(p);
+      if (s.endsWith("playwright.config.ts")) return NO_STORAGE_CONFIG;
+      return "<!-- OPENSPEC-PW:START -->\ncontent\n<!-- OPENSPEC-PW:END -->";
+    });
+    detectAdaptersMock.mockReturnValue([]);
+
+    const parsed = await runDoctorJson();
+
+    expect(parsed.ok).toBe(true);
+    const browsers = parsed.checks.find(
+      (c: { name: string }) => c.name === "browsers",
+    );
+    expect(browsers.ok).toBe(true);
+    expect(browsers.message).toContain("request fixture");
+    const mcp = parsed.checks.find(
+      (c: { name: string }) => c.name === "playwright-mcp",
+    );
+    expect(mcp.ok).toBe(true);
+    expect(mcp.message).toContain("request fixture");
+    expect(
+      parsed.checks.some(
+        (c: { name: string }) => c.name === "vendored-agents-mcp",
+      ),
+    ).toBe(false);
+  });
+
   it("state file present → ok check reported as found", async () => {
     existsMock.mockImplementation((p: Parameters<typeof existsSync>[0]) => {
       const s = String(p).replace(/\\/g, "/");

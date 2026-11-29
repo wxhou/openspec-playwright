@@ -49,6 +49,7 @@ describe("e2e command renders the test-data instruction in both styles", () => {
       expect(adapter).toBeTruthy();
       const rendered = adapter!.formatCommand(buildCommandMeta(body));
       expect(rendered).toContain(paragraph!);
+      expect(rendered).toContain("## API target");
     }
   });
 });

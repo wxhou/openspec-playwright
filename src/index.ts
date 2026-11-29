@@ -64,6 +64,10 @@ program
     "force the web target even when a mini-program signal is detected",
   )
   .option(
+    "--api",
+    "generate a browserless API-target scaffold (Playwright request fixture) instead of the web scaffold",
+  )
+  .option(
     "--rule-files",
     "install per-editor rules copies (GEMINI.md, CLAUDE.md wrapper, …); default follows the recorded opt-out",
   )
@@ -99,10 +103,21 @@ program
     const argv = process.argv.slice(2);
     const bothMini = argv.includes("--miniprogram") && argv.includes("--no-miniprogram");
     const miniNoFrontend = argv.includes("--miniprogram") && argv.includes("--no-frontend");
-    if (bothMini || miniNoFrontend) {
+    const apiConflict =
+      argv.includes("--api") &&
+      [
+        "--miniprogram",
+        "--no-miniprogram",
+        "--no-frontend",
+        "--auto-pipeline",
+        "--agents",
+      ].some((flag) => argv.includes(flag));
+    if (bothMini || miniNoFrontend || apiConflict) {
       console.error(
         chalk.red(
-          "\n  ✗ Conflicting flags: use either --miniprogram or --no-miniprogram, and do not combine --miniprogram with --no-frontend.\n",
+          apiConflict
+            ? "\n  ✗ Conflicting flags: --api cannot be combined with --miniprogram, --no-miniprogram, --no-frontend, --auto-pipeline or --agents.\n"
+            : "\n  ✗ Conflicting flags: use either --miniprogram or --no-miniprogram, and do not combine --miniprogram with --no-frontend.\n",
         ),
       );
       process.exit(2);

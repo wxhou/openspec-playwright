@@ -429,6 +429,53 @@ describe("removeInProject() CI workflow", () => {
     expect(describePlan(tmp)).toContain("tests/playwright/README.md");
   });
 
+  it("keeps the API config, client and tests; removes only the pristine README", async () => {
+    const testsDir = join(tmp, "tests", "playwright");
+    mkdirSync(testsDir, { recursive: true });
+    writeFileSync(join(tmp, "playwright.config.ts"), "export default {};\n");
+    writeFileSync(join(testsDir, "api-client.ts"), "export {};\n");
+    writeFileSync(join(testsDir, "users.spec.ts"), "// user test\n");
+    writeFileSync(
+      join(testsDir, "README.md"),
+      readFileSync(
+        fileURLToPath(new URL("../../templates/api/tests-readme.md", import.meta.url)),
+        "utf-8",
+      ),
+    );
+
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log");
+    spy.mockImplementation((msg?: unknown) => lines.push(String(msg)));
+    try {
+      await removeInProject(tmp);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(existsSync(join(tmp, "playwright.config.ts"))).toBe(true);
+    expect(existsSync(join(testsDir, "api-client.ts"))).toBe(true);
+    expect(existsSync(join(testsDir, "users.spec.ts"))).toBe(true);
+    expect(existsSync(join(testsDir, "README.md"))).toBe(false);
+    expect(lines.join("\n")).toContain("API scaffold kept");
+  });
+
+  it("lists the API README and kept suite in the dry-run plan", () => {
+    const testsDir = join(tmp, "tests", "playwright");
+    mkdirSync(testsDir, { recursive: true });
+    writeFileSync(join(testsDir, "api-client.ts"), "export {};\n");
+    writeFileSync(
+      join(testsDir, "README.md"),
+      readFileSync(
+        fileURLToPath(new URL("../../templates/api/tests-readme.md", import.meta.url)),
+        "utf-8",
+      ),
+    );
+
+    const plan = describePlan(tmp);
+    expect(plan).toContain("tests/playwright/README.md");
+    expect(plan).toContain("kept: API config, api-client.ts, tests/");
+  });
+
   it("still recognizes its workflow after the build script is renamed", async () => {
     mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
     writeFileSync(join(tmp, "tests", "playwright", "wxa-test.ts"), "export {};");

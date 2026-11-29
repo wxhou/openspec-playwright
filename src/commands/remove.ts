@@ -139,6 +139,7 @@ export async function removeInProject(
 
   try {
     const detected = detectAdapters(projectRoot);
+    const target = resolveProjectTarget(projectRoot);
     // Body unused — only need paths from commandFilePath / extraArtifacts
     const meta = buildCommandMeta("");
 
@@ -505,18 +506,27 @@ export async function removeInProject(
       }
     }
 
-    // 3c. Remove the mini-program contract doc — same content-owned rule.
-    const miniReadmeRel = join("tests", "playwright", "README.md");
+    // 3c. Remove the target contract doc — same content-owned rule.
+    const targetReadmeRel = join("tests", "playwright", "README.md");
+    const targetReadmeTemplate =
+      target === "api" ? "api/tests-readme.md" : "miniprogram/tests-readme.md";
     if (
-      isPristineCopy(projectRoot, miniReadmeRel, "miniprogram/tests-readme.md")
+      isPristineCopy(projectRoot, targetReadmeRel, targetReadmeTemplate)
     ) {
-      rmSync(join(projectRoot, miniReadmeRel));
+      rmSync(join(projectRoot, targetReadmeRel));
       track("tests/playwright/README.md");
       console.log(chalk.green("  ✓ Removed tests/playwright/README.md"));
-    } else if (existsSync(join(projectRoot, miniReadmeRel))) {
+    } else if (existsSync(join(projectRoot, targetReadmeRel))) {
       console.log(
         chalk.yellow(
           "  ⚠ tests/playwright/README.md differs from the bundled template — kept (user-modified or user-owned)",
+        ),
+      );
+    }
+    if (target === "api") {
+      console.log(
+        chalk.gray(
+          "  - API scaffold kept: playwright.config.*, tests/playwright/api-client.ts, tests/**",
         ),
       );
     }
@@ -791,7 +801,15 @@ export async function runRemoveAll(
       // One unreadable or odd file must not abort the rest of the plan.
       let plan: string;
       try {
-        plan = describePlan(project).join(", ");
+        const items = describePlan(project);
+        const removals = items.filter((item) => !item.startsWith("kept: "));
+        const kept = items
+          .filter((item) => item.startsWith("kept: "))
+          .map((item) => item.slice("kept: ".length));
+        plan = removals.length > 0 ? removals.join(", ") : "(nothing)";
+        if (kept.length > 0) {
+          console.log(chalk.gray(`  would keep: ${kept.join(", ")}`));
+        }
       } catch (err) {
         plan = `(plan unavailable: ${err instanceof Error ? err.message : String(err)})`;
       }
@@ -985,10 +1003,15 @@ export function describePlan(projectRoot: string): string[] {
     isPristineCopy(
       projectRoot,
       join("tests", "playwright", "README.md"),
-      "miniprogram/tests-readme.md",
+      workflowTarget === "api" ? "api/tests-readme.md" : "miniprogram/tests-readme.md",
     )
   ) {
     groups.push("tests/playwright/README.md");
+  }
+  if (workflowTarget === "api") {
+    // The API suite is the user's runnable scaffold: config, client and tests
+    // survive every removal mode.
+    groups.push("kept: API config, api-client.ts, tests/");
   }
   if (hasCleanableRuleMarkers(projectRoot)) groups.push("rules markers");
   const checklistPath = join(projectRoot, LINT_GUIDELINES_RELPATH);

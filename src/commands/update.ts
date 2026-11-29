@@ -58,6 +58,10 @@ import { compareBlock, OPENSPEC_START, hasLegacyTerritoryStart } from "../shared
 import { readInstalledStandards } from "./standards-source.js";
 import { readTextFileCapped } from "../shared/file-read.js";
 import { pipelineGitignoreOmit } from "./pipeline.js";
+import { syncApiProjectTemplates } from "./api-scaffold.js";
+import { syncCredentials } from "./credentials-sync.js";
+
+export { syncCredentials } from "./credentials-sync.js";
 import { fullRulesFile, wrapperHasMarkers, hasRuleFileMarkers } from "./editors/project-rules.js";
 import type { EditorAdapter } from "./editors.js";
 
@@ -212,6 +216,9 @@ export async function update(options: UpdateOptions) {
   console.log(chalk.blue("\n🔄 Updating OpenSpec + Playwright E2E\n"));
 
   const projectRoot = process.cwd();
+  // Target comes from generated artifacts, never re-detection: update must
+  // not reinterpret an API or mini scaffold as Web.
+  const target = resolveProjectTarget(projectRoot);
   // Artifact paths follow the installed CLI major; wrapper files do not, so
   // the same adapter id serves both gates.
   const claude = getAdapter("claude") ?? claudeAdapter;
@@ -379,11 +386,13 @@ export async function update(options: UpdateOptions) {
       // Vendored Playwright agents (claude, opt-in): refresh tool-owned
       // files to the fetched snapshot; user-owned files are skipped with a
       // notice; missing files are never created (opt-in via init --agents).
-      syncVendoredAgents(
-        join(tmpDir, "templates", "agents"),
-        projectRoot,
-        hasCommandArtifacts(projectRoot, claude),
-      );
+      if (target !== "api") {
+        syncVendoredAgents(
+          join(tmpDir, "templates", "agents"),
+          projectRoot,
+          hasCommandArtifacts(projectRoot, claude),
+        );
+      }
 
       // Standards sync (drift-aware). Under --no-skill this phase still runs
       // via the else branch below — the flag only scopes command/template
@@ -475,7 +484,13 @@ export async function update(options: UpdateOptions) {
   // editors are skipped: MCP config files (e.g. .omp/mcp.json) are never
   // created out of thin air.
   if (options.mcp !== false) {
-    if (hasFrontendSignal(projectRoot) !== true) {
+    if (target === "api") {
+      console.log(
+        chalk.gray(
+          "  - API target — skipping Playwright MCP (tests use the request fixture)",
+        ),
+      );
+    } else if (hasFrontendSignal(projectRoot) !== true) {
       console.log(
         chalk.gray(
           "  - No frontend signal detected — skipping Playwright MCP (API tests use the request fixture)",
@@ -1155,20 +1170,26 @@ function migrateLegacyE2eHints(filePath: string, label: string) {
 }
 
 export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
-  const mini = resolveProjectTarget(projectRoot) === "miniprogram";
+  const target = resolveProjectTarget(projectRoot);
+  const mini = target === "miniprogram";
+  const api = target === "api";
   // 0. tests/README.md — minimal-mode deliverable, independent of the
   // tests/playwright gate (minimal-mode projects have no tests/playwright).
   // Stateless asset: matching the bundled template → no-op; anything else is
   // user-owned (or an outdated tool copy) — never auto-overwritten, hinted
   // instead (asset-sync: no version tracking for a low-value static doc).
-  // The mini-program target keeps its contract doc next to the tests.
-  const readmeRel = mini ? join("tests", "playwright", "README.md") : join("tests", "README.md");
+  // The mini-program and API targets keep their contract doc next to the tests.
+  const readmeRel = mini || api
+    ? join("tests", "playwright", "README.md")
+    : join("tests", "README.md");
   // POSIX label for messages: the hint is asserted verbatim and must not vary
   // with the platform separator.
-  const readmeLabel = mini ? "tests/playwright/README.md" : "tests/README.md";
+  const readmeLabel = mini || api ? "tests/playwright/README.md" : "tests/README.md";
   const readmeTemplate = mini
     ? join("templates", "miniprogram", "tests-readme.md")
-    : join("templates", "tests-readme.md");
+    : api
+      ? join("templates", "api", "tests-readme.md")
+      : join("templates", "tests-readme.md");
   const readmeSrc = join(tmpDir, readmeTemplate);
   const readmeDest = join(projectRoot, readmeRel);
   if (existsSync(readmeSrc) && existsSync(readmeDest)) {
@@ -1210,6 +1231,13 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
     migrateLegacyE2eHints(join(projectRoot, name), name);
   }
   if (!existsSync(testsDir)) return;
+
+  // The API target has no BasePage/test-plan/app-knowledge/credentials; only
+  // its own browserless assets are content-owned.
+  if (api) {
+    syncApiProjectTemplates(tmpDir, testsDir);
+    return;
+  }
 
   // 0c. Seed migration runs before the comparison below so a migrated seed is
   // compared in its new form.
@@ -1367,95 +1395,6 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
 
   // (Managed-block maintenance runs at the top of this function — before
   // the minimal-mode early return — see review F4.)
-}
-
-/**
- * Sync credentials.yaml — update template structure while preserving user data.
- * Extracts the users array from the existing file, injects it into the latest template.
- */
-export function syncCredentials(tmpDir: string, projectRoot: string) {
-  const credsSrc = join(tmpDir, "templates", "credentials.yaml");
-  const credsDest = join(
-    projectRoot,
-    "tests",
-    "playwright",
-    "credentials.yaml",
-  );
-
-  if (!existsSync(credsSrc)) return;
-
-  const latest = readFileSync(credsSrc, "utf-8");
-
-  if (!existsSync(credsDest)) {
-    mkdirSync(join(projectRoot, "tests", "playwright"), { recursive: true });
-    writeFileSync(credsDest, latest);
-    console.log(
-      chalk.green("  ✓ Generated: tests/playwright/credentials.yaml"),
-    );
-    // Coverage advisory lives in the managed-block degradation path (4b)
-    // — no hint here, or a successful managed-block write would be
-    // followed by a stale warning (review S3).
-    return;
-  }
-
-  const existing = readFileSync(credsDest, "utf-8");
-  if (existing === latest) return;
-
-  // Backup existing credentials
-  const backupDest = credsDest + ".bak";
-  writeFileSync(backupDest, existing);
-  console.log(
-    chalk.gray(
-      `  - Backed up: tests/playwright/credentials.yaml → credentials.yaml.bak`,
-    ),
-  );
-
-  // Preserve the user's whole users block verbatim. Rebuilding entries from
-  // fixed-indent lines loses valid YAML reformatting, and injecting user data
-  // through String.replace would expand `$` patterns in names or passwords.
-  const existingUsers = extractUsersBlock(existing);
-  let updated = latest;
-  if (existingUsers !== null && existingUsers.some((line) => line.trim() !== "")) {
-    const latestLines = latest.split(/\r?\n/);
-    const latestRange = findUsersBlockRange(latestLines);
-    if (latestRange) {
-      updated = [
-        ...latestLines.slice(0, latestRange.start + 1),
-        ...existingUsers,
-        ...latestLines.slice(latestRange.end),
-      ].join("\n");
-    }
-  }
-
-  writeFileSync(credsDest, updated);
-  console.log(
-    chalk.green(
-      "  ✓ Updated: tests/playwright/credentials.yaml (preserved user data)",
-    ),
-  );
-}
-
-/** Locate the top-level `users:` block; stop at the next top-level key. */
-function findUsersBlockRange(
-  lines: string[],
-): { start: number; end: number } | null {
-  const start = lines.findIndex((line) => /^users:\s*(?:#.*)?$/.test(line));
-  if (start === -1) return null;
-  let end = start + 1;
-  while (
-    end < lines.length &&
-    (lines[end].trim() === "" || /^\s/.test(lines[end]))
-  ) {
-    end++;
-  }
-  return { start, end };
-}
-
-function extractUsersBlock(text: string): string[] | null {
-  const lines = text.split(/\r?\n/);
-  const range = findUsersBlockRange(lines);
-  if (!range) return null;
-  return lines.slice(range.start + 1, range.end);
 }
 
 /**

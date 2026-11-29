@@ -313,3 +313,31 @@ describe("e2e-command template: mini-program target", () => {
     },
   );
 });
+
+describe("e2e-command template: API target", () => {
+  it("documents detection and overrides the browser steps", () => {
+    expect(template).toContain("## API target");
+    expect(template).toContain("tests/playwright/api-client.ts");
+    expect(template).toContain("including Steps 4, 6, 8 and 10");
+  });
+
+  it("discovers endpoints and uses request evidence", () => {
+    expect(template).toContain("OpenAPI document first");
+    expect(template).toContain("Playwright `request`");
+    expect(template).toContain("E2E_API_TOKEN");
+    expect(template).toContain("E2E_AUTH_API");
+    expect(template).toContain("No Page Objects or selectors");
+    expect(template).toContain("Tool: request (no browser)");
+    expect(template).toContain("screenshots are not evidence");
+  });
+
+  it("does not require browser projects or screenshot config", () => {
+    const section = template.slice(
+      template.indexOf("## API target"),
+      template.indexOf("## Testing Principles"),
+    );
+    expect(section).toContain("Do not add browser `projects`");
+    expect(section).toContain("`--project`");
+    expect(section).toContain("`screenshot`");
+  });
+});

@@ -138,13 +138,17 @@ describe("init.ts: CodeGraph gap-aware hints", () => {
     // This file mocks fs — read the real source via importActual.
     const { readFileSync: realReadFileSync } =
       await vi.importActual<typeof import("fs")>("fs");
-    const src = realReadFileSync(
+    const initSrc = realReadFileSync(
       fileURLToPath(new URL("../../src/commands/init.ts", import.meta.url)),
       "utf-8",
     );
-    // The hint content lives in shared/codegraph.ts — init.ts must not
-    // inline its own copy (drift guard).
-    expect(src).toMatch(/codegraphHintLines\(cg\)/);
-    expect(src).not.toMatch(/Refresh code index: codegraph sync/);
+    const summarySrc = realReadFileSync(
+      fileURLToPath(new URL("../../src/commands/init-summary.ts", import.meta.url)),
+      "utf-8",
+    );
+    // The hint content lives in shared/codegraph.ts — the init files must not
+    // inline their own copy (drift guard).
+    expect(initSrc + summarySrc).toMatch(/codegraphHintLines\(cg\)/);
+    expect(initSrc + summarySrc).not.toMatch(/Refresh code index: codegraph sync/);
   });
 });

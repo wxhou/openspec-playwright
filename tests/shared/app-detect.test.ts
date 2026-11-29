@@ -13,6 +13,7 @@ import {
   configHasWxaProject,
   resolveTemplateTarget,
   resolveProjectTarget,
+  hasTargetScaffold,
 } from "../../src/shared/app-detect.js";
 
 describe("app-detect", () => {
@@ -521,6 +522,37 @@ describe("target markers", () => {
   });
 });
 
+describe("API target markers", () => {
+  const dir = join(tmpdir(), "openspec-pw-api-target-" + Date.now());
+
+  beforeEach(() => {
+    mkdirSync(join(dir, "tests", "playwright"), { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("the api-client marker resolves to api even with a web config", () => {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    writeFileSync(join(dir, "tests", "playwright", "seed.spec.ts"), "// web seed\n");
+    writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
+    expect(resolveProjectTarget(dir)).toBe("api");
+    expect(resolveTemplateTarget(dir)).toBe("api");
+  });
+
+  it("the API marker wins over mini artifacts", () => {
+    writeFileSync(join(dir, "tests", "playwright", "wxa-test.ts"), "export {};\n");
+    writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
+    expect(resolveProjectTarget(dir)).toBe("api");
+    expect(resolveTemplateTarget(dir)).toBe("api");
+  });
+
+  it("an explicit api option wins without any marker", () => {
+    expect(resolveTemplateTarget(dir, { api: true })).toBe("api");
+  });
+});
+
 describe("resolveProjectTarget", () => {
   const dir = join(tmpdir(), "openspec-pw-project-target-" + Date.now());
 
@@ -546,5 +578,52 @@ describe("resolveProjectTarget", () => {
     mkdirSync(testsDir, { recursive: true });
     writeFileSync(join(testsDir, "wxa-test.ts"), "export {};");
     expect(resolveProjectTarget(dir)).toBe("miniprogram");
+  });
+});
+
+describe("hasTargetScaffold", () => {
+  const dir = join(tmpdir(), "openspec-pw-target-scaffold-" + Date.now());
+
+  beforeEach(() => {
+    mkdirSync(dir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("is false on an empty project", () => {
+    expect(hasTargetScaffold(dir)).toBe(false);
+  });
+
+  it("does not treat the minimal tests/README.md as a target scaffold", () => {
+    mkdirSync(join(dir, "tests"), { recursive: true });
+    writeFileSync(join(dir, "tests", "README.md"), "# tests\n");
+    expect(hasTargetScaffold(dir)).toBe(false);
+  });
+
+  it("detects each target marker", () => {
+    mkdirSync(join(dir, "tests", "playwright"), { recursive: true });
+    writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
+    expect(hasTargetScaffold(dir)).toBe(true);
+  });
+
+  it("detects a mini-program scaffold", () => {
+    mkdirSync(join(dir, "tests", "playwright"), { recursive: true });
+    writeFileSync(join(dir, "tests", "playwright", "wxa-test.ts"), "export {};\n");
+    expect(hasTargetScaffold(dir)).toBe(true);
+  });
+
+  it("detects a web scaffold", () => {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    expect(hasTargetScaffold(dir)).toBe(true);
+  });
+
+  it("detects a wxaProject config as a mini-program scaffold", () => {
+    writeFileSync(
+      join(dir, "playwright.config.ts"),
+      "export default { wxaProject: './' };\n",
+    );
+    expect(hasTargetScaffold(dir)).toBe(true);
   });
 });
