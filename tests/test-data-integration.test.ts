@@ -169,7 +169,7 @@ test("never runs", async ({ data }) => {
     writeFileSync(
       join(root, "tests", "parallel.spec.ts"),
       `import { test, expect } from "./test-data";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 test.describe.configure({ mode: "parallel" });
 const dir = process.env.DATA_DIR!;
@@ -178,12 +178,14 @@ function overlap(name: string, attempt: number) {
   const start = Date.now();
   appendFileSync(join(dir, "events.log"), \`\${name}-\${attempt} start \${start}\\n\`);
   const barrier = join(dir, "started");
-  appendFileSync(barrier, "x");
+  appendFileSync(barrier, \`\${name}\\n\`);
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
-    if (existsSync(barrier) && readFileSync(barrier, "utf-8").length >= 2) break;
+    const started = readFileSync(barrier, "utf-8").split("\\n");
+    if (started.includes("a") && started.includes("b")) break;
   }
-  if (readFileSync(barrier, "utf-8").length < 2) throw new Error("workers did not overlap");
+  const started = readFileSync(barrier, "utf-8").split("\\n");
+  if (!started.includes("a") || !started.includes("b")) throw new Error("workers did not overlap");
   const end = Date.now();
   appendFileSync(join(dir, "events.log"), \`\${name}-\${attempt} end \${end}\\n\`);
 }
