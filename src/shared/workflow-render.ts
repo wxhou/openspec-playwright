@@ -60,6 +60,7 @@ export function renderWorkflowTemplate(
   template: string,
   options: WorkflowRenderOptions,
 ): string {
+  if (options.target === "api") return renderApiWorkflow(template);
   if (options.target !== "miniprogram") return template;
 
   const lines = template.split("\n");
@@ -103,4 +104,40 @@ export function renderWorkflowTemplate(
     );
   }
   return rendered;
+}
+
+/**
+ * API variant: no browser binaries are installed, and the request context is
+ * authenticated with `E2E_API_TOKEN` when the repository defines it.
+ */
+function renderApiWorkflow(template: string): string {
+  const lines = template.split("\n");
+  const out: string[] = [];
+  let skippingBrowserRun = false;
+  let tokenAdded = false;
+
+  for (const line of lines) {
+    if (/^\s*-\s+name:\s*Install Playwright browsers\s*$/.test(line)) {
+      skippingBrowserRun = true;
+      continue;
+    }
+    if (skippingBrowserRun) {
+      skippingBrowserRun = false;
+      if (/^\s*run:\s*npx playwright install/.test(line)) continue;
+    }
+
+    if (/^\s*#\s+npx playwright install/.test(line)) {
+      out.push(line.replace("npx playwright install --with-deps", "no browser install needed for API tests"));
+      continue;
+    }
+
+    out.push(line);
+    if (!tokenAdded && /^\s*BASE_URL:\s/.test(line)) {
+      const indent = line.match(/^\s*/)?.[0] ?? "";
+      out.push(`${indent}E2E_API_TOKEN: \${{ secrets.E2E_API_TOKEN }}`);
+      tokenAdded = true;
+    }
+  }
+
+  return out.join("\n");
 }

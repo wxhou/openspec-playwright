@@ -103,6 +103,21 @@ describe("parseTestCases", () => {
     const tests = parseTestCases("/fake/test.spec.ts");
     expect(tests[0].name).toBe("should work");
   });
+
+  it("extracts request routes from the test body", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("lists the users", async ({ request }) => {',
+      '  const api = createApiClient(request);',
+      "  const response = await api.get('/api/users');",
+      "  expect(response.status()).toBe(200);",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toContain("/api/users");
+  });
 });
 
 // ─── extractKeywords ─────────────────────────────────────────────────

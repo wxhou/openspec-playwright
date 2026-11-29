@@ -5,6 +5,8 @@ import { fileURLToPath } from "url";
 import chalk from "chalk";
 import {
   configHasWxaProject,
+  hasApiArtifacts,
+  hasMiniProgramArtifacts,
   resolveBuildCommand,
   resolvePageManifest,
   resolveProjectTarget,
@@ -66,6 +68,36 @@ export function assertScaffoldCompatible(
   explicitWeb: boolean,
 ): void {
   if (mode !== "frontend") return;
+  if (target === "api") {
+    // The API marker is the API's own scaffold and must not count as a Web
+    // conflict. Only a second target scaffold alongside it is a real conflict.
+    if (hasApiArtifacts(projectRoot)) {
+      if (hasMiniProgramArtifacts(projectRoot)) {
+        throw new Error(
+          "Existing mini-program Playwright scaffold detected alongside the API scaffold. " +
+            "A project cannot carry both targets. Move or delete the mini-program scaffold " +
+            "(keep your tests), then re-run `openspec-pw init --api`.",
+        );
+      }
+      return;
+    }
+    if (hasMiniProgramArtifacts(projectRoot)) {
+      throw new Error(
+        "Existing mini-program Playwright scaffold detected (tests/playwright/wxa-test.ts or wxaProject). " +
+          "Re-running init cannot convert it in place. Move or delete the mini-program scaffold " +
+          "(keep your tests), then run `openspec-pw init --api` again.",
+      );
+    }
+    const conflicts = webScaffoldConflicts(projectRoot);
+    if (conflicts.length > 0) {
+      throw new Error(
+        `Existing web Playwright scaffold detected (${conflicts.join(", ")}). ` +
+          "Re-running init cannot convert it in place. Move or delete these files " +
+          "(keep your tests), then run `openspec-pw init --api` again.",
+      );
+    }
+    return;
+  }
   if (target === "miniprogram") {
     const conflicts = webScaffoldConflicts(projectRoot);
     if (conflicts.length > 0) {
@@ -81,6 +113,13 @@ export function assertScaffoldCompatible(
     throw new Error(
       "Existing mini-program Playwright scaffold detected (tests/playwright/wxa-test.ts or wxaProject). " +
         "`--no-miniprogram` cannot convert it in place. Move or delete the mini-program scaffold " +
+        "(keep your tests), then re-run `openspec-pw init`.",
+    );
+  }
+  if (explicitWeb && resolveProjectTarget(projectRoot) === "api") {
+    throw new Error(
+      "Existing API Playwright scaffold detected (tests/playwright/api-client.ts). " +
+        "`--no-miniprogram` cannot convert it in place. Move or delete the API scaffold " +
         "(keep your tests), then re-run `openspec-pw init`.",
     );
   }

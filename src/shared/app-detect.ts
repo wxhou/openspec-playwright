@@ -386,7 +386,14 @@ function findMiniProgramInDirs(
  * also selects init mode (frontend | minimal) and gates the Playwright MCP
  * / vendored-agents installs — see explainFrontendSignal for attribution.
  */
-export type TemplateTarget = "web" | "miniprogram";
+export type TemplateTarget = "web" | "miniprogram" | "api";
+
+/** Generated API client: both the durable target marker and the request wrapper. */
+export const API_MARKER_REL = join("tests", "playwright", "api-client.ts");
+
+export function hasApiArtifacts(projectRoot: string): boolean {
+  return existsSync(join(projectRoot, API_MARKER_REL));
+}
 
 export interface MiniProgramSignal {
   kind: "strong" | "weak" | null;
@@ -502,7 +509,7 @@ export function configHasWxaProject(content: string): boolean {
 }
 
 /** Generated artifacts make an explicit `--miniprogram` choice survive `update`. */
-function hasMiniProgramArtifacts(projectRoot: string): boolean {
+export function hasMiniProgramArtifacts(projectRoot: string): boolean {
   if (existsSync(join(projectRoot, "tests", "playwright", "wxa-test.ts"))) return true;
   for (const ext of ["ts", "js", "mjs", "mts"]) {
     const config = join(projectRoot, `playwright.config.${ext}`);
@@ -520,7 +527,7 @@ function hasMiniProgramArtifacts(projectRoot: string): boolean {
  * A web scaffold already on disk. Plain `init` on an older Taro/uni-app
  * project must refresh that scaffold, not reinterpret it as mini and abort.
  */
-function hasWebScaffoldArtifacts(projectRoot: string): boolean {
+export function hasWebScaffoldArtifacts(projectRoot: string): boolean {
   for (const ext of ["ts", "js", "mjs", "mts"]) {
     const config = join(projectRoot, `playwright.config.${ext}`);
     if (!existsSync(config)) continue;
@@ -556,27 +563,46 @@ function hasWebScaffoldArtifacts(projectRoot: string): boolean {
 }
 
 /**
+ * Any target scaffold already on disk. `init` skips the interactive target
+ * menu when true so it never offers a conversion the scaffold guard refuses.
+ */
+export function hasTargetScaffold(projectRoot: string): boolean {
+  return (
+    hasApiArtifacts(projectRoot) ||
+    hasMiniProgramArtifacts(projectRoot) ||
+    hasWebScaffoldArtifacts(projectRoot)
+  );
+}
+
+/**
  * Target for commands that have no explicit flag and must not re-detect:
  * update/remove/doctor follow the shape already on disk. A Taro/uni-app
  * project scaffolded as Web by an older version stays Web — switching it on
  * a strong signal would overwrite its Web BasePage/test-plan.
  */
 export function resolveProjectTarget(projectRoot: string): TemplateTarget {
+  if (hasApiArtifacts(projectRoot)) return "api";
   return hasMiniProgramArtifacts(projectRoot) ? "miniprogram" : "web";
 }
 
 /**
  * Resolve the target for `init`: explicit CLI choice wins, then the scaffold
- * already on disk (mini or web), then detection (strong mini-program > web >
- * weak app.json). Other commands use `resolveProjectTarget` so they never
- * re-detect.
+ * already on disk (api, mini or web), then detection (strong mini-program >
+ * web > weak app.json). Other commands use `resolveProjectTarget` so they
+ * never re-detect.
  */
 export function resolveTemplateTarget(
   projectRoot: string,
-  options: { miniprogram?: boolean; miniSignal?: MiniProgramSignal } = {},
+  options: {
+    miniprogram?: boolean;
+    api?: boolean;
+    miniSignal?: MiniProgramSignal;
+  } = {},
 ): TemplateTarget {
+  if (options.api === true) return "api";
   if (options.miniprogram === true) return "miniprogram";
   if (options.miniprogram === false) return "web";
+  if (hasApiArtifacts(projectRoot)) return "api";
   if (hasMiniProgramArtifacts(projectRoot)) return "miniprogram";
   if (hasWebScaffoldArtifacts(projectRoot)) return "web";
 

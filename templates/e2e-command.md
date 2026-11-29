@@ -75,6 +75,20 @@ Step down only when the tool above is unavailable or failing; record the server 
 - **Write scope**: no `playwright/.auth/` or credentials; the rest is unchanged.
 - **Evidence**: screenshots are auxiliary only; page state must be asserted. Reports must state that results come from the browser run, not a real device.
 
+## API target
+
+**Target detection**: `tests/playwright/api-client.ts` exists. This section overrides every web-specific instruction below, including Steps 4, 6, 8 and 10.
+
+- **Route source**: read an OpenAPI document first (`openapi.yaml` / `openapi.json` / `docs/openapi.*`); without one, use the project's route manifest or source declarations. Record the source in the exploration output; never guess a path.
+- **Exploration (Step 4)**: call endpoints with Playwright `request` or `api-client.ts`; record method, path, status, response shape and errors. Do not use sitemap, browser MCP, DOM snapshots or screenshots. A 5xx stops and reports an environment/app error; a 4xx is classified by whether the request was valid.
+- **Auth**: use `E2E_API_TOKEN`, or `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` with `api.login()` on the test's request context. Never use UI login, `storageState`, `auth.setup.ts` or `credentials.yaml`.
+- **Generation (Step 6)**: import `test` / `expect` from `./test-data` (`../../test-data` in change mode) and `createApiClient(request)` from `./api-client`; assert status plus observable response fields and keep the spec anchor. Write tests use `data.unique()` and `data.onCleanup()`. No Page Objects or selectors.
+- **Config (Step 8)**: use the generated API config. Do not add browser `projects`, `--project`, `screenshot`, `storageState`, or a duplicate server start — `webServer` is started by Playwright and `BASE_URL` comes from env.
+- **Diagnosis (Step 9)**: evidence is the request payload, status code, response body and logs. Do not read `error-context.md` (ARIA), take screenshots or repair selectors.
+- **Report (Step 10)**: write `Tool: request (no browser)` (or an equivalent request-evidence line) and `Base URL`; screenshots are not evidence.
+- **All mode**: discover endpoints and run the seed only — do not generate new tests.
+- **Write scope**: `tests/playwright/` (API specs, `api-client.ts`, `test-data.ts`, app-knowledge), `openspec/changes/<name>/specs/playwright/` and `openspec/reports/`; no `playwright/.auth/` or UI assets.
+
 ## Testing Principles
 
 **UI first.** Assert visible results with `page.getByRole/ByLabel/ByPlaceholder/ByText/ByTestId + expect()`; use `page.request` only for setup, HTTP mocks (`page.route()`), or non-visible state. Assert user-visible outcomes, not DOM structure. A click or navigation is not an outcome — assert the resulting state.

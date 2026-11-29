@@ -107,4 +107,23 @@ describe("renderWorkflowTemplate", () => {
     });
     expect(rendered).toContain("      - run: npm run build:mp-weixin\n      - name: Generate E2E tests");
   });
+
+  it("API target removes the browser step and passes E2E_API_TOKEN", () => {
+    const workflow = `#   npx playwright install --with-deps
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify setup
+        run: openspec-pw doctor --json
+      - name: Run E2E tests
+        run: npx playwright test
+        env:
+          BASE_URL: \${{ secrets.BASE_URL || 'http://localhost:3000' }}
+`;
+    const rendered = renderWorkflowTemplate(workflow, { target: "api" });
+    expect(rendered).not.toContain("npx playwright install");
+    expect(rendered).not.toContain("Install Playwright browsers");
+    expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("openspec-pw doctor --json");
+    expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
+  });
 });

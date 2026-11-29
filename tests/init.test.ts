@@ -696,6 +696,38 @@ describe("init mode selection & transparency", () => {
     ).toBe(true);
   });
 
+  it("API target: browserless scaffold, no UI assets or MCP", async () => {
+    writeFileSync(
+      join(tmpRoot, "package.json"),
+      JSON.stringify({
+        dependencies: { express: "^4.0.0", vite: "^8.0.0" },
+        scripts: { dev: "node server.js" },
+      }),
+    );
+    const { init } = await import("../../src/commands/init.js");
+    await init({ tools: "claude", api: true });
+    expect(existsSync(join(tmpRoot, "playwright.config.ts"))).toBe(true);
+    expect(existsSync(join(tmpRoot, "tests/playwright/api-client.ts"))).toBe(true);
+    expect(existsSync(join(tmpRoot, "tests/playwright/seed.spec.ts"))).toBe(true);
+    expect(existsSync(join(tmpRoot, "tests/playwright/test-data.ts"))).toBe(true);
+    expect(existsSync(join(tmpRoot, "tests/playwright/README.md"))).toBe(true);
+    for (const rel of [
+      "tests/playwright/pages/BasePage.ts",
+      "tests/playwright/auth.setup.ts",
+      "tests/playwright/credentials.yaml",
+      "tests/playwright/app-knowledge.md",
+      "tests/playwright/test-plan.template.md",
+      ".mcp.json",
+      ".claude/agents",
+    ]) {
+      expect(existsSync(join(tmpRoot, rel)), rel).toBe(false);
+    }
+    expect(
+      logs.some((l) => l.includes("Mode: frontend") && l.includes("target: api")),
+    ).toBe(true);
+    expect(logs.some((l) => l.includes("API target — skipping Playwright MCP"))).toBe(true);
+  });
+
   it("minimal mode with claude selected: README + standards + wrapper, nothing else", async () => {
     writeFileSync(
       join(tmpRoot, "package.json"),

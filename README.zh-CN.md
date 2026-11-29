@@ -163,6 +163,15 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 
 后续：出现前端信号（或传 `--frontend`）后重跑 `init` 会增量安装完整脚手架，并清理未被修改的 `tests/README.md`；minimal 项目持续受 `update`、`doctor`、`remove` 支持。
 
+首次运行且没有目标旗标、也没有任何 Playwright 脚手架时，`init` 会询问要生成哪种目标。默认项沿用现有检测结果（含小程序优先），直接回车即保持原行为：
+
+- **Web** — 完整浏览器脚手架，无前端信号时也会生成。
+- **API** — 仅请求脚手架（`api-client.ts`，无需浏览器）。
+- **小程序** — wxa-runner 小程序自动化脚手架。
+- **通用（仅规范）** — 只生成 `tests/README.md` 与规范，不生成 Playwright 目标脚手架。
+
+非 TTY 运行、传入 `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`，或已存在 Web/API/小程序脚手架时跳过菜单。当前运行无法使用的选项会禁用并显示原因：`--agents` / `--auto-pipeline` 下禁用 API，`--frontend` / `--ci` / `--auto-pipeline` 下禁用通用（仅规范）。Ctrl+C 在写入任何文件前取消；菜单选择在 Summary 的依据行显示为 `selected`。
+
 ### 小程序目标
 
 `init` 也可以为微信小程序生成 E2E 脚手架。目标与安装模式是两个维度：小程序项目始终是 frontend 模式。
@@ -172,6 +181,20 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 脚手架使用官方 [`@open-wxa/wxa-runner-playwright`](https://open-wxa.github.io/wxa-runner/) fixture：`wxa-test.ts` wrapper、`wxa.setup.ts`（登录态放这里——不生成 `auth.setup.ts` 与 `credentials.yaml`）、Chrome channel 的 `playwright.config.ts`，以及 seed 测试。依赖：`@playwright/test@^1.65`、`@open-wxa/wxa-runner-{playwright,core}@^0.13`、`wxa-runner@^0.13`，以及 Chrome（`npx playwright install chrome`）。生成的 CI 会安装 Chrome，并在测试前执行应用构建（Taro `build:weapp`、uni-app `build:mp-weixin`）。
 
 限制：测试运行在无头 Chrome 中，不是微信开发者工具。仅在开发者工具中可用的 API（真实登录、支付、原生组件）不在覆盖范围。CI 支持面向 x86-64 Linux；没有 WebKit 或 Firefox project。Taro 项目可以解析与构建，但 Taro 运行时可能在浏览器运行器里初始化失败（`没有找到页面实例`）；先跑 seed，seed 失败即视为该应用不受支持，不要转而写 spec。
+
+### API 目标
+
+`init --api` 为 Node/TypeScript API 项目生成零浏览器 Playwright 脚手架。后续由 `tests/playwright/api-client.ts` 识别目标，`update`、`doctor`、`remove` 无需状态文件即可沿用。
+
+- **脚手架**：`playwright.config.ts`（无浏览器 project，可选 `webServer`，读取 `BASE_URL`/`PORT`）、`seed.spec.ts`、`api-client.ts`（GET/POST/PUT/PATCH/DELETE 封装与 API 登录）、共享的 `test-data.ts`，以及 API 版 `tests/playwright/README.md`。不生成 `BasePage`、`auth.setup.ts`、`credentials.yaml`、test-plan 或 app-knowledge。
+- **鉴权**：设置 `E2E_API_TOKEN` 时作为 bearer token 附加；也可设置 `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD`，通过 API 登录并在当前测试的 request context 内复用 cookie。凭据不落盘；都未设置时以未鉴权请求运行。
+- **生命周期**：`doctor` 豁免 Chromium、Playwright MCP、编辑器与 agents 检查；生成的 CI 跳过 `playwright install` 并运行 `doctor`；`remove` 保留配置、客户端与测试，仅删除未被修改的 README。
+- **不包含**：OpenAPI schema/契约校验、多角色鉴权、Python/Go 模板，或同一项目同时生成 UI 与 API 两套脚手架。`--api` 不能与 `--miniprogram`、`--no-frontend`、`--auto-pipeline` 或 `--agents` 组合；已有 Web/小程序脚手架会停止并给出迁移提示。
+
+```bash
+openspec-pw init --api
+BASE_URL=https://api.example.com npx playwright test
+```
 
 ### 官方 Playwright Agents
 
@@ -194,7 +217,7 @@ openspec-pw init --tools claude --agents   # 额外安装官方 planner agent �
 
 ```bash
 openspec-pw -v            # 打印版本（也支持 -V / --version）
-openspec-pw init          # 初始化集成（--tools all|none|ids… 可选编辑器；--agents 加装官方 agents；--frontend/--no-frontend 强制安装模式；--miniprogram/--no-miniprogram 选择小程序目标；--rule-files/--no-rule-files 开关各编辑器的规则副本；--lint-config 生成/扩展吞错清单的 ESLint 与 ruff 配置；--hook[=static|full] 安装 Claude Code Stop hook；--auto-pipeline 生成无头 CI 工作流；--lang zh|en 选择员工规范语言；--standards general|ml 选择规范版本）
+openspec-pw init          # 初始化集成（--tools all|none|ids… 可选编辑器；--agents 加装官方 agents；--frontend/--no-frontend 强制安装模式；--miniprogram/--no-miniprogram 选择小程序目标；--api 生成零浏览器 API 脚手架；--rule-files/--no-rule-files 开关各编辑器的规则副本；--lint-config 生成/扩展吞错清单的 ESLint 与 ruff 配置；--hook[=static|full] 安装 Claude Code Stop hook；--auto-pipeline 生成无头 CI 工作流；--lang zh|en 选择员工规范语言；--standards general|ml 选择规范版本）
 openspec-pw update        # 更新 CLI 和命令到最新版本（--lang zh|en 与 --standards general|ml 切换已安装的规范块）
 openspec-pw doctor        # 检查前置条件 (Node, Playwright, OpenSpec, 配置, 测试) + 应用服务器诊断
 openspec-pw install --claude # 通过官方 native installer 安装或验证 Claude Code（默认只打印；--run 才执行；--verify 检查）

@@ -5,7 +5,7 @@ import {
 } from "fs";
 import { join, sep as pathSep } from "path";
 import chalk from "chalk";
-import { SHARED_FILE_NAMES, TIMEOUT, detectAppServer } from "../shared/index.js";
+import { SHARED_FILE_NAMES, TIMEOUT, detectAppServer, resolveProjectTarget } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
 
 interface AuditResult {
@@ -17,6 +17,7 @@ interface AuditResult {
 export async function audit(opts?: { gate?: boolean }): Promise<number> {
   const projectRoot = process.cwd();
   const testsDir = join(projectRoot, "tests", "playwright");
+  const target = resolveProjectTarget(projectRoot);
 
   if (!existsSync(testsDir)) {
     console.log(
@@ -105,7 +106,9 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
     );
   });
 
-  if (needsAuth && !existsSync(join(testsDir, "auth.setup.ts"))) {
+  // The API target authenticates through api-client.ts (token or API login),
+  // so auth.setup.ts is not part of it.
+  if (target !== "api" && needsAuth && !existsSync(join(testsDir, "auth.setup.ts"))) {
     results.push({
       fileName: "auth.setup.ts",
       issue: "Missing auth setup",

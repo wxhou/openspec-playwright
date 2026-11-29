@@ -25,7 +25,6 @@ import {
   generateMiniPlaywrightConfig,
   generateMiniProgramScaffold,
   printMiniConfigHint,
-  printMiniProgramNextSteps,
   printMiniWorkflowHint,
 } from "./miniprogram.js";
 import {
@@ -49,7 +48,6 @@ import {
   migrateLegacyMarkers,
   readEmployeeStandards,
   resolveToolsArg,
-  slashCommandForAdapter,
   enumerateAdapterArtifacts,
   enumerateVendoredAgents,
   installedAgentsSnapshotDir,
@@ -74,6 +72,12 @@ import { cleanOptedOutCopies, ruleCopyPredicate } from "./init-rules-copy.js";
 import { maintainManagedGitignore } from "./init-gitignore-block.js";
 import { promptSelectEditors } from "./init-editor-prompt.js";
 import { generateWebScaffoldAssets } from "./init-scaffold-assets.js";
+import {
+  generateApiPlaywrightConfig,
+  generateApiScaffold,
+} from "./api-scaffold.js";
+import { printInitSummary } from "./init-summary.js";
+import { resolveTargetSelection, type TargetPrompt } from "./init-target-prompt.js";
 import type { EditorAdapter, EditorId } from "./editors.js";
 import {
   ensureTestRunnerMcp,
@@ -81,13 +85,11 @@ import {
   TEST_RUNNER_MCP_SERVER,
   hasFrontendSignal,
   detectMiniProgramSignal,
-  explainFrontendSignal,
   resolveTemplateTarget,
+  hasTargetScaffold,
   resolveBuildCommand,
   renderWorkflowTemplate,
   type TemplateTarget,
-  detectCodeGraphStatus,
-  codegraphHintLines,
   skippableManagedPaths,
   readManagedSkipsSafe,
   isIgnoredPath,
@@ -133,6 +135,12 @@ export interface InitOptions {
    * artifacts decide.
    */
   miniprogram?: boolean;
+  /**
+   * Target override: true selects the API template set (and frontend mode),
+   * the browserless `request` scaffold. Mutually exclusive with the
+   * mini-program and frontend/minimal overrides.
+   */
+  api?: boolean;
   /**
    * Opt-in lint-config bootstrap (`--lint-config`): create missing ESLint/ruff
    * configs or append the managed ruff block; existing configs are never edited.
@@ -213,6 +221,11 @@ export interface InitDeps {
   profilePrompt?: (
     installed: StandardsProfile | null,
   ) => Promise<StandardsProfile>;
+  /**
+   * Target menu; defaults to @inquirer/prompts select. Injected prompts skip
+   * the TTY check (test seam) and `null` cancels before any write.
+   */
+  targetPrompt?: TargetPrompt;
 }
 
 /**
@@ -226,6 +239,7 @@ export function resolveInitMode(
   options: InitOptions,
   frontendSignal: boolean | null,
 ): "frontend" | "minimal" {
+  if (options.api === true) return "frontend";
   if (options.miniprogram === true) return "frontend";
   if (options.frontend === true) return "frontend";
   if (options.frontend === false) return "minimal";
@@ -558,15 +572,43 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   // deleted.
   const miniSignal = detectMiniProgramSignal(projectRoot);
   const frontendSignal = hasFrontendSignal(projectRoot, miniSignal);
-  const mode = resolveInitMode(options, frontendSignal);
   // Template target is orthogonal to mode: mini-program keeps the frontend
-  // gates but swaps the generated scaffold. Explicit --miniprogram also
-  // forces frontend mode (resolveInitMode), so a signal-less directory still
-  // gets a scaffold.
-  const target = resolveTemplateTarget(projectRoot, {
+  // gates but swaps the generated scaffold; the API target is always a
+  // scaffold too, even in a signal-less directory.
+  let target = resolveTemplateTarget(projectRoot, {
     miniprogram: options.miniprogram,
+    api: options.api,
     miniSignal,
   });
+  let mode: "frontend" | "minimal" =
+    target === "api" ? "frontend" : resolveInitMode(options, frontendSignal);
+  // Interactive target menu: clean first scaffold, no target flags. An
+  // injected prompt is the test seam and skips the TTY check.
+  const selection = await resolveTargetSelection({
+    target,
+    mode,
+    options: {
+      api: options.api,
+      miniprogram: options.miniprogram,
+      frontend: options.frontend,
+      agents: options.agents,
+      autoPipeline: options.autoPipeline,
+      ci: options.ci,
+    },
+    interactive: deps.targetPrompt !== undefined || (isTTY && stdinIsTTY),
+    hasScaffold: hasTargetScaffold(projectRoot),
+    prompt: deps.targetPrompt,
+  });
+  if (selection.kind === "cancelled") {
+    reportCancelled("target not selected; nothing installed.");
+    return;
+  }
+  let selectionMade = false;
+  if (selection.kind === "selected") {
+    target = selection.target;
+    mode = selection.mode;
+    selectionMade = true;
+  }
   // Both guards only matter when this run writes a Playwright scaffold; a
   // minimal-mode refresh touches neither target's files.
   assertScaffoldCompatible(
@@ -771,7 +813,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   // official `playwright init-agents` layout: `playwright-test`
   // (npx playwright run-test-mcp-server) is a superset — it exposes both
   // browser_* tools and the test_run/test_debug/test_list workflow tools.
-  if (options.mcp !== false && editors.length > 0 && mode === "frontend") {
+  if (options.mcp !== false && editors.length > 0 && mode === "frontend" && target !== "api") {
     console.log(chalk.blue("\n─── Installing Playwright MCP ───"));
     for (const adapter of editors) {
       if (isTestRunnerMcpInstalled(adapter, projectRoot)) {
@@ -821,6 +863,12 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
         }
       }
     }
+  } else if (options.mcp !== false && editors.length > 0 && target === "api") {
+    console.log(
+      chalk.gray(
+        "  - API target — skipping Playwright MCP (tests use the request fixture)",
+      ),
+    );
   } else if (options.mcp !== false && editors.length > 0) {
     // Reaching here guarantees mode !== "frontend" (the if above consumed it).
     minimalSkips.push({
@@ -833,7 +881,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   // tool the agents reference lives on the playwright-test MCP server, so
   // the phase follows the same frontend-mode gate as the MCP install.
   const claudeEditor = editors.find((a) => a.id === "claude");
-  if (claudeEditor && mode === "frontend") {
+  if (claudeEditor && mode === "frontend" && target !== "api") {
     let agentsConsent = options.agents === true;
     if (!agentsConsent && interactiveSelection) {
       const e2eName =
@@ -858,6 +906,10 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
         ),
       );
     }
+  } else if (claudeEditor && options.agents === true && target === "api") {
+    console.log(
+      chalk.gray("  - API target — skipping vendored agents (they need the Playwright MCP)"),
+    );
   } else if (claudeEditor && options.agents === true) {
     minimalSkips.push({
       name: "vendored agents",
@@ -904,11 +956,15 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     // minimal-mode run is an outdated marker — prune it (ownership-aware).
     console.log(chalk.blue("\n─── Generating Scaffold ───"));
     await pruneMinimalModeReadme(projectRoot);
-    await generateSeedTest(projectRoot, target);
-    await generateSharedPages(projectRoot, target);
-    await generateTestPlanTemplate(projectRoot, target);
+    if (target === "api") {
+      generateApiScaffold(projectRoot);
+    } else {
+      await generateSeedTest(projectRoot, target);
+      await generateSharedPages(projectRoot, target);
+      await generateTestPlanTemplate(projectRoot, target);
+      await generateAppKnowledge(projectRoot, target);
+    }
     await generatePlaywrightConfig(projectRoot, target);
-    await generateAppKnowledge(projectRoot, target);
   }
 
   // 7z. Swallow-error lint checklist (lint-guidelines capability) — falls in
@@ -1092,121 +1148,16 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
 
   // 9. Summary — mode + basis line first (init-minimal-mode: 判定依据透明化;
   // users should be able to spot a misjudgment and correct with --frontend).
-  console.log(chalk.blue("\n─── Summary ───"));
-  console.log(chalk.green("  ✓ Setup complete!\n"));
-
-  if (mode === "frontend") {
-    const basis = explainFrontendSignal(projectRoot);
-    const targetLabel = target === "miniprogram" ? " · target: miniprogram" : "";
-    console.log(chalk.green(`  Mode: frontend${basis ? ` (signal: ${basis})` : ""}${targetLabel}`));
-    console.log(chalk.bold("Next steps:"));
-    if (target === "miniprogram") {
-      printMiniProgramNextSteps(projectRoot);
-    } else {
-      console.log(
-        chalk.gray(
-          "  1. Install Playwright browsers: npx playwright install chromium",
-        ),
-      );
-      console.log(
-        chalk.gray(
-          "  2. Customize tests/playwright/credentials.yaml with your test user",
-        ),
-      );
-      console.log(
-        chalk.gray(
-          "  3. Set credentials: export E2E_USERNAME=xxx E2E_PASSWORD=yyy",
-        ),
-      );
-      console.log(
-        chalk.gray("  4. Run auth setup: npx playwright test --project=setup"),
-      );
-      console.log(
-        chalk.gray(
-          "  5. Page objects: extend tests/playwright/pages/BasePage.ts for shared selectors",
-        ),
-      );
-    }
-  } else {
-    // The minimal-mode reason reflects reality: a signal miss vs an explicit
-    // --no-frontend override (the signal may have actually hit).
-    const reason =
-      options.frontend === false ? "--no-frontend" : "no frontend signal";
-    // Standards install only with an editor target; the summary must not claim
-    // them on a --tools none run.
-    const minimalInstalled = [
-      "tests/README.md",
-      ...(editors.length > 0 ? ["employee standards"] : []),
-    ];
-    console.log(
-      chalk.gray(
-        `  Mode: minimal (${reason}) — ${minimalInstalled.join(" + ")} installed`,
-      ),
-    );
-    if (options.standards !== undefined && editors.length === 0) {
-      console.log(
-        chalk.gray(
-          "  - No editor selected, so --standards was not applied (use --tools <editor>)",
-        ),
-      );
-    }
-    console.log(chalk.bold("Next steps:"));
-    // Link the contract doc only when this run generated it — a pre-existing
-    // tests/README.md is the user's, not ours.
-    console.log(
-      chalk.gray(
-        readmeGenerated
-          ? "  1. Acceptance tests live in tests/ — see tests/README.md for the contract"
-          : "  1. Acceptance tests live in tests/ — the contract lives in the employee standards",
-      ),
-    );
-    console.log(
-      chalk.gray(
-        "  2. Added a frontend? Re-run openspec-pw init (or with --frontend) to install the Playwright scaffold",
-      ),
-    );
-  }
-  // Optional: CodeGraph hints — suggest `codegraph init` when the CLI is
-  // installed but the project is not indexed, or `codegraph sync` to refresh
-  // an existing index. Hints only, never setup.
-  const cg = detectCodeGraphStatus(projectRoot);
-  const hints = codegraphHintLines(cg);
-  if (hints.length > 0) {
-    console.log(chalk.gray(`  ${mode === "frontend" ? 6 : 3}. ${hints[0]}`));
-    for (const line of hints.slice(1)) {
-      console.log(chalk.gray(`     ${line}`));
-    }
-  }
-  if (mode === "frontend" && editors.length > 0) {
-    for (const adapter of editors) {
-      const slashCmd = slashCommandForAdapter(adapter);
-      console.log(
-        chalk.gray(`  • In ${adapter.label}, run: ${slashCmd} <change-name>`),
-      );
-    }
-    console.log(
-      chalk.gray("  • Or: openspec-pw doctor to verify setup\n"),
-    );
-
-    console.log(
-      chalk.bold(
-        `\n  Restart ${editors.map((a) => a.displayName).join(" + ")} to use the updated commands.`,
-      ),
-    );
-  }
-
-  if (mode === "frontend") {
-    console.log(chalk.bold("How it works:"));
-    console.log(
-      chalk.gray(
-        "  Your editor's E2E command reads your OpenSpec specs",
-      ),
-    );
-    console.log(
-      chalk.gray("  and run Playwright E2E tests through a three-agent pipeline:"),
-    );
-    console.log(chalk.gray("  Planner → Generator → Healer\n"));
-  }
+  printInitSummary({
+    projectRoot,
+    mode,
+    target,
+    editors,
+    frontendSignal,
+    readmeGenerated,
+    options,
+    selectionMade,
+  });
 }
 
 /**
@@ -1282,6 +1233,11 @@ export async function generateSeedTest(
     return;
   }
 
+  if (target === "api") {
+    generateApiScaffold(projectRoot);
+    return;
+  }
+
   await generateWebScaffoldAssets(testsDir);
 
   console.log(
@@ -1293,6 +1249,7 @@ export async function generateAppKnowledge(
   projectRoot: string,
   target: TemplateTarget = "web",
 ) {
+  if (target === "api") return;
   const src = join(
     TEMPLATE_DIR,
     ...(target === "miniprogram" ? ["miniprogram", "app-knowledge.md"] : ["app-knowledge.md"]),
@@ -1321,6 +1278,7 @@ export async function generateTestPlanTemplate(
   projectRoot: string,
   target: TemplateTarget = "web",
 ) {
+  if (target === "api") return;
   const src = join(
     TEMPLATE_DIR,
     ...(target === "miniprogram" ? ["miniprogram", "test-plan.md"] : ["test-plan.md"]),
@@ -1344,6 +1302,7 @@ export async function generateSharedPages(
   projectRoot: string,
   target: TemplateTarget = "web",
 ) {
+  if (target === "api") return;
   const pagesDir = join(projectRoot, "tests", "playwright", "pages");
   mkdirSync(pagesDir, { recursive: true });
 
@@ -1394,6 +1353,10 @@ export async function generateGithubWorkflow(
     );
     if (target === "miniprogram") {
       printMiniWorkflowHint(projectRoot, buildCommand);
+    } else if (target === "api") {
+      console.log(
+        chalk.gray("  Set BASE_URL and optional E2E_API_TOKEN secrets in repo settings."),
+      );
     } else {
       console.log(
         chalk.gray("  Set E2E_USERNAME, E2E_PASSWORD, BASE_URL secrets in repo settings."),
@@ -1409,22 +1372,29 @@ export async function generatePlaywrightConfig(
   target: TemplateTarget = "web",
 ) {
   const isMini = target === "miniprogram";
+  const isApi = target === "api";
   const configSrc = join(
     TEMPLATE_DIR,
-    ...(isMini ? ["miniprogram", "playwright.config.ts"] : ["playwright.config.ts"]),
+    ...(isMini
+      ? ["miniprogram", "playwright.config.ts"]
+      : isApi
+        ? ["api", "playwright.config.ts"]
+        : ["playwright.config.ts"]),
   );
   const configDest = join(projectRoot, "playwright.config.ts");
 
   if (existsSync(configDest)) {
     console.log(chalk.gray("  - playwright.config.ts already exists, skipping"));
-    if (!isMini) suggestPlaywrightConfigPatch(configDest);
-    else printMiniConfigHint();
+    if (isMini) printMiniConfigHint();
+    else if (!isApi) suggestPlaywrightConfigPatch(configDest);
     return;
   }
 
   if (existsSync(configSrc)) {
     if (isMini) {
       generateMiniPlaywrightConfig(projectRoot, configSrc, configDest);
+    } else if (isApi) {
+      generateApiPlaywrightConfig(configSrc, configDest);
     } else {
       writeFileSync(configDest, readFileSync(configSrc, "utf-8"));
       console.log(chalk.green("  ✓ Generated: playwright.config.ts"));

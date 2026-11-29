@@ -187,6 +187,19 @@ describe("audit main function", () => {
     expect(logText()).toContain("auth.setup.ts");
   });
 
+  it("does not demand auth.setup.ts for the API target", async () => {
+    existingPaths.add(join(testsDir, "api-client.ts"));
+    direntsByDir.set(testsDir, [dirent("my-change.spec.ts", false)]);
+    contentsByPath.set(
+      join(testsDir, "my-change.spec.ts"),
+      "test.use({ storageState: 'auth.json' });",
+    );
+
+    await audit();
+
+    expect(logText()).not.toContain("Missing auth setup");
+  });
+
   it("flags old-style root-level spec locations via the plain readdir scan", async () => {
     // Plain-string readdir (phase 6) sees the file; withFileTypes scan
     // (collectSpecFiles) sees nothing — isolates the old-style detector.

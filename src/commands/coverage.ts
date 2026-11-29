@@ -411,6 +411,7 @@ export function parseTestCases(filePath: string): TestCase[] {
   const content = readFileSync(filePath, "utf-8");
   const tests: TestCase[] = [];
   const lines = content.split("\n");
+  let current: TestCase | null = null;
 
   for (const line of lines) {
     // Match test('name', ...) or test("name", ...) or test(`name`, ...)
@@ -422,14 +423,39 @@ export function parseTestCases(filePath: string): TestCase[] {
       const tagMatches = name.match(/@\w+/g);
       const tags = tagMatches ? [...new Set(tagMatches.map((t) => t.toLowerCase()))] : [];
 
-      // Extract routes from the line
-      const routes = extractRoutesFromText(name);
-
-      tests.push({ name, tags, routes, file: filePath });
+      // Routes can live in the title or in the request calls below it.
+      current = {
+        name,
+        tags,
+        routes: [
+          ...extractRoutesFromText(name),
+          ...extractRequestRoutesFromText(line),
+        ],
+        file: filePath,
+      };
+      tests.push(current);
+      continue;
+    }
+    if (current) {
+      for (const route of extractRequestRoutesFromText(line)) {
+        if (!current.routes.includes(route)) current.routes.push(route);
+      }
     }
   }
 
   return tests;
+}
+
+function extractRequestRoutesFromText(text: string): string[] {
+  const routes: string[] = [];
+  // request.get('/path'), api.post('/path'), client.fetch('/path')
+  const requestPattern =
+    /\.\s*(?:fetch|get|post|put|patch|delete|head|options)\s*\(\s*['"`](\/[^'"`]*)['"`]/g;
+  let match;
+  while ((match = requestPattern.exec(text)) !== null) {
+    routes.push(match[1]);
+  }
+  return routes;
 }
 
 function extractRoutesFromText(text: string): string[] {

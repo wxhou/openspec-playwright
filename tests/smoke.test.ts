@@ -373,6 +373,10 @@ const CRITICAL_PACKAGE_FILES = [
   "templates/miniprogram/app-exploration.md",
   "templates/miniprogram/app-knowledge.md",
   "templates/miniprogram/test-plan.md",
+  "templates/api/playwright.config.ts",
+  "templates/api/seed.spec.ts",
+  "templates/api/api-client.ts",
+  "templates/api/tests-readme.md",
 ];
 
 (distExists ? describe : describe.skip)("npm package contents", () => {
