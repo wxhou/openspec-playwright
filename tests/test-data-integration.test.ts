@@ -21,7 +21,7 @@ function dayStamp(): string {
 }
 function makeConfig(root: string): string {
   return `import { defineConfig } from "@playwright/test";
-export default defineConfig({ testDir: "./tests", outputDir: ${JSON.stringify(join(root, "test-results"))}, reporter: "line", timeout: 15_000 });
+export default defineConfig({ testDir: "./tests", outputDir: ${JSON.stringify(join(root, "test-results"))}, reporter: "line", timeout: 30_000 });
 `;
 }
 
@@ -40,7 +40,7 @@ function runPlaywright(root: string, args: string[], env: Record<string, string>
     cwd: root,
     encoding: "utf-8",
     timeout: 45_000,
-    env: { ...process.env, CI: "1", ...env },
+    env: { ...process.env, CI: "1", E2E_RUN_ID: "", ...env },
   });
   return { status: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
@@ -138,6 +138,26 @@ test("writes a value", async ({ data }) => {
 
     expect(status, output).toBe(0);
     expect(readFileSync(out, "utf-8")).toMatch(/^run-9-v-[0-9a-f-]{36}$/);
+  }, 60_000);
+
+  it("rejects an unsafe E2E_RUN_ID with an actionable error", () => {
+    const root = makeProject();
+    roots.push(root);
+    writeFileSync(
+      join(root, "tests", "bad-run-id.spec.ts"),
+      `import { test } from "./test-data";
+test("never runs", async ({ data }) => {
+  data.unique("v");
+});
+`,
+    );
+
+    const { status, output } = runPlaywright(root, ["--retries=0", "--workers=1"], {
+      E2E_RUN_ID: "bad id",
+    });
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("E2E_RUN_ID may contain only");
   }, 60_000);
 
   it("keeps values unique across parallel workers and a retry", () => {

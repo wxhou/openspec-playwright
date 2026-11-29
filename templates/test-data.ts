@@ -19,10 +19,12 @@ const RUN_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
  * Return `<runId>-<base>-<uuid>` (the prefix is omitted when `runId` is
  * absent). Uniqueness comes from the UUID; `runId` only groups values for
  * cross-test cleanup. `runId` must be a safe token so it cannot smuggle
- * separators or quotes into generated values.
+ * separators or quotes into generated values. Surrounding whitespace in
+ * `base` is ignored.
  */
 export function makeUniqueValue(base: string, runId?: string): string {
-  if (base.trim() === "") {
+  const trimmedBase = base.trim();
+  if (trimmedBase === "") {
     throw new Error("makeUniqueValue: base must be a non-empty string");
   }
   let prefix = "";
@@ -35,7 +37,19 @@ export function makeUniqueValue(base: string, runId?: string): string {
     }
     prefix = `${trimmed}-`;
   }
-  return `${prefix}${base}-${randomUUID()}`;
+  return `${prefix}${trimmedBase}-${randomUUID()}`;
+}
+
+function runIdFromEnv(): string | undefined {
+  const value = process.env.E2E_RUN_ID;
+  if (value === undefined || value.trim() === "") return undefined;
+  const trimmed = value.trim();
+  if (!RUN_ID_PATTERN.test(trimmed)) {
+    throw new Error(
+      `E2E_RUN_ID may contain only letters, digits, '.', '_' and '-' (got "${trimmed}")`,
+    );
+  }
+  return trimmed;
 }
 
 /** Register a cleanup action; reject values that are not callable. */
@@ -80,9 +94,10 @@ export const test = base.extend<{ data: DataApi }>({
   // call the API after the test body (including on failure) has finished.
   data: async ({ request }, use) => {
     void request;
+    const runId = runIdFromEnv();
     const cleanups: Cleanup[] = [];
     await use({
-      unique: (base) => makeUniqueValue(base, process.env.E2E_RUN_ID),
+      unique: (base) => makeUniqueValue(base, runId),
       onCleanup: (fn) => addCleanup(cleanups, fn),
     });
     await runCleanups(cleanups);

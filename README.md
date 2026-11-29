@@ -415,7 +415,7 @@ test("creates a fresh record", async ({ data }) => {
 });
 ```
 
-Cleanup runs in reverse registration order after each test, including when the test fails. The `data` fixture depends on Playwright's `request` fixture, so cleanup actions can still call your API; `page` and `context` are already closed at that point — do API cleanup, or open a fresh context inside the action. Values are unique across parallel workers, retries, and machines. Set `E2E_RUN_ID` (`A-Z`, `a-z`, `0-9`, `.`, `_`, `-`) to prefix every value with one run identifier; uniqueness still comes from the UUID. The helper does not create business objects or ship sample data — create them in the test with your own API or UI.
+Cleanup runs in reverse registration order after each test, including when the test fails. The `data` fixture depends on Playwright's `request` fixture, so cleanup actions can still call your API; do not rely on `page` or `context` in cleanup — their teardown order relative to `data` follows the fixture parameter list. Use the API, or open a fresh context inside the action. Values are unique across parallel workers, retries, and machines. Set `E2E_RUN_ID` (`A-Z`, `a-z`, `0-9`, `.`, `_`, `-`) to prefix every value with one run identifier; uniqueness still comes from the UUID. The helper does not create business objects or ship sample data — create them in the test with your own API or UI. The file is user-owned: `init` and `update` only create it when missing, `update` warns on drift without overwriting, and `remove` leaves it in place.
 
 ## Architecture
 

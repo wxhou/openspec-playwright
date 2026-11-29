@@ -365,7 +365,7 @@ test("创建一条新记录", async ({ data }) => {
 });
 ```
 
-清理按注册的逆序在每个用例结束后执行，用例失败时也会执行。`data` fixture 依赖 Playwright 的 `request` fixture，因此清理动作仍可调用你的 API；此时 `page` 与 `context` 已关闭——请用 API 清理，或在动作内新开 context。生成值在并行 worker、重试与跨机器场景下唯一。设置 `E2E_RUN_ID`（`A-Z`、`a-z`、`0-9`、`.`、`_`、`-`）可为所有值加上同一运行标识前缀；唯一性仍来自 UUID。该模板不创建业务对象、也不内置示例数据——请在测试中用你自己的 API 或界面创建。
+清理按注册的逆序在每个用例结束后执行，用例失败时也会执行。`data` fixture 依赖 Playwright 的 `request` fixture，因此清理动作仍可调用你的 API；不要在清理中使用 `page` 或 `context`——它们相对 `data` 的销毁顺序取决于 fixture 参数顺序。请用 API 清理，或在动作内新开 context。生成值在并行 worker、重试与跨机器场景下唯一。设置 `E2E_RUN_ID`（`A-Z`、`a-z`、`0-9`、`.`、`_`、`-`）可为所有值加上同一运行标识前缀；唯一性仍来自 UUID。该模板不创建业务对象、也不内置示例数据——请在测试中用你自己的 API 或界面创建。该文件属于用户：`init` 与 `update` 仅在缺失时创建，`update` 内容漂移时只提示不覆盖，`remove` 保留该文件。
 
 ## 架构
 

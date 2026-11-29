@@ -19,8 +19,8 @@ describe("makeUniqueValue", () => {
     expect(values.size).toBe(1000);
   });
 
-  it("keeps a base with surrounding spaces intact", () => {
-    expect(makeUniqueValue(" order ")).toMatch(/^ order -[0-9a-f-]{36}$/);
+  it("trims surrounding whitespace from the base", () => {
+    expect(makeUniqueValue(" order ")).toMatch(/^order-[0-9a-f-]{36}$/);
   });
 
   it("prefixes the run id when provided", () => {

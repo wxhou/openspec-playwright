@@ -3,8 +3,8 @@
  * Enforce the per-file line cap (1500) for source, docs, and templates.
  * Shared by CI and the test suite so the local gate and CI cannot drift.
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_LINES = 1500;
@@ -17,11 +17,12 @@ const IGNORED_FILES = new Set(["CHANGELOG.md"]);
 
 function countLines(file) {
   const text = readFileSync(file, "utf-8");
+  if (text === "") return 0;
   let lines = 0;
   for (let i = 0; i < text.length; i++) {
     if (text.charCodeAt(i) === 10) lines++;
   }
-  return lines;
+  return text.charCodeAt(text.length - 1) === 10 ? lines : lines + 1;
 }
 
 function walk(dir, found) {
@@ -50,9 +51,20 @@ export function findViolations(root) {
   return violations.sort((a, b) => a.file.localeCompare(b.file));
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  const violations = findViolations(process.cwd());
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(SCRIPT_PATH);
+  } catch {
+    return false;
+  }
+}
+if (isMain()) {
+  // Scan the repository this script lives in, so the gate cannot pass just
+  // because it was invoked from a subdirectory.
+  const root = resolve(dirname(SCRIPT_PATH), "..");
+  const violations = findViolations(root);
   if (violations.length > 0) {
     console.error(`❌ Files exceeding ${MAX_LINES} lines:`);
     for (const { file, lines } of violations) console.error(`  ${file}: ${lines} lines`);
