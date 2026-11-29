@@ -78,6 +78,20 @@ describe("init target menu", () => {
     );
   });
 
+  it("--api --ci generates a browserless workflow with the API token", async () => {
+    const { init } = await import("../../src/commands/init.js");
+    await init(
+      { tools: "none", api: true, ci: true },
+      { homeDir: join(dir, "home"), isTTY: false, stdinIsTTY: false },
+    );
+    const workflow = readFileSync(
+      join(dir, ".github", "workflows", "openspec-pw.yml"),
+      "utf-8",
+    );
+    expect(workflow).not.toContain("npx playwright install");
+    expect(workflow).toContain("E2E_API_TOKEN");
+  });
+
   it("honors --no-frontend in an existing API project", async () => {
     await run("api");
     const { init } = await import("../../src/commands/init.js");

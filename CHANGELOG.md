@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - API 项目重跑 `init --no-frontend` 时遵循 minimal 模式，不再被 API 目标强制为 frontend
 - API 项目配合 `--auto-pipeline` 时在写入前报错，不再生成带浏览器安装、Gate 步骤缺失 token 的工作流
 - API 模板在设置 `BASE_URL` 时不再启动本地 `webServer`，远程 API 不会等待本地服务超时
+- `coverage` 不再把 `test.skip` / `test.fixme` 的用例体、注释里的请求或测试文件末尾的模块级调用算作已覆盖路由
 
 ## [0.3.126] - 2026-11-28
 

@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
 import { renderWorkflowTemplate } from "../../src/shared/workflow-render.js";
 
 const TEMPLATE = `      - run: npx playwright install --with-deps chromium
@@ -125,5 +127,19 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
     expect(rendered).toContain("openspec-pw doctor --json");
     expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
+  });
+});
+
+describe("bundled github workflow template", () => {
+  it("API target removes the real browser step and passes E2E_API_TOKEN", () => {
+    const template = readFileSync(
+      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
+      "utf-8",
+    );
+    const rendered = renderWorkflowTemplate(template, { target: "api" });
+    expect(rendered).not.toContain("npx playwright install");
+    expect(rendered).not.toContain("Install Playwright browsers");
+    expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("openspec-pw doctor");
   });
 });
