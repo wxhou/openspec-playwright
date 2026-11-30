@@ -267,6 +267,7 @@ openspec-pw doctor        # Check prerequisites (Node, Playwright, OpenSpec, con
 openspec-pw install --claude # Install or verify Claude Code via the official native installer (default: print only; --run executes; --verify checks)
 openspec-pw audit         # Audit tests for orphaned specs and issues (--gate exits 1 when any issue is found)
 openspec-pw coverage      # Analyze spec–test coverage for changes (--fail-under <pct> exits 1 below it; --plan <file> exits 1 unless every delta-spec scenario appears in that plan)
+                          # Route lists include only visible static request calls; skipped/commented calls are excluded, and --fail-under still uses scenario matching
 openspec-pw flake         # Detect flake patterns in test files (static patterns + raised timeouts)
 openspec-pw gate [change] # Run every quality check and exit 0 / 1 / 2 (pass / fail / cannot decide; --repeat N reruns failed E2E tests to classify flaky vs real)
 openspec-pw migrate       # Migrate old test files to new structure

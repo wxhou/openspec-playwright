@@ -167,6 +167,90 @@ describe("parseTestCases", () => {
     expect(tests[0].routes).toEqual(["/api/real"]);
   });
 
+  it("ignores requests in trailing and block comments", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("runs", async ({ request }) => {',
+      "  await request.get('/api/real'); // await request.get('/api/legacy')",
+      "  /* await request.post('/api/commented'); */",
+      "  await request.get('/api/kept');",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toContain("/api/real");
+    expect(tests[0].routes).toContain("/api/kept");
+    expect(tests[0].routes).not.toContain("/api/legacy");
+    expect(tests[0].routes).not.toContain("/api/commented");
+  });
+
+  it("does not credit tests inside skipped describe blocks", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      "test.describe.skip('disabled group', () => {",
+      '  test("never runs", async ({ request }) => {',
+      "    await request.get('/api/skipped');",
+      "  });",
+      "});",
+      "test.describe.fixme('another group', () => {",
+      '  test("also disabled", async ({ request }) => {',
+      "    await request.get('/api/fixme');",
+      "  });",
+      "});",
+      'test("runs", async ({ request }) => {',
+      "  await request.get('/api/runs');",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["runs"]);
+    expect(tests[0].routes).toEqual(["/api/runs"]);
+  });
+
+  it("parses a one-line test title without swallowing the request call", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('one-liner', async ({ request }) => { await request.get('/api/x'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("one-liner");
+    expect(tests[0].routes).toEqual(["/api/x"]);
+    expect(tests[0].routes).not.toContain("/x");
+  });
+
+  it("parses tagged test titles and tags", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('name', { tag: '@admin' }, async ({ request }) => { await request.get('/api/admin'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("name");
+    expect(tests[0].tags).toEqual(["@admin"]);
+    expect(tests[0].routes).toEqual(["/api/admin"]);
+  });
+
+  it("recognizes request paths on the next line", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("orders", async ({ request }) => {',
+      "  await request.post(",
+      "    '/api/orders',",
+      "    { data: { name: 'order' } },",
+      "  );",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/orders"]);
+  });
+
   it("recognizes test.only as a test", async () => {
     const { parseTestCases } = await importCoverage();
     vi.mocked(readFileSync).mockReturnValue(
@@ -262,6 +346,52 @@ describe("analyzeChange", () => {
     expect(result.name).toBe("my-change");
     expect(result.specScenarioCount).toBe(1);
     expect(result.testCount).toBe(0);
+    expect(result.coveragePct).toBe(0);
+  });
+
+  it("does not mark routes from comments or skipped describes as covered", async () => {
+    const { analyzeChange } = await importCoverage();
+    vi.mocked(existsSync).mockImplementation((p) => {
+      const path = String(p).replace(/\\/g, "/");
+      if (path.includes("openspec/changes/route-change/specs")) return true;
+      if (path.includes("tests/playwright/changes/route-change")) return true;
+      return false;
+    });
+    vi.mocked(readdirSync).mockImplementation((dir) => {
+      const path = String(dir).replace(/\\/g, "/");
+      if (path.includes("/specs")) return [dirent("routes.md", false)];
+      if (path.includes("changes/route-change")) return [dirent("api.spec.ts", false)];
+      return [];
+    });
+    vi.mocked(readFileSync).mockImplementation((path) => {
+      const normalized = String(path).replace(/\\/g, "/");
+      if (normalized.includes("routes.md")) {
+        return "#### Scenario: legacy route\nGET /api/legacy works\n";
+      }
+      if (normalized.includes("api.spec.ts")) {
+        return [
+          "test('active', async ({ request }) => {",
+          "  // await request.get('/api/legacy');",
+          "  await request.get('/api/active');",
+          "});",
+          "test.describe.skip('disabled', () => {",
+          "  test('skipped', async ({ request }) => { await request.get('/api/legacy'); });",
+          "});",
+        ].join("\n");
+      }
+      return "";
+    });
+
+    const result = analyzeChange(
+      "route-change",
+      "/project",
+      "/project/tests/playwright",
+      "/project/openspec/changes",
+      [],
+    );
+    expect(result.testCount).toBe(1);
+    expect(result.coveredRoutes).not.toContain("/api/legacy");
+    expect(result.uncoveredRoutes.some((route) => route.endsWith("/legacy"))).toBe(true);
     expect(result.coveragePct).toBe(0);
   });
 });

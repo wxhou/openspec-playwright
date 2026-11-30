@@ -407,70 +407,137 @@ function buildScenario(sc: Partial<Scenario>, descLines: string[]): Scenario {
   };
 }
 
+/** Replace comment text with spaces while preserving offsets and line breaks. */
+function stripComments(source: string): string {
+  const out = source.split("");
+  let state: "code" | "line" | "block" | "string" = "code";
+  let quote = "";
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (state === "line") {
+      if (char === "\n") state = "code";
+      else out[i] = " ";
+      continue;
+    }
+    if (state === "block") {
+      if (char === "*" && next === "/") {
+        out[i] = out[i + 1] = " ";
+        i++;
+        state = "code";
+      } else if (char !== "\n") out[i] = " ";
+      continue;
+    }
+    if (state === "string") {
+      if (char === "\\") i++;
+      else if (char === quote) state = "code";
+      continue;
+    }
+    if (char === "/" && next === "/") {
+      out[i] = out[i + 1] = " ";
+      i++;
+      state = "line";
+    } else if (char === "/" && next === "*") {
+      out[i] = out[i + 1] = " ";
+      i++;
+      state = "block";
+    } else if (char === "'" || char === '"' || char === "`") {
+      quote = char;
+      state = "string";
+    }
+  }
+  return out.join("");
+}
+
+/** Split a call's arguments at top-level commas, including nested calls/objects. */
+function callArguments(source: string, openParen: number): string[] {
+  let depth = 0;
+  let quote = "";
+  let start = openParen + 1;
+  const parts: string[] = [];
+  for (let i = openParen; i < source.length; i++) {
+    const char = source[i];
+    if (quote) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === "'" || char === '"' || char === "`") quote = char;
+    else if ((char === "(" || char === "{" || char === "[") && i !== openParen) depth++;
+    else if (char === ")" || char === "}" || char === "]") {
+      if (char === ")" && depth === 0) {
+        parts.push(source.slice(start, i));
+        return parts;
+      }
+      depth--;
+    } else if (char === "," && depth === 0) {
+      parts.push(source.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return [];
+}
+
+function staticStringArgument(argument: string | undefined): string | null {
+  const match = argument?.match(/^\s*(['"`])([^'"`]+)\1\s*$/);
+  return match ? match[2] : null;
+}
+
 export function parseTestCases(filePath: string): TestCase[] {
-  const content = readFileSync(filePath, "utf-8");
+  const content = stripComments(readFileSync(filePath, "utf-8"));
   const tests: TestCase[] = [];
   const lines = content.split("\n");
   let current: TestCase | null = null;
   let currentIndent = 0;
+  let skippedScope: { indent: number } | null = null;
+  let offset = 0;
 
   for (const line of lines) {
+    const lineOffset = offset;
+    offset += line.length + 1;
     const trimmed = line.trim();
-    if (trimmed === "") continue;
-
-    // Comments never declare a test or issue a request.
-    if (
-      trimmed.startsWith("//") ||
-      trimmed.startsWith("*") ||
-      trimmed.startsWith("/*")
-    ) {
-      continue;
-    }
+    if (!trimmed) continue;
 
     const indent = line.length - line.trimStart().length;
-    // A line back at (or left of) the test header's column ends the body —
-    // except another test header, handled below. Module-level code after the
-    // last test must not inherit that test's routes.
-    if (
-      current !== null &&
-      indent <= currentIndent &&
-      !/^test(?:\.(?:only|skip|fixme))?\(/.test(trimmed)
-    ) {
-      current = null;
+    if (skippedScope && indent <= skippedScope.indent) skippedScope = null;
+
+    if (/^test\.describe\.(?:skip|fixme)\s*\(/.test(trimmed)) {
+      skippedScope = { indent };
+      continue;
+    }
+    if (skippedScope) continue;
+
+    const at = line.search(/^test(?:\.only)?\s*\(/);
+    if (at >= 0) {
+      const open = content.indexOf("(", lineOffset + at);
+      const args = callArguments(content, open);
+      const name = staticStringArgument(args[0]) ?? "";
+      if (name) {
+        const tagMatches = (args[1] ?? "").match(/@\w+/g);
+        const tags = tagMatches
+          ? [...new Set(tagMatches.map((tag) => tag.toLowerCase()))]
+          : [];
+        current = {
+          name,
+          tags,
+          routes: extractRequestRoutesFromText(args.join("\n")),
+          file: filePath,
+        };
+        currentIndent = indent;
+        tests.push(current);
+        continue;
+      }
     }
 
-    // A skipped/fixme test never runs: its body must not be credited to the
-    // previous test.
-    if (/^test\.(?:skip|fixme)\(\s*['"`]/.test(trimmed)) {
+    if (/^test\.(?:skip|fixme)\s*\(/.test(trimmed)) {
       current = null;
       continue;
     }
-
-    // Match test('name', ...), test.only('name', ...), and the quoted forms.
-    const match = line.match(/test(?:\.only)?\(\s*['"`](.+)['"`]/);
-    if (match) {
-      const name = match[1].trim();
-
-      // Extract @tags
-      const tagMatches = name.match(/@\w+/g);
-      const tags = tagMatches ? [...new Set(tagMatches.map((t) => t.toLowerCase()))] : [];
-
-      // Routes can live in the title or in the request calls below it.
-      current = {
-        name,
-        tags,
-        routes: [
-          ...extractRoutesFromText(name),
-          ...extractRequestRoutesFromText(line),
-        ],
-        file: filePath,
-      };
-      currentIndent = indent;
-      tests.push(current);
-      continue;
+    if (current !== null && indent <= currentIndent) {
+      current = null;
     }
     if (current) {
-      for (const route of extractRequestRoutesFromText(line)) {
+      for (const route of extractRequestRoutesFromText(line, content, lineOffset)) {
         if (!current.routes.includes(route)) current.routes.push(route);
       }
     }
@@ -479,14 +546,32 @@ export function parseTestCases(filePath: string): TestCase[] {
   return tests;
 }
 
-function extractRequestRoutesFromText(text: string): string[] {
+const REQUEST_METHODS = /(?:^|\.)\s*(fetch|get|post|put|patch|delete|head|options)\s*\(/g;
+
+function extractRequestRoutesFromText(
+  text: string,
+  fullText?: string,
+  textOffset = 0,
+): string[] {
   const routes: string[] = [];
-  // request.get('/path'), api.post('/path'), client.fetch('/path')
-  const requestPattern =
-    /\.\s*(?:fetch|get|post|put|patch|delete|head|options)\s*\(\s*['"`](\/[^'"`]*)['"`]/g;
+  REQUEST_METHODS.lastIndex = 0;
   let match;
-  while ((match = requestPattern.exec(text)) !== null) {
-    routes.push(match[1]);
+  while ((match = REQUEST_METHODS.exec(text)) !== null) {
+    const open = text.indexOf("(", match.index);
+    if (open < 0) continue;
+    const matched = text.slice(open).match(/^[\s\S]*?\)/);
+    if (!matched) continue;
+    const args = callArguments(matched[0], 0);
+    let route = staticStringArgument(args[0]);
+    if (!route && fullText) {
+      const absoluteOpen = textOffset + open;
+      const absoluteMatch = fullText.slice(absoluteOpen).match(/^[\s\S]*?\)/);
+      if (absoluteMatch) {
+        const absoluteArgs = callArguments(absoluteMatch[0], 0);
+        route = staticStringArgument(absoluteArgs[0]);
+      }
+    }
+    if (route?.startsWith("/")) routes.push(route);
   }
   return routes;
 }
