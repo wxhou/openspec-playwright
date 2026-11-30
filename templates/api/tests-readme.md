@@ -14,17 +14,23 @@ fixture and `APIRequestContext`; no browser binaries are required.
 
 | Variable | Purpose |
 | -------- | ------- |
-| `BASE_URL` | API base URL; defaults to `http://localhost:${PORT:-3000}` |
+| `BASE_URL` | API base URL; when set, the tests use it and no local server is started |
+| `E2E_SERVER_COMMAND` | Shell command that starts your API (any stack); Playwright runs it when `BASE_URL` is unset |
+| `PORT` | Port the local server is expected on (defaults to 3000) |
 | `E2E_API_TOKEN` | Bearer token attached to every request |
 | `E2E_AUTH_API` + `E2E_USERNAME` + `E2E_PASSWORD` | Log in through the API and reuse cookies on the test's request context |
 
-Credentials are never written to this suite. When no auth variable is set,
-tests run unauthenticated.
+Startup order: `BASE_URL` → `E2E_SERVER_COMMAND` → the project-root
+`package.json` `start`/`serve`/`dev` script → no server (you run it yourself).
+A local startup command must serve `PORT`; apps that ignore it should set
+`BASE_URL` instead. Credentials are never written to this suite. When no auth
+variable is set, tests run unauthenticated.
 
 ## Run
 
 ```bash
-npx playwright test
+npm install          # once, when this scaffold created package.json
+npm run test:api     # or: npx playwright test
 ```
 
 Change-mode specs live under `tests/playwright/changes/<name>/` and import

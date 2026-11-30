@@ -4,6 +4,8 @@ export interface WorkflowRenderOptions {
   target: TemplateTarget;
   /** Shell command that builds the mini program (e.g. `npm run build:mp-weixin`); null = no step. */
   buildCommand?: string | null;
+  /** API target only: use `npm ci` + npm cache when a lockfile exists. */
+  apiHasLockfile?: boolean;
 }
 
 const BROWSER_LINE =
@@ -60,7 +62,9 @@ export function renderWorkflowTemplate(
   template: string,
   options: WorkflowRenderOptions,
 ): string {
-  if (options.target === "api") return renderApiWorkflow(template);
+  if (options.target === "api") {
+    return renderApiWorkflow(template, options.apiHasLockfile !== false);
+  }
   if (options.target !== "miniprogram") return template;
 
   const lines = template.split("\n");
@@ -107,14 +111,18 @@ export function renderWorkflowTemplate(
 }
 
 /**
- * API variant: no browser binaries are installed, and the request context is
- * authenticated with `E2E_API_TOKEN` when the repository defines it.
+ * API variant: no browser binaries, `BASE_URL` comes only from the secret (an
+ * unset secret must stay empty so Playwright's webServer can start the local
+ * server), and both `BASE_URL` and `E2E_SERVER_COMMAND` sit at job level so
+ * the doctor step and the test step resolve the same startup mode. A repo
+ * without a lockfile installs with `npm install`.
  */
-function renderApiWorkflow(template: string): string {
+function renderApiWorkflow(template: string, hasLockfile: boolean): string {
   const lines = template.split("\n");
   const out: string[] = [];
   let skippingBrowserRun = false;
   let tokenAdded = false;
+  let envAdded = false;
 
   for (const line of lines) {
     if (/^\s*-\s+name:\s*Install Playwright browsers\s*$/.test(line)) {
@@ -131,13 +139,38 @@ function renderApiWorkflow(template: string): string {
       continue;
     }
 
-    out.push(line);
-    if (!tokenAdded && /^\s*BASE_URL:\s/.test(line)) {
-      const indent = line.match(/^\s*/)?.[0] ?? "";
+    if (!hasLockfile && /^\s*cache:\s*npm\s*$/.test(line)) continue;
+    const rendered =
+      !hasLockfile && /^(\s*)run:\s*npm ci\s*$/.test(line)
+        ? line.replace("npm ci", "npm install")
+        : line;
+
+    // The step-level BASE_URL moves into the job env so the doctor step reads
+    // the same value; the step keeps E2E_API_TOKEN where BASE_URL was. With
+    // no job-level anchor the variable stays here (still secret-only).
+    const dropBaseUrl = envAdded && !tokenAdded && rendered.includes("BASE_URL:");
+    if (!dropBaseUrl) out.push(rendered);
+
+    // Job level, so the doctor step sees the same startup contract as the
+    // test step. The template's only timeout-minutes belongs to jobs.e2e.
+    if (!envAdded && /^(\s*)timeout-minutes:\s/.test(rendered)) {
+      const indent = rendered.match(/^\s*/)?.[0] ?? "";
+      out.push(`${indent}env:`);
+      out.push(`${indent}  E2E_SERVER_COMMAND: \${{ vars.E2E_SERVER_COMMAND }}`);
+      out.push(`${indent}  BASE_URL: \${{ secrets.BASE_URL }}`);
+      envAdded = true;
+      continue;
+    }
+
+    if (!tokenAdded && /^\s*BASE_URL:\s/.test(rendered)) {
+      const indent = rendered.match(/^\s*/)?.[0] ?? "";
       out.push(`${indent}E2E_API_TOKEN: \${{ secrets.E2E_API_TOKEN }}`);
       tokenAdded = true;
     }
   }
 
-  return out.join("\n");
+  return out
+    .join("\n")
+    .split("${{ secrets.BASE_URL || 'http://localhost:3000' }}")
+    .join("${{ secrets.BASE_URL }}");
 }

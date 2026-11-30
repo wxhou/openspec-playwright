@@ -111,7 +111,10 @@ describe("renderWorkflowTemplate", () => {
   });
 
   it("API target removes the browser step and passes E2E_API_TOKEN", () => {
-    const workflow = `#   npx playwright install --with-deps
+    const workflow = `jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
       - name: Verify setup
@@ -125,6 +128,14 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
+    expect(rendered).not.toContain("localhost:3000");
+    expect(rendered).toContain(
+      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}\n      BASE_URL: ${{ secrets.BASE_URL }}",
+    );
+    // Job level is the only place BASE_URL lives now, so the doctor step and
+    // the test step cannot disagree.
+    expect(rendered.match(/BASE_URL:/g)).toHaveLength(1);
     expect(rendered).toContain("openspec-pw doctor --json");
     expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
   });
@@ -140,6 +151,44 @@ describe("bundled github workflow template", () => {
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
+    expect(rendered).not.toContain("localhost:3000");
+    expect(rendered).toContain("E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}");
+    // Both startup inputs sit at job level: the doctor step and the test step
+    // must resolve the same mode when both are configured.
+    expect(rendered).toContain(
+      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}\n      BASE_URL: ${{ secrets.BASE_URL }}",
+    );
+    expect(rendered.match(/BASE_URL:/g)).toHaveLength(1);
     expect(rendered).toContain("openspec-pw doctor");
+  });
+
+  it("API target with a lockfile keeps npm ci and the npm cache", () => {
+    const template = readFileSync(
+      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
+      "utf-8",
+    );
+    const rendered = renderWorkflowTemplate(template, { target: "api", apiHasLockfile: true });
+    expect(rendered).toContain("run: npm ci");
+    expect(rendered).toContain("cache: npm");
+  });
+
+  it("API target without a lockfile installs with npm and drops the cache", () => {
+    const template = readFileSync(
+      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
+      "utf-8",
+    );
+    const rendered = renderWorkflowTemplate(template, { target: "api", apiHasLockfile: false });
+    expect(rendered).toContain("run: npm install");
+    expect(rendered).not.toContain("run: npm ci");
+    expect(rendered).not.toContain("cache: npm");
+  });
+
+  it("Web target rendering stays byte-identical", () => {
+    const template = readFileSync(
+      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
+      "utf-8",
+    );
+    expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
   });
 });

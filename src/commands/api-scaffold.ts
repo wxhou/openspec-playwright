@@ -4,7 +4,7 @@
  * stays under the file-size cap.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { join } from "path";
+import { basename, join } from "path";
 import { fileURLToPath } from "url";
 import chalk from "chalk";
 import { normalizeEol } from "./editors.js";
@@ -43,6 +43,81 @@ export function generateApiScaffold(projectRoot: string): void {
     join(TEMPLATE_DIR, API_README.src),
     join(testsDir, API_README.dest),
   );
+  ensureApiPackageJson(projectRoot);
+}
+
+/** npm-valid package name derived from the directory; never empty. */
+export function sanitizePackageName(raw: string): string {
+  const name = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[._-]+|[._-]+$/g, "")
+    .replace(/-{2,}/g, "-");
+  return name || "api-e2e";
+}
+
+/** The tool's own @playwright/test range — never the CLI version. */
+function playwrightTestRange(): string | null {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),
+    ) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const range =
+      pkg.devDependencies?.["@playwright/test"] ??
+      pkg.dependencies?.["@playwright/test"];
+    return typeof range === "string" && range.trim() ? range.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Non-Node repositories have no package.json, so the generated TS tests could
+ * not resolve `@playwright/test`. Existing manifests stay untouched.
+ */
+export function ensureApiPackageJson(projectRoot: string): void {
+  const manifestPath = join(projectRoot, "package.json");
+  const installHint = "  - @playwright/test not installed; run: npm install -D @playwright/test";
+
+  if (existsSync(manifestPath)) {
+    let hasTest = false;
+    try {
+      const pkg = JSON.parse(readFileSync(manifestPath, "utf-8")) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      hasTest = Boolean(
+        pkg.dependencies?.["@playwright/test"] ??
+          pkg.devDependencies?.["@playwright/test"],
+      );
+    } catch {
+      // Unreadable manifest is the user's to fix; the scaffold still works
+      // once dependencies resolve.
+      return;
+    }
+    if (!hasTest) console.log(chalk.gray(installHint));
+    return;
+  }
+
+  const range = playwrightTestRange();
+  if (!range) {
+    // Writing a manifest without the dependency would produce a scaffold that
+    // cannot run; the tool's own package is the only valid source for it.
+    throw new Error(
+      "Cannot read the bundled @playwright/test version from this openspec-playwright install; reinstall the CLI and re-run init.",
+    );
+  }
+  const manifest: Record<string, unknown> = {
+    name: sanitizePackageName(basename(projectRoot)),
+    private: true,
+    scripts: { "test:api": "playwright test" },
+    devDependencies: { "@playwright/test": range },
+  };
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  console.log(chalk.green("  ✓ Generated: package.json (API test runtime)"));
 }
 
 export function generateApiPlaywrightConfig(
@@ -97,15 +172,32 @@ export function syncApiProjectTemplates(tmpDir: string, testsDir: string): void 
   }
 }
 
-export function printApiNextSteps(): void {
+/** Run command this repo can actually execute; an existing manifest is never rewritten. */
+function apiTestCommand(projectRoot: string): string {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(projectRoot, "package.json"), "utf-8"),
+    ) as { scripts?: Record<string, string> };
+    if (pkg.scripts?.["test:api"]) return "npm run test:api";
+  } catch {
+    // No usable manifest: `npx` runs the suite without a script entry.
+  }
+  return "npx playwright test";
+}
+
+export function printApiNextSteps(projectRoot: string): void {
   console.log(
-    chalk.gray("  1. Set BASE_URL to your API (or PORT for a local server)"),
+    chalk.gray(
+      '  1. Start the API: E2E_SERVER_COMMAND="<your start command>" (it must serve PORT, default 3000), or BASE_URL for an already-running service',
+    ),
   );
   console.log(
     chalk.gray(
       "  2. Optional auth: export E2E_API_TOKEN=... or E2E_AUTH_API/E2E_USERNAME/E2E_PASSWORD",
     ),
   );
-  console.log(chalk.gray("  3. Run tests: npx playwright test"));
-  console.log(chalk.gray("  (No browser install; API tests use the request fixture)"));
+  console.log(chalk.gray(`  3. Run tests: ${apiTestCommand(projectRoot)}`));
+  console.log(
+    chalk.gray("  (No browser install; run npm install first if package.json was just created)"),
+  );
 }

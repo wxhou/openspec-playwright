@@ -59,12 +59,13 @@ export {
   configHasWxaProject,
   resolveTemplateTarget,
   resolveProjectTarget,
+  resolveApiStartup,
   hasApiArtifacts,
   hasMiniProgramArtifacts,
   hasTargetScaffold,
   API_MARKER_REL,
 } from "./app-detect.js";
-export type { AppServerDetection, MiniProgramSignal, TemplateTarget } from "./app-detect.js";
+export type { AppServerDetection, ApiStartup, MiniProgramSignal, TemplateTarget } from "./app-detect.js";
 export {
   resolveWxaProject,
   resolvePageManifest,

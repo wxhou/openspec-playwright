@@ -43,7 +43,13 @@ describe("API scaffold generation", () => {
     expect(config).not.toContain("chromium");
     expect(config).not.toContain("screenshot");
     expect(config).toContain("baseURL");
-    expect(config).toContain("scriptName && !process.env.BASE_URL");
+    expect(config).toContain("E2E_SERVER_COMMAND");
+    expect(config).toContain("['start', 'serve', 'dev']");
+    expect(config).toContain("env: { PORT: String(port) }");
+    // Readiness is port-based: an API's `/` may be 404, which a 2xx URL wait
+    // would never accept.
+    expect(config).toContain("port,");
+    expect(config).not.toContain("url: baseURL");
 
     for (const file of ["seed.spec.ts", "api-client.ts", "test-data.ts", "README.md"]) {
       expect(existsSync(join(testsDir, file)), file).toBe(true);
@@ -126,5 +132,81 @@ describe("API scaffold conflicts", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("--api cannot be combined");
     expect(existsSync(join(tmpDir, "playwright.config.ts"))).toBe(false);
+  });
+
+  it("generates a minimal package.json when the repo has none", async () => {
+    const { generateApiScaffold } = await import("../../src/commands/api-scaffold.js");
+    generateApiScaffold(tmpDir);
+    const manifest = JSON.parse(readFileSync(join(tmpDir, "package.json"), "utf-8"));
+    const rootPkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));
+    expect(manifest.private).toBe(true);
+    expect(manifest.scripts["test:api"]).toBe("playwright test");
+    expect(manifest.devDependencies["@playwright/test"]).toBe(
+      rootPkg.devDependencies["@playwright/test"],
+    );
+    expect(manifest.name).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
+  });
+
+  it("never rewrites an existing package.json", async () => {
+    const { generateApiScaffold } = await import("../../src/commands/api-scaffold.js");
+    const original = JSON.stringify({ name: "existing", scripts: { dev: "vite" } });
+    writeFileSync(join(tmpDir, "package.json"), original);
+    generateApiScaffold(tmpDir);
+    expect(readFileSync(join(tmpDir, "package.json"), "utf-8")).toBe(original);
+  });
+
+  it("normalizes package names for npm", async () => {
+    const { sanitizePackageName } = await import("../../src/commands/api-scaffold.js");
+    expect(sanitizePackageName("My API_v2!")).toBe("my-api_v2");
+    expect(sanitizePackageName("!!!")).toBe("api-e2e");
+  });
+});
+
+describe("API next steps", () => {
+  const capture = (run: () => void): string => {
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      run();
+    } finally {
+      spy.mockRestore();
+    }
+    return logs.join("\n");
+  };
+
+  beforeEach(() => {
+    mkdirSync(tmpDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("recommends `npx` when an existing manifest has no test:api script", async () => {
+    const { printApiNextSteps } = await import("../../src/commands/api-scaffold.js");
+    writeFileSync(
+      join(tmpDir, "package.json"),
+      JSON.stringify({ name: "app", scripts: { dev: "tsx watch src/index.ts" } }),
+    );
+
+    const output = capture(() => printApiNextSteps(tmpDir));
+
+    expect(output).toContain("npx playwright test");
+    expect(output).not.toContain("npm run test:api");
+    expect(output).toContain("PORT");
+  });
+
+  it("uses the test:api script when the repo has one", async () => {
+    const { printApiNextSteps } = await import("../../src/commands/api-scaffold.js");
+    writeFileSync(
+      join(tmpDir, "package.json"),
+      JSON.stringify({ name: "app", scripts: { "test:api": "playwright test" } }),
+    );
+
+    const output = capture(() => printApiNextSteps(tmpDir));
+
+    expect(output).toContain("npm run test:api");
   });
 });

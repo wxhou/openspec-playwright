@@ -26,10 +26,12 @@ import {
   findRuffConfig,
   findSourceFile,
   resolveProjectTarget,
+  resolveApiStartup,
   resolveWxaProject,
   resolveBuildCommand,
   readManagedSkipsSafe,
   managedPathFor,
+  type ApiStartup,
 } from "../shared/index.js";
 import { bundledStandardsPath, compareBlock, OPENSPEC_START, hasLegacyTerritoryStart } from "../shared/drift.js";
 import { detectStandardsSignals } from "./standards-source.js";
@@ -37,6 +39,47 @@ import {
   openSpecCliStatus,
 } from "../shared/openspec-version.js";
 import { hasRuleFileMarkers, wrapperRulesFile, fullRulesFile, wrapperHasMarkers } from "./editors/project-rules.js";
+
+/** One line describing how the API target's server is provided. */
+function apiStartupMessage(startup: ApiStartup): string {
+  switch (startup.kind) {
+    case "external":
+      return "external service (BASE_URL set)";
+    case "command":
+      return `E2E_SERVER_COMMAND: ${startup.command}`;
+    case "script":
+      return `${startup.command} (package.json scripts.${startup.scriptName})`;
+    case "none":
+      return "no startup method (set E2E_SERVER_COMMAND or BASE_URL)";
+  }
+}
+
+/**
+ * App Server rows for the API target. Mirrors the generated config instead of
+ * Web's Vite detection so doctor never points at a frontend dev server.
+ */
+export function apiStartupChecks(
+  projectRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
+): DoctorCheck[] {
+  const startup = resolveApiStartup(projectRoot, env);
+  return [
+    {
+      category: "App Server",
+      name: "dev-script",
+      ok: true,
+      message: apiStartupMessage(startup),
+    },
+    {
+      category: "App Server",
+      name: "base-url",
+      ok: true,
+      message: `${startup.baseUrl} (${
+        startup.kind === "external" ? "BASE_URL env" : "PORT env or default 3000"
+      })`,
+    },
+  ];
+}
 
 /** Editors whose project rules file is a thin wrapper (not AGENTS.md). */
 const WRAPPER_EDITORS = [claudeAdapter, codebuddyAdapter];
@@ -1102,6 +1145,20 @@ export async function doctor(options: DoctorOptions = {}) {
       name: "dev-script",
       ok: true,
       message: "not needed (wxa-runner serves the mini program per worker)",
+    });
+  } else if (target === "api") {
+    // Same matrix as the generated config: BASE_URL -> command -> npm script
+    // -> none. The API target never inherits Web's Vite detection.
+    checks.push(...apiStartupChecks(projectRoot));
+    const startup = resolveApiStartup(projectRoot);
+    const reachable = await checkUrl(startup.baseUrl);
+    checks.push({
+      category: "App Server",
+      name: "reachable",
+      ok: reachable.ok,
+      message: reachable.ok
+        ? `responded ${reachable.status ?? "ok"}`
+        : `${reachable.message} (diagnostic only; Playwright webServer may start it)`,
     });
   } else {
     const app = detectAppServer(projectRoot);
