@@ -3,6 +3,14 @@ import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { renderWorkflowTemplate } from "../../src/shared/workflow-render.js";
 
+// A Windows checkout gives templates CRLF endings; the renderer splits on
+// `\n`, so normalize before asserting whole-line strings.
+const readTemplate = (): string =>
+  readFileSync(
+    fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
+    "utf-8",
+  ).replace(/\r\n/g, "\n");
+
 const TEMPLATE = `      - run: npx playwright install --with-deps chromium
       - run: npx playwright test
 `;
@@ -189,10 +197,7 @@ describe("renderWorkflowTemplate", () => {
 
 describe("bundled github workflow template", () => {
   it("API target removes the real browser step and passes E2E_API_TOKEN", () => {
-    const template = readFileSync(
-      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
-      "utf-8",
-    );
+    const template = readTemplate();
     const rendered = renderWorkflowTemplate(template, { target: "api" });
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
@@ -215,20 +220,14 @@ describe("bundled github workflow template", () => {
   });
 
   it("API target with a lockfile keeps npm ci and the npm cache", () => {
-    const template = readFileSync(
-      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
-      "utf-8",
-    );
+    const template = readTemplate();
     const rendered = renderWorkflowTemplate(template, { target: "api", apiHasLockfile: true });
     expect(rendered).toContain("run: npm ci");
     expect(rendered).toContain("cache: npm");
   });
 
   it("API target without a lockfile installs with npm and drops the cache", () => {
-    const template = readFileSync(
-      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
-      "utf-8",
-    );
+    const template = readTemplate();
     const rendered = renderWorkflowTemplate(template, { target: "api", apiHasLockfile: false });
     expect(rendered).toContain("run: npm install");
     expect(rendered).not.toContain("run: npm ci");
@@ -236,10 +235,7 @@ describe("bundled github workflow template", () => {
   });
 
   it("Web target rendering stays byte-identical", () => {
-    const template = readFileSync(
-      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
-      "utf-8",
-    );
+    const template = readTemplate();
     expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
   });
 });
