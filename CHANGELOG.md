@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init --api` 的 Next steps 在已有清单缺少 `test:api` 时推荐 `npx playwright test`，并提示启动命令必须监听 `PORT`
 - 工具自身 `package.json` 读不到 `@playwright/test` 范围时 `init --api` 明确报错，不再写出缺少依赖的最小清单
 - 生成的 API 配置在项目 `package.json` 无法解析时按「无脚本」处理，`BASE_URL` / `E2E_SERVER_COMMAND` 模式不受影响
-- API CI 的 `BASE_URL` 与 `E2E_SERVER_COMMAND` 同在 job 级，`doctor` 与测试步骤不再得出不同的启动方式
+- API CI 的 `BASE_URL` 只注入 `doctor` 与测试步骤，`E2E_SERVER_COMMAND` 在 job 级，两个步骤仍得出同一启动方式，secret 不进入安装脚本可读的环境
 
 ## [0.3.126] - 2026-11-28
 

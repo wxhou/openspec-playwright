@@ -131,13 +131,59 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
     expect(rendered).not.toContain("localhost:3000");
     expect(rendered).toContain(
-      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}\n      BASE_URL: ${{ secrets.BASE_URL }}",
+      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
     );
-    // Job level is the only place BASE_URL lives now, so the doctor step and
-    // the test step cannot disagree.
-    expect(rendered.match(/BASE_URL:/g)).toHaveLength(1);
+    // The secret stays on the two steps that read it, not in job-level env.
+    expect(rendered).toContain(
+      "        run: openspec-pw doctor --json\n        env:\n          BASE_URL: ${{ secrets.BASE_URL }}",
+    );
+    expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor --json");
     expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
+  });
+
+  it("merges BASE_URL into a doctor step that already has env", () => {
+    const workflow = `jobs:
+  e2e:
+    timeout-minutes: 15
+    steps:
+      - name: Verify setup
+        run: openspec-pw doctor --json
+        env:
+          FOO: bar
+      - name: Run E2E tests
+        run: npx playwright test
+        env:
+          BASE_URL: \${{ secrets.BASE_URL || 'http://localhost:3000' }}
+`;
+    const rendered = renderWorkflowTemplate(workflow, { target: "api" });
+    expect(rendered).toContain(
+      "        env:\n          BASE_URL: ${{ secrets.BASE_URL }}\n          FOO: bar",
+    );
+    // One env for the doctor step, one for the test step — no duplicate key.
+    expect(rendered.match(/^        env:$/gm)).toHaveLength(2);
+    // The secret never lands in job-level env.
+    expect(rendered.match(/^      BASE_URL:/gm)).toBeNull();
+  });
+
+  it("merges BASE_URL when other keys sit between run and env", () => {
+    const workflow = `jobs:
+  e2e:
+    timeout-minutes: 15
+    steps:
+      - name: Verify setup
+        run: openspec-pw doctor
+        continue-on-error: true
+        env:
+          FOO: bar
+      - name: Run E2E tests
+        run: npx playwright test
+`;
+    const rendered = renderWorkflowTemplate(workflow, { target: "api" });
+    expect(rendered).toContain(
+      "        env:\n          BASE_URL: ${{ secrets.BASE_URL }}\n          FOO: bar",
+    );
+    expect(rendered.match(/^        env:$/gm)).toHaveLength(1);
   });
 });
 
@@ -157,9 +203,14 @@ describe("bundled github workflow template", () => {
     // Both startup inputs sit at job level: the doctor step and the test step
     // must resolve the same mode when both are configured.
     expect(rendered).toContain(
-      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}\n      BASE_URL: ${{ secrets.BASE_URL }}",
+      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
     );
-    expect(rendered.match(/BASE_URL:/g)).toHaveLength(1);
+    // The doctor step and the test step must see the same BASE_URL, while the
+    // secret must not be in job-level env.
+    expect(rendered).toContain(
+      "        run: openspec-pw doctor --json\n        env:\n          BASE_URL: ${{ secrets.BASE_URL }}",
+    );
+    expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor");
   });
 

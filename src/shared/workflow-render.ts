@@ -111,11 +111,51 @@ export function renderWorkflowTemplate(
 }
 
 /**
+ * Insertion points for the secret `BASE_URL` inside the doctor step. The step
+ * is located by its command, so a template that already has an `env:` block —
+ * or extra keys between `run:` and `env:` — gets the variable merged in
+ * instead of a second `env:` key. Keyed by the line index to insert after.
+ */
+function apiDoctorEnvInsertions(lines: string[]): Map<number, string[]> {
+  const insertions = new Map<number, string[]>();
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(/^(\s*)run:\s*openspec-pw doctor\b/);
+    if (!match) continue;
+    const indent = match[1];
+    const child = `${indent}  BASE_URL: \${{ secrets.BASE_URL }}`;
+    let envIndex = -1;
+    let hasBaseUrl = false;
+    for (let j = i + 1; j < lines.length; j++) {
+      const candidate = lines[j];
+      if (candidate.trim() === "") continue;
+      const candidateIndent = candidate.length - candidate.trimStart().length;
+      if (candidateIndent < indent.length) break;
+      if (
+        candidateIndent > indent.length &&
+        /^BASE_URL:/.test(candidate.trimStart())
+      ) {
+        hasBaseUrl = true;
+      }
+      if (
+        candidateIndent === indent.length &&
+        /^env:\s*$/.test(candidate.trimStart())
+      ) {
+        envIndex = j;
+      }
+    }
+    if (hasBaseUrl) continue;
+    if (envIndex >= 0) insertions.set(envIndex, [child]);
+    else insertions.set(i, [`${indent}env:`, child]);
+  }
+  return insertions;
+}
+
+/**
  * API variant: no browser binaries, `BASE_URL` comes only from the secret (an
  * unset secret must stay empty so Playwright's webServer can start the local
- * server), and both `BASE_URL` and `E2E_SERVER_COMMAND` sit at job level so
- * the doctor step and the test step resolve the same startup mode. A repo
- * without a lockfile installs with `npm install`.
+ * server), and the doctor step receives the same `BASE_URL` as the test step
+ * so both resolve the same startup mode while the secret stays out of
+ * job-level env. A repo without a lockfile installs with `npm install`.
  */
 function renderApiWorkflow(template: string, hasLockfile: boolean): string {
   const lines = template.split("\n");
@@ -123,8 +163,10 @@ function renderApiWorkflow(template: string, hasLockfile: boolean): string {
   let skippingBrowserRun = false;
   let tokenAdded = false;
   let envAdded = false;
+  const insertions = apiDoctorEnvInsertions(lines);
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^\s*-\s+name:\s*Install Playwright browsers\s*$/.test(line)) {
       skippingBrowserRun = true;
       continue;
@@ -145,19 +187,18 @@ function renderApiWorkflow(template: string, hasLockfile: boolean): string {
         ? line.replace("npm ci", "npm install")
         : line;
 
-    // The step-level BASE_URL moves into the job env so the doctor step reads
-    // the same value; the step keeps E2E_API_TOKEN where BASE_URL was. With
-    // no job-level anchor the variable stays here (still secret-only).
-    const dropBaseUrl = envAdded && !tokenAdded && rendered.includes("BASE_URL:");
-    if (!dropBaseUrl) out.push(rendered);
+    // The step-level BASE_URL stays where it is (secret-only, see below).
+    out.push(rendered);
 
-    // Job level, so the doctor step sees the same startup contract as the
-    // test step. The template's only timeout-minutes belongs to jobs.e2e.
+    const doctorEnv = insertions.get(i);
+    if (doctorEnv) out.push(...doctorEnv);
+
+    // The non-secret command can sit at job level. The template's only
+    // timeout-minutes belongs to jobs.e2e.
     if (!envAdded && /^(\s*)timeout-minutes:\s/.test(rendered)) {
       const indent = rendered.match(/^\s*/)?.[0] ?? "";
       out.push(`${indent}env:`);
       out.push(`${indent}  E2E_SERVER_COMMAND: \${{ vars.E2E_SERVER_COMMAND }}`);
-      out.push(`${indent}  BASE_URL: \${{ secrets.BASE_URL }}`);
       envAdded = true;
       continue;
     }

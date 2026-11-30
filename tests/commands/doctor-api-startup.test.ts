@@ -9,7 +9,7 @@ let dir = "";
 function row(
   checks: ReturnType<typeof apiStartupChecks>,
   name: string,
-): { message?: string } | undefined {
+): { message?: string; ok?: boolean } | undefined {
   return checks.find((check) => check.name === name);
 }
 
@@ -49,5 +49,7 @@ describe("doctor API App Server checks", () => {
   it("reports no startup method without any source", () => {
     const checks = apiStartupChecks(dir, {});
     expect(row(checks, "dev-script")?.message).toContain("no startup method");
+    // Optional check, so it still exits 0 — but it must not render as a pass.
+    expect(row(checks, "dev-script")?.ok).toBe(false);
   });
 });

@@ -50,7 +50,7 @@ function apiStartupMessage(startup: ApiStartup): string {
     case "script":
       return `${startup.command} (package.json scripts.${startup.scriptName})`;
     case "none":
-      return "no startup method (set E2E_SERVER_COMMAND or BASE_URL)";
+      return "no startup method (set E2E_SERVER_COMMAND or BASE_URL, or add a root start/serve/dev script)";
   }
 }
 
@@ -67,7 +67,7 @@ export function apiStartupChecks(
     {
       category: "App Server",
       name: "dev-script",
-      ok: true,
+      ok: startup.kind !== "none",
       message: apiStartupMessage(startup),
     },
     {

@@ -189,7 +189,7 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 - **脚手架**：`playwright.config.ts`（无浏览器 project，读取 `BASE_URL`/`PORT`）、`seed.spec.ts`、`api-client.ts`（GET/POST/PUT/PATCH/DELETE 封装与 API 登录）、共享的 `test-data.ts`，以及 API 版 `tests/playwright/README.md`。不生成 `BasePage`、`auth.setup.ts`、`credentials.yaml`、test-plan 或 app-knowledge。仓库没有 `package.json` 时生成最小清单（`@playwright/test` + `npm run test:api`），已有清单不修改，缺少该脚本时后续步骤提示 `npx playwright test`。
 - **服务启动**：`BASE_URL` 非空 → 外部服务，不生成 `webServer`；否则运行 `E2E_SERVER_COMMAND`（任意 shell 命令）；否则运行项目根 `package.json` 的 `start`/`serve`/`dev` 脚本；都没有则自行启动。本地模式以端口接受连接为就绪条件（根路径 404 也算就绪）并传入 `PORT`——命令必须监听该端口。
 - **鉴权**：设置 `E2E_API_TOKEN` 时作为 bearer token 附加；也可设置 `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD`，通过 API 登录并在当前测试的 request context 内复用 cookie。凭据不落盘；都未设置时以未鉴权请求运行。
-- **生命周期**：`doctor` 豁免 Chromium、Playwright MCP、编辑器与 agents 检查，并按同一启动矩阵报告；生成的 CI 跳过 `playwright install`，把 `BASE_URL`（secret）与 `E2E_SERVER_COMMAND`（仓库变量）都放在 job 级，使 doctor 步骤与测试步骤得到同一结论，仓库无 lockfile 时用 `npm install`；`remove` 保留配置、客户端与测试，仅删除未被修改的 README。
+- **生命周期**：`doctor` 豁免 Chromium、Playwright MCP、编辑器与 agents 检查，并按同一启动矩阵报告；生成的 CI 跳过 `playwright install`，`BASE_URL`（secret）只注入 doctor 与测试步骤、`E2E_SERVER_COMMAND`（仓库变量）在 job 级，两个步骤结论一致且 secret 不会进入安装脚本可读的环境，仓库无 lockfile 时用 `npm install`；`remove` 保留配置、客户端与测试，仅删除未被修改的 README。
 - **不包含**：OpenAPI schema/契约校验、多角色鉴权、Python/Go 测试模板，或同一项目同时生成 UI 与 API 两套脚手架。`--api` 不能与 `--miniprogram`、`--no-frontend`、`--auto-pipeline` 或 `--agents` 组合；已有 Web/小程序脚手架会停止并给出迁移提示。
 
 ```bash

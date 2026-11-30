@@ -222,11 +222,11 @@ keep following it without a state file.
   disk; without them tests run unauthenticated.
 - **Lifecycle**: `doctor` exempts Chromium, Playwright MCP, editor and agent
   checks and reports the same startup matrix; generated CI skips
-  `playwright install`, puts both `BASE_URL` (secret) and
-  `E2E_SERVER_COMMAND` (repository variable) at job level so the doctor step
-  and the test step resolve the same mode, and uses `npm install` when the
-  repo has no lockfile; `remove` keeps the config, client and tests and only
-  deletes an untouched README.
+  `playwright install`, passes `BASE_URL` (secret) to the doctor and test
+  steps while `E2E_SERVER_COMMAND` (repository variable) sits at job level,
+  so both steps resolve the same mode without exposing the secret to install
+  scripts, and uses `npm install` when the repo has no lockfile; `remove`
+  keeps the config, client and tests and only deletes an untouched README.
 - **Not included**: OpenAPI schema/contract validation, multi-role auth,
   Python/Go test templates, or one project with both UI and API scaffolds.
   `--api` cannot be combined with `--miniprogram`, `--no-frontend`,
