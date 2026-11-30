@@ -449,6 +449,23 @@ function stripComments(source: string): string {
   return out.join("");
 }
 
+function readQuoted(source: string, start: number): string | null {
+  const quote = source[start];
+  if (quote !== "'" && quote !== '"' && quote !== "`") return null;
+  let value = "";
+  for (let i = start + 1; i < source.length; i++) {
+    const char = source[i];
+    if (char === "\\") {
+      value += source[++i] ?? "";
+    } else if (char === quote) {
+      return value;
+    } else {
+      value += char;
+    }
+  }
+  return null;
+}
+
 /** Split a call's arguments at top-level commas, including nested calls/objects. */
 function callArguments(source: string, openParen: number): string[] {
   let depth = 0;
@@ -479,8 +496,10 @@ function callArguments(source: string, openParen: number): string[] {
 }
 
 function staticStringArgument(argument: string | undefined): string | null {
-  const match = argument?.match(/^\s*(['"`])([^'"`]+)\1\s*$/);
-  return match ? match[2] : null;
+  const match = argument?.match(/^\s*(['"`])[\s\S]*\1\s*$/);
+  if (!match) return null;
+  const quoteAt = argument!.indexOf(match[1]);
+  return readQuoted(argument!, quoteAt);
 }
 
 export function parseTestCases(filePath: string): TestCase[] {
@@ -507,20 +526,23 @@ export function parseTestCases(filePath: string): TestCase[] {
     }
     if (skippedScope) continue;
 
-    const at = line.search(/^test(?:\.only)?\s*\(/);
+    const at = line.search(/(?:^|\s)test(?:\.only)?\s*\(/);
     if (at >= 0) {
       const open = content.indexOf("(", lineOffset + at);
       const args = callArguments(content, open);
       const name = staticStringArgument(args[0]) ?? "";
       if (name) {
-        const tagMatches = (args[1] ?? "").match(/@\w+/g);
+        const tagMatches = readQuoted(args[1] ?? "", (args[1] ?? "").search(/['"`]/))?.match(/@\w+/g);
         const tags = tagMatches
           ? [...new Set(tagMatches.map((tag) => tag.toLowerCase()))]
           : [];
         current = {
           name,
           tags,
-          routes: extractRequestRoutesFromText(args.join("\n")),
+          routes: [
+            ...extractRoutesFromText(name),
+            ...extractRequestRoutesFromText(args.join("\n")),
+          ],
           file: filePath,
         };
         currentIndent = indent;

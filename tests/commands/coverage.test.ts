@@ -251,6 +251,47 @@ describe("parseTestCases", () => {
     expect(tests[0].routes).toEqual(["/api/orders"]);
   });
 
+  it("parses indented tests inside describe blocks", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.describe('suite', () => {",
+        "  test('nested', async ({ request }) => {",
+        "    await request.get('/api/nested');",
+        "  });",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("nested");
+    expect(tests[0].routes).toEqual(["/api/nested"]);
+  });
+
+  it("parses titles containing apostrophes", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test(\"user's login\", async ({ request }) => { await request.get('/api/quoted'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("user's login");
+    expect(tests[0].routes).toEqual(["/api/quoted"]);
+  });
+
+  it("does not treat email addresses in request bodies as tags", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('tagged', { tag: '@admin' }, async ({ request }) => { await request.get('/api/users', { data: { email: 'user@example.com' } }); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].tags).toEqual(["@admin"]);
+    expect(tests[0].routes).toEqual(["/api/users"]);
+  });
+
   it("recognizes test.only as a test", async () => {
     const { parseTestCases } = await importCoverage();
     vi.mocked(readFileSync).mockReturnValue(
