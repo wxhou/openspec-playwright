@@ -3,6 +3,14 @@ import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { renderWorkflowTemplate } from "../../src/shared/workflow-render.js";
 
+// A Windows checkout gives templates CRLF endings; the renderer splits on
+// `\n`, so normalize before asserting whole-line strings.
+const readTemplate = (): string =>
+  readFileSync(
+    fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
+    "utf-8",
+  ).replace(/\r\n/g, "\n");
+
 const TEMPLATE = `      - run: npx playwright install --with-deps chromium
       - run: npx playwright test
 `;
@@ -111,7 +119,10 @@ describe("renderWorkflowTemplate", () => {
   });
 
   it("API target removes the browser step and passes E2E_API_TOKEN", () => {
-    const workflow = `#   npx playwright install --with-deps
+    const workflow = `jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
       - name: Verify setup
@@ -125,21 +136,106 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
+    expect(rendered).not.toContain("localhost:3000");
+    expect(rendered).toContain(
+      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
+    );
+    // The secret stays on the two steps that read it, not in job-level env.
+    expect(rendered).toContain(
+      "        run: openspec-pw doctor --json\n        env:\n          BASE_URL: ${{ secrets.BASE_URL }}",
+    );
+    expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor --json");
     expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
+  });
+
+  it("merges BASE_URL into a doctor step that already has env", () => {
+    const workflow = `jobs:
+  e2e:
+    timeout-minutes: 15
+    steps:
+      - name: Verify setup
+        run: openspec-pw doctor --json
+        env:
+          FOO: bar
+      - name: Run E2E tests
+        run: npx playwright test
+        env:
+          BASE_URL: \${{ secrets.BASE_URL || 'http://localhost:3000' }}
+`;
+    const rendered = renderWorkflowTemplate(workflow, { target: "api" });
+    expect(rendered).toContain(
+      "        env:\n          BASE_URL: ${{ secrets.BASE_URL }}\n          FOO: bar",
+    );
+    // One env for the doctor step, one for the test step — no duplicate key.
+    expect(rendered.match(/^        env:$/gm)).toHaveLength(2);
+    // The secret never lands in job-level env.
+    expect(rendered.match(/^      BASE_URL:/gm)).toBeNull();
+  });
+
+  it("merges BASE_URL when other keys sit between run and env", () => {
+    const workflow = `jobs:
+  e2e:
+    timeout-minutes: 15
+    steps:
+      - name: Verify setup
+        run: openspec-pw doctor
+        continue-on-error: true
+        env:
+          FOO: bar
+      - name: Run E2E tests
+        run: npx playwright test
+`;
+    const rendered = renderWorkflowTemplate(workflow, { target: "api" });
+    expect(rendered).toContain(
+      "        env:\n          BASE_URL: ${{ secrets.BASE_URL }}\n          FOO: bar",
+    );
+    expect(rendered.match(/^        env:$/gm)).toHaveLength(1);
   });
 });
 
 describe("bundled github workflow template", () => {
   it("API target removes the real browser step and passes E2E_API_TOKEN", () => {
-    const template = readFileSync(
-      fileURLToPath(new URL("../../templates/github-workflow.yml", import.meta.url)),
-      "utf-8",
-    );
+    const template = readTemplate();
     const rendered = renderWorkflowTemplate(template, { target: "api" });
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
+    expect(rendered).not.toContain("localhost:3000");
+    expect(rendered).toContain("E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}");
+    // Both startup inputs sit at job level: the doctor step and the test step
+    // must resolve the same mode when both are configured.
+    expect(rendered).toContain(
+      "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
+    );
+    // The doctor step and the test step must see the same BASE_URL, while the
+    // secret must not be in job-level env.
+    expect(rendered).toContain(
+      "        run: openspec-pw doctor --json\n        env:\n          BASE_URL: ${{ secrets.BASE_URL }}",
+    );
+    expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor");
+  });
+
+  it("API target with a lockfile keeps npm ci and the npm cache", () => {
+    const template = readTemplate();
+    const rendered = renderWorkflowTemplate(template, { target: "api", apiHasLockfile: true });
+    expect(rendered).toContain("run: npm ci");
+    expect(rendered).toContain("cache: npm");
+  });
+
+  it("API target without a lockfile installs with npm and drops the cache", () => {
+    const template = readTemplate();
+    const rendered = renderWorkflowTemplate(template, { target: "api", apiHasLockfile: false });
+    expect(rendered).toContain("run: npm install");
+    expect(rendered).not.toContain("run: npm ci");
+    expect(rendered).not.toContain("cache: npm");
+  });
+
+  it("Web target rendering stays byte-identical", () => {
+    const template = readTemplate();
+    expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
   });
 });

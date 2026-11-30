@@ -1356,6 +1356,7 @@ export async function generateGithubWorkflow(
     const rendered = renderWorkflowTemplate(readFileSync(workflowSrc, "utf-8"), {
       target,
       buildCommand,
+      apiHasLockfile: existsSync(join(projectRoot, "package-lock.json")),
     });
     writeFileSync(workflowDest, rendered);
     console.log(
@@ -1365,7 +1366,9 @@ export async function generateGithubWorkflow(
       printMiniWorkflowHint(projectRoot, buildCommand);
     } else if (target === "api") {
       console.log(
-        chalk.gray("  Set BASE_URL and optional E2E_API_TOKEN secrets in repo settings."),
+        chalk.gray(
+          "  Set E2E_SERVER_COMMAND (repo variable) or BASE_URL (secret); E2E_API_TOKEN is optional.",
+        ),
       );
     } else {
       console.log(

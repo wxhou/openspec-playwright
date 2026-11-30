@@ -197,31 +197,47 @@ failing seed as that app being unsupported, not as a reason to write specs.
 
 ### API Target
 
-`init --api` scaffolds a browserless Playwright project for a Node/TypeScript
-API. The target is detected later by `tests/playwright/api-client.ts`, so
-`update`, `doctor` and `remove` keep following it without a state file.
+`init --api` scaffolds a browserless Playwright project for any HTTP API. The
+tests are TypeScript (the runner is Node), but nothing assumes the backend
+stack: Python, Java or Go services work the same way. The target is detected
+later by `tests/playwright/api-client.ts`, so `update`, `doctor` and `remove`
+keep following it without a state file.
 
-- **Scaffold**: `playwright.config.ts` (no browser projects, optional
-  `webServer`, `BASE_URL`/`PORT`), `seed.spec.ts`, `api-client.ts` (GET/POST/
-  PUT/PATCH/DELETE wrapper plus API login), the shared `test-data.ts`, and an
-  API-specific `tests/playwright/README.md`. No `BasePage`, `auth.setup.ts`,
-  `credentials.yaml`, test plan or app-knowledge.
+- **Scaffold**: `playwright.config.ts` (no browser projects, `BASE_URL`/`PORT`),
+  `seed.spec.ts`, `api-client.ts` (GET/POST/PUT/PATCH/DELETE wrapper plus API
+  login), the shared `test-data.ts`, and an API-specific
+  `tests/playwright/README.md`. No `BasePage`, `auth.setup.ts`,
+  `credentials.yaml`, test plan or app-knowledge. A repo without
+  `package.json` gets a minimal one (`@playwright/test` + `npm run test:api`);
+  existing manifests are never modified, so the next steps recommend
+  `npx playwright test` when that script is absent.
+- **Server startup**: `BASE_URL` set → external service, no `webServer`;
+  otherwise `E2E_SERVER_COMMAND` (any shell command) is run; otherwise the
+  project-root `package.json` `start`/`serve`/`dev` script; otherwise you start
+  the server yourself. Local modes wait for that port to accept connections (a
+  404 root still counts) and pass `PORT` down — the command must serve it.
 - **Auth**: `E2E_API_TOKEN` is attached as a bearer token; alternatively
   `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` logs in through the API and
   reuses the test's request-context cookies. Credentials are never written to
   disk; without them tests run unauthenticated.
 - **Lifecycle**: `doctor` exempts Chromium, Playwright MCP, editor and agent
-  checks; generated CI skips `playwright install` and runs `doctor`; `remove`
+  checks and reports the same startup matrix; generated CI skips
+  `playwright install`, passes `BASE_URL` (secret) to the doctor and test
+  steps while `E2E_SERVER_COMMAND` (repository variable) sits at job level,
+  so both steps resolve the same mode without exposing the secret to install
+  scripts, and uses `npm install` when the repo has no lockfile; `remove`
   keeps the config, client and tests and only deletes an untouched README.
 - **Not included**: OpenAPI schema/contract validation, multi-role auth,
-  Python/Go templates, or one project with both UI and API scaffolds.
+  Python/Go test templates, or one project with both UI and API scaffolds.
   `--api` cannot be combined with `--miniprogram`, `--no-frontend`,
   `--auto-pipeline` or `--agents`, and an existing Web/mini scaffold is
   refused with a migration hint.
 
 ```bash
 openspec-pw init --api
-BASE_URL=https://api.example.com npx playwright test
+npm install                                   # only when the scaffold created package.json
+E2E_SERVER_COMMAND="uvicorn app.main:app --port 3000" npm run test:api
+BASE_URL=https://api.example.com npx playwright test   # external service instead
 ```
 
 ### Official Playwright Agents

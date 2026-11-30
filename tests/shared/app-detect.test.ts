@@ -13,6 +13,7 @@ import {
   configHasWxaProject,
   resolveTemplateTarget,
   resolveProjectTarget,
+  resolveApiStartup,
   hasTargetScaffold,
 } from "../../src/shared/app-detect.js";
 
@@ -625,5 +626,74 @@ describe("hasTargetScaffold", () => {
       "export default { wxaProject: './' };\n",
     );
     expect(hasTargetScaffold(dir)).toBe(true);
+  });
+});
+
+describe("resolveApiStartup", () => {
+  const dir = join(tmpdir(), "openspec-pw-api-startup-" + Date.now());
+
+  beforeEach(() => {
+    mkdirSync(dir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("treats a set BASE_URL as an external service", () => {
+    expect(resolveApiStartup(dir, { BASE_URL: " https://api.example.com " })).toEqual({
+      kind: "external",
+      baseUrl: "https://api.example.com",
+    });
+  });
+
+  it("treats blank BASE_URL as unset", () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { start: "node s.js" } }));
+    expect(resolveApiStartup(dir, { BASE_URL: "   " })).toMatchObject({
+      kind: "script",
+      scriptName: "start",
+    });
+  });
+
+  it("prefers E2E_SERVER_COMMAND over package scripts", () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { start: "node s.js" } }));
+    expect(
+      resolveApiStartup(dir, { E2E_SERVER_COMMAND: "uvicorn app.main:app --port 8080", PORT: "8080" }),
+    ).toEqual({
+      kind: "command",
+      command: "uvicorn app.main:app --port 8080",
+      baseUrl: "http://localhost:8080",
+      port: 8080,
+    });
+  });
+
+  it("orders npm fallback start, serve, dev", () => {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite", serve: "node serve.js", start: "node api.js" } }),
+    );
+    expect(resolveApiStartup(dir, {})).toMatchObject({ kind: "script", scriptName: "start" });
+  });
+
+  it("falls back to serve, then dev", () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+    expect(resolveApiStartup(dir, {})).toMatchObject({ kind: "script", scriptName: "dev" });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { serve: "node s.js" } }));
+    expect(resolveApiStartup(dir, {})).toMatchObject({ kind: "script", scriptName: "serve" });
+  });
+
+  it("ignores a nested frontend package.json", () => {
+    mkdirSync(join(dir, "web"), { recursive: true });
+    writeFileSync(join(dir, "web", "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+    expect(resolveApiStartup(dir, {})).toEqual({
+      kind: "none",
+      baseUrl: "http://localhost:3000",
+      port: 3000,
+    });
+  });
+
+  it("rejects an invalid PORT and keeps 3000", () => {
+    expect(resolveApiStartup(dir, { PORT: "99999" })).toMatchObject({ port: 3000 });
+    expect(resolveApiStartup(dir, { PORT: "abc" })).toMatchObject({ port: 3000 });
   });
 });

@@ -1128,11 +1128,19 @@ function isToolOwnedWorkflow(
   }
   if (read.kind === "too-large") return false;
   const actual = normalizeEol(read.content);
-  const candidates = [
-    renderWorkflowTemplate(template.content, { target, buildCommand }),
-    renderWorkflowTemplate(template.content, { target, buildCommand: null }),
-    renderWorkflowTemplate(template.content, { target, buildCommand: BUILD_STEP_SENTINEL }),
-  ];
+  // The API rendering depends on lockfile presence, which can change after
+  // generation — accept either variant so a later `npm install` does not make
+  // the file look user-owned.
+  const lockVariants: (boolean | undefined)[] = target === "api" ? [true, false] : [undefined];
+  const candidates = lockVariants.flatMap((apiHasLockfile) =>
+    [buildCommand, null, BUILD_STEP_SENTINEL].map((command) =>
+      renderWorkflowTemplate(template.content, {
+        target,
+        buildCommand: command,
+        apiHasLockfile,
+      }),
+    ),
+  );
   return candidates.some((expected) =>
     matchesRenderedWorkflow(actual, normalizeEol(expected)),
   );

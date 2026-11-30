@@ -585,6 +585,53 @@ export function resolveProjectTarget(projectRoot: string): TemplateTarget {
   return hasMiniProgramArtifacts(projectRoot) ? "miniprogram" : "web";
 }
 
+/** Scripts that serve a backend, most specific first. */
+const API_START_SCRIPTS = ["start", "serve", "dev"] as const;
+
+/**
+ * How the API target's server is provided. `external` means the caller points
+ * `BASE_URL` at an already-running service; the local kinds carry the command
+ * Playwright's webServer should run plus the port it waits on.
+ */
+export type ApiStartup =
+  | { kind: "external"; baseUrl: string }
+  | { kind: "command"; command: string; baseUrl: string; port: number }
+  | { kind: "script"; scriptName: string; command: string; baseUrl: string; port: number }
+  | { kind: "none"; baseUrl: string; port: number };
+
+/**
+ * Startup matrix for the API target — stack-agnostic: `BASE_URL` wins
+ * (external service), then `E2E_SERVER_COMMAND`, then the project-root
+ * `package.json` scripts. Blank values count as unset; a nested frontend's
+ * `package.json` never decides this (`findNpmRoot` is deliberately unused).
+ */
+export function resolveApiStartup(
+  projectRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ApiStartup {
+  const trimmed = (value: string | undefined): string => (value ?? "").trim();
+  const baseUrlEnv = trimmed(env.BASE_URL);
+  const parsedPort = Number(trimmed(env.PORT) || "3000");
+  const port =
+    Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535
+      ? parsedPort
+      : 3000;
+  const baseUrl = baseUrlEnv || `http://localhost:${port}`;
+
+  if (baseUrlEnv) return { kind: "external", baseUrl };
+
+  const command = trimmed(env.E2E_SERVER_COMMAND);
+  if (command) return { kind: "command", command, baseUrl, port };
+
+  const scripts = readPackageJson(join(projectRoot, "package.json"))?.scripts ?? {};
+  const scriptName = API_START_SCRIPTS.find((name) => scripts[name]);
+  if (scriptName) {
+    return { kind: "script", scriptName, command: `npm run ${scriptName}`, baseUrl, port };
+  }
+
+  return { kind: "none", baseUrl, port };
+}
+
 /**
  * Resolve the target for `init`: explicit CLI choice wins, then the scaffold
  * already on disk (api, mini or web), then detection (strong mini-program >

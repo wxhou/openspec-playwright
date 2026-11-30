@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `update` 按目标跳过 API 项目的 UI 资产、MCP 与 agents 同步；`remove` 保留 API 配置、客户端与测试，仅删除工具生成的 README
 - `audit` 不再要求 API 目标的 `auth.setup.ts`；`coverage` 识别客户端发出的 `request` 路由
 - `/opsx:e2e` 增加 API 覆盖段：OpenAPI/路由发现、request 探索与生成、token/cookie 鉴权、状态码诊断，不含选择器与截图证据
+- API 目标改为栈中立：`E2E_SERVER_COMMAND` 可启动任意后端，未设置时回退项目根 `package.json` 的 `start`/`serve`/`dev`；仓库无 `package.json` 时生成最小清单（`@playwright/test` + `test:api`），已有清单不修改
+- API CI 的 `BASE_URL` 只取 secret（未配置即空，允许 `webServer` 启动本地服务），新增 job 级 `E2E_SERVER_COMMAND` 仓库变量；无 lockfile 时改用 `npm install` 并去掉 npm 缓存
+- API 目标的 `doctor` 按与生成配置相同的启动矩阵报告 App Server，不再读取前端 dev 脚本或 Vite 端口
 
 ### Fixed
 - 站点的语言与规范切换在选中右侧选项时，选中框左侧的强调色边框不再缺失
@@ -26,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - API 项目配合 `--auto-pipeline` 时在写入前报错，不再生成带浏览器安装、Gate 步骤缺失 token 的工作流
 - API 模板在设置 `BASE_URL` 时不再启动本地 `webServer`，远程 API 不会等待本地服务超时
 - `coverage` 不再把 `test.skip` / `test.fixme` 的用例体、注释里的请求或测试文件末尾的模块级调用算作已覆盖路由
+- API 配置按 `start → serve → dev` 选择启动脚本，并把 `PORT` 传给 `webServer`，避免等待地址与监听端口不一致
+- 空白的 `BASE_URL`/`PORT`/`E2E_SERVER_COMMAND` 按未设置处理，CI 中未配置的 secret 不再产生空 `baseURL`
+- `remove` 在 lockfile 增加或删除后仍能识别工具生成的 API workflow
+- `init --api` 的 Next steps 在已有清单缺少 `test:api` 时推荐 `npx playwright test`，并提示启动命令必须监听 `PORT`
+- 工具自身 `package.json` 读不到 `@playwright/test` 范围时 `init --api` 明确报错，不再写出缺少依赖的最小清单
+- 生成的 API 配置在项目 `package.json` 无法解析时按「无脚本」处理，`BASE_URL` / `E2E_SERVER_COMMAND` 模式不受影响
+- API CI 的 `BASE_URL` 只注入 `doctor` 与测试步骤，`E2E_SERVER_COMMAND` 在 job 级，两个步骤仍得出同一启动方式，secret 不进入安装脚本可读的环境
 
 ## [0.3.126] - 2026-11-28
 

@@ -64,7 +64,7 @@ export function printInitSummary(args: InitSummaryArgs): void {
     if (target === "miniprogram") {
       printMiniProgramNextSteps(projectRoot);
     } else if (target === "api") {
-      printApiNextSteps();
+      printApiNextSteps(projectRoot);
     } else {
       console.log(
         chalk.gray(

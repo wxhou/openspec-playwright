@@ -362,6 +362,36 @@ describe("removeInProject() CI workflow", () => {
     expect(existsSync(join(tmp, ".github", "workflows", "openspec-pw.yml"))).toBe(false);
   });
 
+  it("removes an API workflow rendered without a lockfile, even after a lock appears", async () => {
+    mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
+    writeFileSync(join(tmp, "tests", "playwright", "api-client.ts"), "export {};");
+    mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
+    writeFileSync(
+      join(tmp, ".github", "workflows", "openspec-pw.yml"),
+      renderWorkflowTemplate(template, { target: "api", apiHasLockfile: false }),
+    );
+    // The lockfile arrived after generation — ownership must survive that.
+    writeFileSync(join(tmp, "package-lock.json"), "{}");
+
+    await removeInProject(tmp);
+
+    expect(existsSync(join(tmp, ".github", "workflows", "openspec-pw.yml"))).toBe(false);
+  });
+
+  it("removes an API workflow rendered with a lockfile when the lock is gone", async () => {
+    mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
+    writeFileSync(join(tmp, "tests", "playwright", "api-client.ts"), "export {};");
+    mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
+    writeFileSync(
+      join(tmp, ".github", "workflows", "openspec-pw.yml"),
+      renderWorkflowTemplate(template, { target: "api", apiHasLockfile: true }),
+    );
+
+    await removeInProject(tmp);
+
+    expect(existsSync(join(tmp, ".github", "workflows", "openspec-pw.yml"))).toBe(false);
+  });
+
   it("dry-run plan lists the mini-program workflow that --yes would remove", () => {
     mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
     writeFileSync(join(tmp, "tests", "playwright", "wxa-test.ts"), "export {};");

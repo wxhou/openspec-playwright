@@ -4,6 +4,8 @@ export interface WorkflowRenderOptions {
   target: TemplateTarget;
   /** Shell command that builds the mini program (e.g. `npm run build:mp-weixin`); null = no step. */
   buildCommand?: string | null;
+  /** API target only: use `npm ci` + npm cache when a lockfile exists. */
+  apiHasLockfile?: boolean;
 }
 
 const BROWSER_LINE =
@@ -60,7 +62,9 @@ export function renderWorkflowTemplate(
   template: string,
   options: WorkflowRenderOptions,
 ): string {
-  if (options.target === "api") return renderApiWorkflow(template);
+  if (options.target === "api") {
+    return renderApiWorkflow(template, options.apiHasLockfile !== false);
+  }
   if (options.target !== "miniprogram") return template;
 
   const lines = template.split("\n");
@@ -107,16 +111,62 @@ export function renderWorkflowTemplate(
 }
 
 /**
- * API variant: no browser binaries are installed, and the request context is
- * authenticated with `E2E_API_TOKEN` when the repository defines it.
+ * Insertion points for the secret `BASE_URL` inside the doctor step. The step
+ * is located by its command, so a template that already has an `env:` block —
+ * or extra keys between `run:` and `env:` — gets the variable merged in
+ * instead of a second `env:` key. Keyed by the line index to insert after.
  */
-function renderApiWorkflow(template: string): string {
+function apiDoctorEnvInsertions(lines: string[]): Map<number, string[]> {
+  const insertions = new Map<number, string[]>();
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(/^(\s*)run:\s*openspec-pw doctor\b/);
+    if (!match) continue;
+    const indent = match[1];
+    const child = `${indent}  BASE_URL: \${{ secrets.BASE_URL }}`;
+    let envIndex = -1;
+    let hasBaseUrl = false;
+    for (let j = i + 1; j < lines.length; j++) {
+      const candidate = lines[j];
+      if (candidate.trim() === "") continue;
+      const candidateIndent = candidate.length - candidate.trimStart().length;
+      if (candidateIndent < indent.length) break;
+      if (
+        candidateIndent > indent.length &&
+        /^BASE_URL:/.test(candidate.trimStart())
+      ) {
+        hasBaseUrl = true;
+      }
+      if (
+        candidateIndent === indent.length &&
+        /^env:\s*$/.test(candidate.trimStart())
+      ) {
+        envIndex = j;
+      }
+    }
+    if (hasBaseUrl) continue;
+    if (envIndex >= 0) insertions.set(envIndex, [child]);
+    else insertions.set(i, [`${indent}env:`, child]);
+  }
+  return insertions;
+}
+
+/**
+ * API variant: no browser binaries, `BASE_URL` comes only from the secret (an
+ * unset secret must stay empty so Playwright's webServer can start the local
+ * server), and the doctor step receives the same `BASE_URL` as the test step
+ * so both resolve the same startup mode while the secret stays out of
+ * job-level env. A repo without a lockfile installs with `npm install`.
+ */
+function renderApiWorkflow(template: string, hasLockfile: boolean): string {
   const lines = template.split("\n");
   const out: string[] = [];
   let skippingBrowserRun = false;
   let tokenAdded = false;
+  let envAdded = false;
+  const insertions = apiDoctorEnvInsertions(lines);
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^\s*-\s+name:\s*Install Playwright browsers\s*$/.test(line)) {
       skippingBrowserRun = true;
       continue;
@@ -131,13 +181,37 @@ function renderApiWorkflow(template: string): string {
       continue;
     }
 
-    out.push(line);
-    if (!tokenAdded && /^\s*BASE_URL:\s/.test(line)) {
-      const indent = line.match(/^\s*/)?.[0] ?? "";
+    if (!hasLockfile && /^\s*cache:\s*npm\s*$/.test(line)) continue;
+    const rendered =
+      !hasLockfile && /^(\s*)run:\s*npm ci\s*$/.test(line)
+        ? line.replace("npm ci", "npm install")
+        : line;
+
+    // The step-level BASE_URL stays where it is (secret-only, see below).
+    out.push(rendered);
+
+    const doctorEnv = insertions.get(i);
+    if (doctorEnv) out.push(...doctorEnv);
+
+    // The non-secret command can sit at job level. The template's only
+    // timeout-minutes belongs to jobs.e2e.
+    if (!envAdded && /^(\s*)timeout-minutes:\s/.test(rendered)) {
+      const indent = rendered.match(/^\s*/)?.[0] ?? "";
+      out.push(`${indent}env:`);
+      out.push(`${indent}  E2E_SERVER_COMMAND: \${{ vars.E2E_SERVER_COMMAND }}`);
+      envAdded = true;
+      continue;
+    }
+
+    if (!tokenAdded && /^\s*BASE_URL:\s/.test(rendered)) {
+      const indent = rendered.match(/^\s*/)?.[0] ?? "";
       out.push(`${indent}E2E_API_TOKEN: \${{ secrets.E2E_API_TOKEN }}`);
       tokenAdded = true;
     }
   }
 
-  return out.join("\n");
+  return out
+    .join("\n")
+    .split("${{ secrets.BASE_URL || 'http://localhost:3000' }}")
+    .join("${{ secrets.BASE_URL }}");
 }
