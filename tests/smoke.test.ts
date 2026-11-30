@@ -1,6 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { execSync } from "child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -385,23 +393,34 @@ const CRITICAL_PACKAGE_FILES = [
   // (resolves to <cwd-drive>:\tmp\ which does not exist).
   const packDir = mkdtempSync(join(tmpdir(), "ospw-smoke-pack-"));
 
-  it("npm pack produces a tarball", () => {
-    execSync(`npm pack --pack-destination "${packDir}"`, { cwd: ROOT });
+  function packTarball(): string {
+    const stage = mkdtempSync(join(tmpdir(), "ospw-smoke-stage-"));
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));
+    // npm 10 runs prepare even with --ignore-scripts; staging without it keeps
+    // pack from deleting dist while other test files spawn the CLI.
+    delete pkg.scripts.prepare;
+    writeFileSync(join(stage, "package.json"), JSON.stringify(pkg, null, 2));
+    for (const entry of pkg.files as string[]) {
+      cpSync(join(ROOT, entry), join(stage, entry), { recursive: true });
+    }
+    try {
+      execSync(`npm pack --pack-destination "${packDir}"`, { cwd: stage });
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
     const files = readdirSync(packDir).filter(
       (f) => f.startsWith("openspec-playwright-") && f.endsWith(".tgz"),
     );
     expect(files.length).toBeGreaterThan(0);
-    tarballPath = join(packDir, files[0]);
+    return join(packDir, files[0]);
+  }
+
+  it("npm pack produces a tarball", () => {
+    tarballPath = packTarball();
   });
 
   function listPackageFiles(): string[] {
-    if (!tarballPath) {
-      execSync(`npm pack --pack-destination "${packDir}"`, { cwd: ROOT });
-      const files = readdirSync(packDir).filter(
-        (f) => f.startsWith("openspec-playwright-") && f.endsWith(".tgz"),
-      );
-      tarballPath = join(packDir, files[0]);
-    }
+    if (!tarballPath) tarballPath = packTarball();
     const listOutput = execSync(`tar tf "${tarballPath}"`, {
       encoding: "utf-8",
     });
