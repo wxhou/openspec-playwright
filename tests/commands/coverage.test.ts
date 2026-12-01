@@ -448,6 +448,122 @@ describe("parseTestCases", () => {
     const tests = parseTestCases("/fake/api.spec.ts");
     expect(tests[0].routes).toEqual(["/api/health"]);
   });
+
+  it("recognizes static paths with as and satisfies suffixes", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('suffixes', async ({ request }) => {",
+        "  await request.get('/api/as' as const);",
+        "  await request.get('/api/satisfies' satisfies string);",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/as", "/api/satisfies"]);
+  });
+
+  it("parses nested generic method calls", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('generic', async ({ request }) => { await request.get<ApiResponse<Item>>('/api/items'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/items"]);
+  });
+
+  it("ignores get calls on unrecognized receivers", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('receivers', async () => {",
+        "  redis.get('/api/cached');",
+        "  routeCache.get('/api/routes');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual([]);
+  });
+
+  it("counts chained HTTP-client receivers", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('chained', async ({ page, request }) => {",
+        "  await page.request.get('/api/page');",
+        "  await request(app).get('/api/supertest');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/page", "/api/supertest"]);
+  });
+
+  it("keeps parameterized test titles and their routes", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test(`GET /users/${id}`, async ({ request }) => { await request.get('/api/users/1'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].routes).toContain("/api/users/1");
+  });
+
+  it("rejects template paths with interpolation", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('interpolated', async ({ request }) => { await request.get(`/api/users/${id}`); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual([]);
+  });
+
+  it("does not truncate concatenated paths", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('concat', async ({ request }) => { await request.get('/api/' + '/users'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual([]);
+  });
+
+  it("handles a skipped describe on the same line as other statements", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "setup(); test.describe.skip('group', () => { test('a', async ({ request }) => { await request.get('/api/skipped'); }); }); test('live', async ({ request }) => { await request.get('/api/live'); });",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["live"]);
+    expect(tests[0].routes).toEqual(["/api/live"]);
+  });
+
+  it("does not create ghost tests from template text", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('real', async () => {",
+        "  const s = `",
+        "test('ghost'); request.get('/api/fake')",
+        "`;",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["real"]);
+    expect(tests[0].routes).toEqual([]);
+  });
 });
 
 // ─── extractKeywords ─────────────────────────────────────────────────

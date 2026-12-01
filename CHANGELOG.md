@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 工具自身 `package.json` 读不到 `@playwright/test` 范围时 `init --api` 明确报错，不再写出缺少依赖的最小清单
 - 生成的 API 配置在项目 `package.json` 无法解析时按「无脚本」处理，`BASE_URL` / `E2E_SERVER_COMMAND` 模式不受影响
 - API CI 的 `BASE_URL` 只注入 `doctor` 与测试步骤，`E2E_SERVER_COMMAND` 在 job 级，两个步骤仍得出同一启动方式，secret 不进入安装脚本可读的环境
+- API 目标改为识别 `api-client.ts` 中的 `openspec-pw:target=api` 标记，旧脚手架回退到 API-only 配置签名；Web 项目里同名的客户端文件不再误判为 API，`/opsx:e2e` 使用同一判据
+- 生成的 API 配置按自身目录解析测试与输出目录（CJS 用 `__dirname`、ESM 用 `import.meta.url`），`--config` 在任意 cwd 下有效；npm 启动脚本从配置目录向上找带 `start`/`serve`/`dev` 的清单并在其目录运行，`E2E_SERVER_COMMAND` 仍在配置目录运行；`doctor` 使用同一查找规则
+- API 工作流不再为 `E2E_AUTH_API` 填 `/api/auth/login` 默认值，未配置时按未鉴权运行；已存在的 workflow 保持原样不被覆盖
+- `update` 能正确读取 API README 模板并在内容漂移时警告，此前模板路径缺少 `templates/` 导致警告不触发
+- `coverage` 识别 `as`/`satisfies` 后缀、嵌套泛型与链式/工厂式 HTTP 调用，忽略非 HTTP 客户端接收者，拒绝插值/拼接路径、字符串内的伪调用以及同行 `describe.skip` 之后的用例，参数化测试标题不再丢失用例
+- smoke 打包的暂存目录在复制失败时也会清理，不再残留临时目录
 
 ## [0.3.126] - 2026-11-28
 

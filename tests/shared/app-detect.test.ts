@@ -534,17 +534,61 @@ describe("API target markers", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("the api-client marker resolves to api even with a web config", () => {
+  it("a bare api-client.ts is not an API marker", () => {
     writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
     writeFileSync(join(dir, "tests", "playwright", "seed.spec.ts"), "// web seed\n");
+    writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
+    expect(resolveProjectTarget(dir)).toBe("web");
+    expect(resolveTemplateTarget(dir)).toBe("web");
+  });
+
+  it("a client target marker resolves to api even with a web config", () => {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    writeFileSync(join(dir, "tests", "playwright", "seed.spec.ts"), "// web seed\n");
+    writeFileSync(
+      join(dir, "tests", "playwright", "api-client.ts"),
+      "// openspec-pw:target=api\nexport {};\n",
+    );
+    expect(resolveProjectTarget(dir)).toBe("api");
+    expect(resolveTemplateTarget(dir)).toBe("api");
+  });
+
+  it("the legacy API config signature still resolves to api", () => {
+    writeFileSync(
+      join(dir, "playwright.config.ts"),
+      "// API-only config: no browser projects\nexport default {};\n",
+    );
     writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
     expect(resolveProjectTarget(dir)).toBe("api");
     expect(resolveTemplateTarget(dir)).toBe("api");
   });
 
+  it("keeps the legacy config fallback after the client file is deleted", () => {
+    writeFileSync(
+      join(dir, "playwright.config.ts"),
+      "// API-only config: no browser projects\nexport default {};\n",
+    );
+    expect(resolveProjectTarget(dir)).toBe("api");
+    expect(resolveTemplateTarget(dir)).toBe("api");
+  });
+
+  it("a client signature alone does not make a web project api", () => {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    writeFileSync(join(dir, "tests", "playwright", "seed.spec.ts"), "// web seed\n");
+    writeFileSync(
+      join(dir, "tests", "playwright", "api-client.ts"),
+      "export function createApiClient() { return process.env.E2E_API_TOKEN; }\n",
+    );
+    expect(resolveProjectTarget(dir)).toBe("web");
+    expect(resolveTemplateTarget(dir)).toBe("web");
+  });
+
   it("the API marker wins over mini artifacts", () => {
     writeFileSync(join(dir, "tests", "playwright", "wxa-test.ts"), "export {};\n");
-    writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
+    writeFileSync(
+      join(dir, "tests", "playwright", "api-client.ts"),
+      "// openspec-pw:target=api\nexport {};\n",
+    );
     expect(resolveProjectTarget(dir)).toBe("api");
     expect(resolveTemplateTarget(dir)).toBe("api");
   });
@@ -605,7 +649,10 @@ describe("hasTargetScaffold", () => {
 
   it("detects each target marker", () => {
     mkdirSync(join(dir, "tests", "playwright"), { recursive: true });
-    writeFileSync(join(dir, "tests", "playwright", "api-client.ts"), "export {};\n");
+    writeFileSync(
+      join(dir, "tests", "playwright", "api-client.ts"),
+      "// openspec-pw:target=api\nexport {};\n",
+    );
     expect(hasTargetScaffold(dir)).toBe(true);
   });
 
@@ -689,6 +736,20 @@ describe("resolveApiStartup", () => {
       kind: "none",
       baseUrl: "http://localhost:3000",
       port: 3000,
+    });
+  });
+
+  it("finds a start script in an ancestor package.json", () => {
+    const app = join(dir, "apps", "api");
+    mkdirSync(app, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { start: "node server.js" } }),
+    );
+    writeFileSync(join(app, "package.json"), JSON.stringify({}));
+    expect(resolveApiStartup(app, {})).toMatchObject({
+      kind: "script",
+      scriptName: "start",
     });
   });
 

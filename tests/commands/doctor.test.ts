@@ -671,8 +671,10 @@ describe("doctor storage-state check", () => {
       );
     });
     readFileMock.mockImplementation((p: Parameters<typeof readFileSync>[0]) => {
-      const s = String(p);
+      // posix-normalize so the nested API marker check works on Windows.
+      const s = String(p).replace(/\\/g, "/");
       if (s.endsWith("playwright.config.ts")) return NO_STORAGE_CONFIG;
+      if (s.endsWith("tests/playwright/api-client.ts")) return "// openspec-pw:target=api\n";
       return "<!-- OPENSPEC-PW:START -->\ncontent\n<!-- OPENSPEC-PW:END -->";
     });
     detectAdaptersMock.mockReturnValue([]);

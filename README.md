@@ -200,8 +200,11 @@ failing seed as that app being unsupported, not as a reason to write specs.
 `init --api` scaffolds a browserless Playwright project for any HTTP API. The
 tests are TypeScript (the runner is Node), but nothing assumes the backend
 stack: Python, Java or Go services work the same way. The target is detected
-later by `tests/playwright/api-client.ts`, so `update`, `doctor` and `remove`
-keep following it without a state file.
+later by the `openspec-pw:target=api` marker in
+`tests/playwright/api-client.ts` (projects scaffolded before the marker fall
+back to the API-only config signature), so `update`, `doctor` and `remove`
+keep following it without a state file. A bare `api-client.ts` in a web
+project is not treated as an API target.
 
 - **Scaffold**: `playwright.config.ts` (no browser projects, `BASE_URL`/`PORT`),
   `seed.spec.ts`, `api-client.ts` (GET/POST/PUT/PATCH/DELETE wrapper plus API
@@ -212,9 +215,11 @@ keep following it without a state file.
   existing manifests are never modified, so the next steps recommend
   `npx playwright test` when that script is absent.
 - **Server startup**: `BASE_URL` set → external service, no `webServer`;
-  otherwise `E2E_SERVER_COMMAND` (any shell command) is run; otherwise the
-  project-root `package.json` `start`/`serve`/`dev` script; otherwise you start
-  the server yourself. Local modes wait for that port to accept connections (a
+  otherwise `E2E_SERVER_COMMAND` (any shell command) is run in the config's
+  directory; otherwise the nearest `package.json` with a `start`/`serve`/`dev`
+  script, searched upward from the config's directory, is run there; otherwise
+  you start the server yourself. The generated config resolves its own directory, so `--config`
+  works from any cwd. Local modes wait for that port to accept connections (a
   404 root still counts) and pass `PORT` down — the command must serve it.
 - **Auth**: `E2E_API_TOKEN` is attached as a bearer token; alternatively
   `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` logs in through the API and

@@ -77,7 +77,7 @@ Step down only when the tool above is unavailable or failing; record the server 
 
 ## API target
 
-**Target detection**: `tests/playwright/api-client.ts` exists. This section overrides every web-specific instruction below, including Steps 4, 6, 8 and 10.
+**Target detection**: `tests/playwright/api-client.ts` contains `openspec-pw:target=api` (projects scaffolded before the marker: the API-only config signature). This section overrides every web-specific instruction below, including Steps 4, 6, 8 and 10.
 
 - **Route source**: read an OpenAPI document first (`openapi.yaml` / `openapi.json` / `docs/openapi.*`); without one, use the project's route manifest or source declarations. Record the source in the exploration output; never guess a path.
 - **Exploration (Step 4)**: call endpoints with Playwright `request` or `api-client.ts`; record method, path, status, response shape and errors. Do not use sitemap, browser MCP, DOM snapshots or screenshots. A 5xx stops and reports an environment/app error; a 4xx is classified by whether the request was valid.

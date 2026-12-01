@@ -509,6 +509,47 @@ function stripComments(source: string): string {
   return out.join("");
 }
 
+/** Replace string/template/regex contents with spaces, preserving offsets and newlines. */
+function maskLiterals(source: string): string {
+  const out = source.split("");
+  let i = 0;
+  while (i < source.length) {
+    const char = source[i];
+    if (char === "'" || char === '"' || char === "`") {
+      const quote = char;
+      i++;
+      while (i < source.length) {
+        if (source[i] === "\\") {
+          if (source[i] !== "\n") out[i] = " ";
+          i++;
+          if (i < source.length && source[i] !== "\n") out[i] = " ";
+          i++;
+          continue;
+        }
+        if (source[i] === quote) {
+          i++;
+          break;
+        }
+        if (source[i] !== "\n") out[i] = " ";
+        i++;
+      }
+      continue;
+    }
+    if (char === "/") {
+      const end = skipRegex(source, i);
+      if (end > 0) {
+        for (let j = i + 1; j < end - 1; j++) {
+          if (source[j] !== "\n") out[j] = " ";
+        }
+        i = end;
+        continue;
+      }
+    }
+    i++;
+  }
+  return out.join("");
+}
+
 function readQuoted(source: string, start: number): string | null {
   const quote = source[start];
   if (quote !== "'" && quote !== '"' && quote !== "`") return null;
@@ -565,11 +606,37 @@ function callArguments(source: string, openParen: number): string[] {
   return [];
 }
 
+/** Test titles may interpolate or concatenate; keep the literal prefix so the case is not lost. */
+function titleStringArgument(argument: string | undefined): string | null {
+  const value = argument?.trim();
+  if (!value) return null;
+  const quote = value[0];
+  if (quote !== "'" && quote !== '"' && quote !== "`") return null;
+  return readQuoted(value, 0);
+}
+
+/** A whole argument that is one static string, optionally with an `as`/`satisfies` suffix. */
 function staticStringArgument(argument: string | undefined): string | null {
-  const match = argument?.match(/^\s*(['"`])[\s\S]*\1\s*$/);
-  if (!match) return null;
-  const quoteAt = argument!.indexOf(match[1]);
-  return readQuoted(argument!, quoteAt);
+  const value = argument?.trim();
+  if (!value) return null;
+  const quote = value[0];
+  if (quote !== "'" && quote !== '"' && quote !== "`") return null;
+  let close = -1;
+  for (let i = 1; i < value.length; i++) {
+    if (value[i] === "\\") i++;
+    else if (value[i] === quote) {
+      close = i;
+      break;
+    }
+  }
+  if (close < 0) return null;
+  const suffix = value.slice(close + 1).trim();
+  // Concatenation and other trailing expressions are not static paths.
+  if (suffix && !/^(?:as|satisfies)\s+[A-Za-z_$][\s\S]*$/.test(suffix)) {
+    return null;
+  }
+  if (quote === "`" && /(?<!\\)\$\{/.test(value.slice(1, close))) return null;
+  return readQuoted(value, 0);
 }
 
 /** Index just past the bracket that closes the one at openIndex. */
@@ -617,36 +684,63 @@ function collectTags(name: string, options: string | undefined): string[] {
   return [...tags];
 }
 
+/** Blank characters in the given ranges; newlines survive so line offsets stay valid. */
+function blankRanges(source: string, ranges: Array<[number, number]>): string {
+  if (!ranges.length) return source;
+  const out = source.split("");
+  for (const [start, end] of ranges) {
+    for (let i = start; i < end && i < out.length; i++) {
+      if (out[i] !== "\n") out[i] = " ";
+    }
+  }
+  return out.join("");
+}
+
+/** Ranges covering `test.describe.skip`/`.fixme` calls, including same-line bodies. */
+function skippedDescribeRanges(masked: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const pattern = /test\.describe\.(?:skip|fixme)\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(masked)) !== null) {
+    const open = masked.indexOf("(", match.index);
+    if (open < 0) break;
+    const end = matchingClose(masked, open);
+    ranges.push([match.index, end]);
+    pattern.lastIndex = end;
+  }
+  return ranges;
+}
+
 export function parseTestCases(filePath: string): TestCase[] {
-  const content = stripComments(readFileSync(filePath, "utf-8"));
+  const stripped = stripComments(readFileSync(filePath, "utf-8"));
+  // Both views share offsets: the code view locates statements, the literal
+  // view parses arguments. Ghost text inside strings/regexes is blanked in
+  // masked, and whole skipped blocks are blanked in both.
+  const maskedSource = maskLiterals(stripped);
+  const skipped = skippedDescribeRanges(maskedSource);
+  const content = blankRanges(stripped, skipped);
+  const masked = blankRanges(maskedSource, skipped);
+  const contentLines = content.split("\n");
+  const maskedLines = masked.split("\n");
   const tests: TestCase[] = [];
-  const lines = content.split("\n");
   let current: TestCase | null = null;
   let currentIndent = 0;
-  let skippedUntil = -1;
   let offset = 0;
 
-  for (const line of lines) {
+  for (let lineIndex = 0; lineIndex < maskedLines.length; lineIndex++) {
+    const line = maskedLines[lineIndex];
+    const contentLine = contentLines[lineIndex] ?? "";
     const lineOffset = offset;
     offset += line.length + 1;
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    if (skippedUntil > lineOffset) continue;
-    skippedUntil = -1;
-
     const indent = line.length - line.trimStart().length;
-    if (/^test\.describe\.(?:skip|fixme)\s*\(/.test(trimmed)) {
-      const open = content.indexOf("(", lineOffset + line.indexOf("test.describe"));
-      skippedUntil = matchingClose(content, open);
-      continue;
-    }
-
-    const at = line.search(/(?:^|\s)test(?:\.(?:only|fail|concurrent))*\s*\(/);
+    const at = line.search(/(?:^|[^\w$.])test(?:\.(?:only|fail|concurrent))*\s*\(/);
     if (at >= 0) {
       const open = content.indexOf("(", lineOffset + at);
       const args = callArguments(content, open);
-      const name = staticStringArgument(args[0]) ?? "";
+      const name = titleStringArgument(args[0]) ?? "";
       if (name) {
         current = {
           name,
@@ -671,7 +765,7 @@ export function parseTestCases(filePath: string): TestCase[] {
       current = null;
     }
     if (current) {
-      for (const route of extractRequestRoutesFromText(line)) {
+      for (const route of extractRequestRoutesFromText(contentLine, line)) {
         if (!current.routes.includes(route)) current.routes.push(route);
       }
     }
@@ -680,18 +774,58 @@ export function parseTestCases(filePath: string): TestCase[] {
   return tests;
 }
 
-const REQUEST_METHODS =
-  /(?<![\w$.])fetch\s*\(|\.\s*(?:fetch|get|post|put|patch|delete|head|options)\s*\(/g;
+// Only known HTTP clients expose route-taking get/post helpers; other objects
+// (caches, redis, maps) share the method names but their first argument is not
+// a route. Bare `fetch` and any `.fetch` are unambiguous.
+const HTTP_CLIENT_RECEIVERS = new Set([
+  "request",
+  "api",
+  "apiClient",
+  "client",
+  "http",
+  "axios",
+  "agent",
+  "supertest",
+  "this",
+]);
 
-function extractRequestRoutesFromText(text: string): string[] {
+const REQUEST_CALL =
+  /([A-Za-z_$][\w$]*)\s*\.\s*(fetch|get|post|put|patch|delete|head|options)(?=\s*[(<])|(?<![\w$.])(request|agent|supertest)\s*\([^()]*\)\s*\.\s*(get|post|put|patch|delete|head|options)(?=\s*[(<])|(?<![\w$.])fetch(?=\s*[(<])/g;
+
+function extractRequestRoutesFromText(
+  text: string,
+  masked: string = maskLiterals(text),
+): string[] {
   const routes: string[] = [];
-  REQUEST_METHODS.lastIndex = 0;
-  let match;
-  while ((match = REQUEST_METHODS.exec(text)) !== null) {
-    const open = text.indexOf("(", match.index);
-    if (open < 0) continue;
-    const args = callArguments(text, open);
-    const route = staticStringArgument(args[0]);
+  REQUEST_CALL.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = REQUEST_CALL.exec(masked)) !== null) {
+    // Dotted chains match the last segment (`page.request.get` → `request`);
+    // supertest-style calls (`request(app).get`) match the factory name.
+    const receiver = match[1] ?? match[3];
+    const method = match[2] ?? match[4] ?? "fetch";
+    if (receiver && method !== "fetch" && !HTTP_CLIENT_RECEIVERS.has(receiver)) {
+      continue;
+    }
+    let i = REQUEST_CALL.lastIndex;
+    while (i < masked.length && /\s/.test(masked[i])) i++;
+    if (masked[i] === "<") {
+      // Balanced generic args: request.get<ApiResponse<Item>>(...)
+      let depth = 0;
+      for (; i < masked.length; i++) {
+        if (masked[i] === "<") depth++;
+        else if (masked[i] === ">") {
+          depth--;
+          if (depth === 0) {
+            i++;
+            break;
+          }
+        }
+      }
+      while (i < masked.length && /\s/.test(masked[i])) i++;
+    }
+    if (masked[i] !== "(") continue;
+    const route = staticStringArgument(callArguments(text, i)[0]);
     if (route?.startsWith("/")) routes.push(route);
   }
   return routes;

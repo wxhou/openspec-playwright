@@ -447,6 +447,31 @@ describe("update.ts: drift-aware no-op", () => {
     expect(readFileSync(basePageDest, "utf-8")).toBe("export class BasePage {}");
   });
 
+  it("warns once about an API README drift", async () => {
+    const { syncProjectTemplates } = await import("../../src/commands/update.js");
+    writeFileSync(
+      join(testsDir, "api-client.ts"),
+      "// openspec-pw:target=api\nexport {};\n",
+    );
+    mkdirSync(join(tmpDir, "templates", "api"), { recursive: true });
+    writeFileSync(join(tmpDir, "templates", "api", "tests-readme.md"), "latest\n");
+    writeFileSync(join(testsDir, "README.md"), "edited\n");
+
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      syncProjectTemplates(tmpDir, tmpDir);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(
+      logs.filter((line) => line.includes("README.md differs from the bundled template")),
+    ).toHaveLength(1);
+  });
+
   it("test-plan.template.md is generated when missing and refreshed on drift", async () => {
     const { syncProjectTemplates } = await import("../../src/commands/update.js");
 

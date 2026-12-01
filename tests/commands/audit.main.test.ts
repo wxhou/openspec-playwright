@@ -188,7 +188,9 @@ describe("audit main function", () => {
   });
 
   it("does not demand auth.setup.ts for the API target", async () => {
-    existingPaths.add(join(testsDir, "api-client.ts"));
+    const clientPath = join(testsDir, "api-client.ts");
+    existingPaths.add(clientPath);
+    contentsByPath.set(clientPath, "// openspec-pw:target=api\nexport {};\n");
     direntsByDir.set(testsDir, [dirent("my-change.spec.ts", false)]);
     contentsByPath.set(
       join(testsDir, "my-change.spec.ts"),

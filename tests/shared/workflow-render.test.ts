@@ -130,6 +130,7 @@ describe("renderWorkflowTemplate", () => {
       - name: Run E2E tests
         run: npx playwright test
         env:
+          E2E_AUTH_API: \${{ vars.E2E_AUTH_API || '/api/auth/login' }}
           BASE_URL: \${{ secrets.BASE_URL || 'http://localhost:3000' }}
 `;
     const rendered = renderWorkflowTemplate(workflow, { target: "api" });
@@ -137,6 +138,8 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
     expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
+    expect(rendered).toContain("E2E_AUTH_API: ${{ vars.E2E_AUTH_API }}");
+    expect(rendered).not.toContain("/api/auth/login");
     expect(rendered).not.toContain("localhost:3000");
     expect(rendered).toContain(
       "    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
@@ -148,6 +151,18 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor --json");
     expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
+  });
+
+  it("keeps the Web auth login default", () => {
+    const workflow = `      - name: Run E2E tests
+        run: npx playwright test
+        env:
+          E2E_AUTH_API: \${{ vars.E2E_AUTH_API || '/api/auth/login' }}
+`;
+    const rendered = renderWorkflowTemplate(workflow, { target: "web" });
+    expect(rendered).toContain(
+      "E2E_AUTH_API: ${{ vars.E2E_AUTH_API || '/api/auth/login' }}",
+    );
   });
 
   it("merges BASE_URL into a doctor step that already has env", () => {
