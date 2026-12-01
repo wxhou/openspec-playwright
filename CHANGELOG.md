@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.127] - 2026-12-01
 
 ### Added
 - Web 项目生成 `tests/playwright/test-data.ts`：唯一值生成与按用例逆序清理，供生成的 E2E 测试隔离测试数据
