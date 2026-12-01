@@ -393,27 +393,58 @@ const CRITICAL_PACKAGE_FILES = [
   // (resolves to <cwd-drive>:\tmp\ which does not exist).
   const packDir = mkdtempSync(join(tmpdir(), "ospw-smoke-pack-"));
 
-  function packTarball(): string {
+  function withStagedPackage<T>(
+    root: string,
+    run: (stage: string) => T,
+    options: {
+      copy?: (src: string, dest: string) => void;
+      onCreated?: (stage: string) => void;
+    } = {},
+  ): T {
     const stage = mkdtempSync(join(tmpdir(), "ospw-smoke-stage-"));
-    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));
-    // npm 10 runs prepare even with --ignore-scripts; staging without it keeps
-    // pack from deleting dist while other test files spawn the CLI.
-    delete pkg.scripts.prepare;
-    writeFileSync(join(stage, "package.json"), JSON.stringify(pkg, null, 2));
-    for (const entry of pkg.files as string[]) {
-      cpSync(join(ROOT, entry), join(stage, entry), { recursive: true });
-    }
+    options.onCreated?.(stage);
     try {
-      execSync(`npm pack --pack-destination "${packDir}"`, { cwd: stage });
+      const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
+      // npm 10 runs prepare even with --ignore-scripts; staging without it keeps
+      // pack from deleting dist while other test files spawn the CLI.
+      delete pkg.scripts.prepare;
+      writeFileSync(join(stage, "package.json"), JSON.stringify(pkg, null, 2));
+      const copy =
+        options.copy ??
+        ((src: string, dest: string) => cpSync(src, dest, { recursive: true }));
+      for (const entry of pkg.files as string[]) {
+        copy(join(root, entry), join(stage, entry));
+      }
+      return run(stage);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
+  }
+
+  function packTarball(): string {
+    withStagedPackage(ROOT, (stage) => {
+      execSync(`npm pack --pack-destination "${packDir}"`, { cwd: stage });
+    });
     const files = readdirSync(packDir).filter(
       (f) => f.startsWith("openspec-playwright-") && f.endsWith(".tgz"),
     );
     expect(files.length).toBeGreaterThan(0);
     return join(packDir, files[0]);
   }
+
+  it("removes the staging copy when copying fails", () => {
+    const created: string[] = [];
+    expect(() =>
+      withStagedPackage(ROOT, () => {}, {
+        copy: () => {
+          throw new Error("copy failed");
+        },
+        onCreated: (stage) => created.push(stage),
+      }),
+    ).toThrow("copy failed");
+    expect(created).toHaveLength(1);
+    expect(existsSync(created[0])).toBe(false);
+  });
 
   it("npm pack produces a tarball", () => {
     tarballPath = packTarball();

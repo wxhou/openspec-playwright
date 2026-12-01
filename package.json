@@ -82,5 +82,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wxhou/openspec-playwright.git"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org"
   }
 }

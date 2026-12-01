@@ -4,7 +4,7 @@
  * stays under the file-size cap.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { basename, join } from "path";
+import { basename, dirname, join } from "path";
 import { fileURLToPath } from "url";
 import chalk from "chalk";
 import { normalizeEol } from "./editors.js";
@@ -120,6 +120,38 @@ export function ensureApiPackageJson(projectRoot: string): void {
   console.log(chalk.green("  ✓ Generated: package.json (API test runtime)"));
 }
 
+const CONFIG_DIR_PLACEHOLDER = "const configDir = process.cwd();";
+const CONFIG_DIR_IMPORT_PLACEHOLDER = "// @config-dir-import";
+
+/** Nearest manifest decides ESM vs CJS, the same rule Playwright uses for a .ts config. */
+function configIsEsm(configDest: string): boolean {
+  let dir = dirname(configDest);
+  for (;;) {
+    const manifest = join(dir, "package.json");
+    if (existsSync(manifest)) {
+      try {
+        return JSON.parse(readFileSync(manifest, "utf-8"))?.type === "module";
+      } catch {
+        return false;
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+/** Replace the cwd-based placeholder so `--config` works from any working directory. */
+export function renderApiPlaywrightConfig(template: string, esm: boolean): string {
+  const importLine = esm ? "import { fileURLToPath } from 'url';" : "";
+  const dirLine = esm
+    ? "const configDir = fileURLToPath(new URL('.', import.meta.url));"
+    : "const configDir = __dirname;";
+  return template
+    .replace(CONFIG_DIR_IMPORT_PLACEHOLDER, importLine)
+    .replace(CONFIG_DIR_PLACEHOLDER, dirLine);
+}
+
 export function generateApiPlaywrightConfig(
   configSrc: string,
   configDest: string,
@@ -132,7 +164,10 @@ export function generateApiPlaywrightConfig(
     console.log(chalk.gray("  - API Playwright config template not found in package"));
     return;
   }
-  writeFileSync(configDest, readFileSync(configSrc, "utf-8"));
+  writeFileSync(
+    configDest,
+    renderApiPlaywrightConfig(readFileSync(configSrc, "utf-8"), configIsEsm(configDest)),
+  );
   console.log(chalk.green("  ✓ Generated: playwright.config.ts"));
   console.log(chalk.gray("  Set BASE_URL (or PORT) for your API; no browser install is needed."));
 }
@@ -156,7 +191,7 @@ export function syncApiProjectTemplates(tmpDir: string, testsDir: string): void 
     }
   }
 
-  const readmeSrc = join(tmpDir, API_README.src);
+  const readmeSrc = join(tmpDir, "templates", API_README.src);
   const readmeDest = join(testsDir, API_README.dest);
   if (
     existsSync(readmeSrc) &&

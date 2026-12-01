@@ -364,7 +364,7 @@ describe("removeInProject() CI workflow", () => {
 
   it("removes an API workflow rendered without a lockfile, even after a lock appears", async () => {
     mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
-    writeFileSync(join(tmp, "tests", "playwright", "api-client.ts"), "export {};");
+    writeFileSync(join(tmp, "tests", "playwright", "api-client.ts"), "// openspec-pw:target=api\nexport {};");
     mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
     writeFileSync(
       join(tmp, ".github", "workflows", "openspec-pw.yml"),
@@ -380,7 +380,7 @@ describe("removeInProject() CI workflow", () => {
 
   it("removes an API workflow rendered with a lockfile when the lock is gone", async () => {
     mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
-    writeFileSync(join(tmp, "tests", "playwright", "api-client.ts"), "export {};");
+    writeFileSync(join(tmp, "tests", "playwright", "api-client.ts"), "// openspec-pw:target=api\nexport {};");
     mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
     writeFileSync(
       join(tmp, ".github", "workflows", "openspec-pw.yml"),
@@ -463,7 +463,7 @@ describe("removeInProject() CI workflow", () => {
     const testsDir = join(tmp, "tests", "playwright");
     mkdirSync(testsDir, { recursive: true });
     writeFileSync(join(tmp, "playwright.config.ts"), "export default {};\n");
-    writeFileSync(join(testsDir, "api-client.ts"), "export {};\n");
+    writeFileSync(join(testsDir, "api-client.ts"), "// openspec-pw:target=api\nexport {};\n");
     writeFileSync(join(testsDir, "users.spec.ts"), "// user test\n");
     writeFileSync(
       join(testsDir, "README.md"),
@@ -492,7 +492,7 @@ describe("removeInProject() CI workflow", () => {
   it("lists the API README and kept suite in the dry-run plan", () => {
     const testsDir = join(tmp, "tests", "playwright");
     mkdirSync(testsDir, { recursive: true });
-    writeFileSync(join(testsDir, "api-client.ts"), "export {};\n");
+    writeFileSync(join(testsDir, "api-client.ts"), "// openspec-pw:target=api\nexport {};\n");
     writeFileSync(
       join(testsDir, "README.md"),
       readFileSync(

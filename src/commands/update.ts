@@ -1192,7 +1192,8 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
       : join("templates", "tests-readme.md");
   const readmeSrc = join(tmpDir, readmeTemplate);
   const readmeDest = join(projectRoot, readmeRel);
-  if (existsSync(readmeSrc) && existsSync(readmeDest)) {
+  // The API target's README is warned about by syncApiProjectTemplates below.
+  if (!api && existsSync(readmeSrc) && existsSync(readmeDest)) {
     if (normalizeEol(readFileSync(readmeDest, "utf-8")) !== normalizeEol(readFileSync(readmeSrc, "utf-8"))) {
       console.log(
         chalk.yellow(

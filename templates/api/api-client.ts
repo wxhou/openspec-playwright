@@ -1,3 +1,4 @@
+// openspec-pw:target=api
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 
 /**

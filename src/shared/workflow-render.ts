@@ -213,5 +213,9 @@ function renderApiWorkflow(template: string, hasLockfile: boolean): string {
   return out
     .join("\n")
     .split("${{ secrets.BASE_URL || 'http://localhost:3000' }}")
-    .join("${{ secrets.BASE_URL }}");
+    .join("${{ secrets.BASE_URL }}")
+    // The web auth default targets a generic browser login; API targets must
+    // opt in explicitly, so an unset var stays empty here.
+    .split("${{ vars.E2E_AUTH_API || '/api/auth/login' }}")
+    .join("${{ vars.E2E_AUTH_API }}");
 }
