@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 空白的 `BASE_URL`/`PORT`/`E2E_SERVER_COMMAND` 按未设置处理，CI 中未配置的 secret 不再产生空 `baseURL`
 - `remove` 在 lockfile 增加或删除后仍能识别工具生成的 API workflow
 - `coverage` 的路由报告不再计入行尾/块注释或 `test.describe.skip` / `test.describe.fixme` 中的请求，修正单行测试标题截断与跨行请求路径识别；`--fail-under` 仍按场景匹配率计算
+- `coverage` 识别正则字面量、带嵌套参数的请求调用、`test.fail` / `test.concurrent` 与裸 `fetch`，标签只从标题和 test options 读取
 - `init --api` 的 Next steps 在已有清单缺少 `test:api` 时推荐 `npx playwright test`，并提示启动命令必须监听 `PORT`
 - 工具自身 `package.json` 读不到 `@playwright/test` 范围时 `init --api` 明确报错，不再写出缺少依赖的最小清单
 - 生成的 API 配置在项目 `package.json` 无法解析时按「无脚本」处理，`BASE_URL` / `E2E_SERVER_COMMAND` 模式不受影响

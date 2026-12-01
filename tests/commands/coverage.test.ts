@@ -303,6 +303,151 @@ describe("parseTestCases", () => {
     expect(tests[0].name).toBe("focused");
     expect(tests[0].routes).toEqual(["/api/one"]);
   });
+
+  it("reads tags from the title and the options object, never the body", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('logs in @auth', async ({ request }) => { await request.get('/api/a'); });",
+        "test('arrays', { tag: ['@fast', '@login'] }, async ({ request }) => { await request.get('/api/b'); });",
+        "test('annotation first', { annotation: { type: 'issue' }, tag: '@smoke' }, async ({ request }) => { await request.get('/api/c'); });",
+        "test('two args', async ({ request }) => { await request.get('/api/users?email=user@example.com'); });",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.tags)).toEqual([
+      ["@auth"],
+      ["@fast", "@login"],
+      ["@smoke"],
+      [],
+    ]);
+  });
+
+  it("keeps routes when later arguments contain nested calls", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('unique body', async ({ request }) => {",
+        "  await request.post('/api/users', { data: { name: data.unique('user') } });",
+        "});",
+        "test('call body', async ({ request }) => {",
+        "  await request.post('/api/orders', { data: makeBody() });",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.routes)).toEqual([["/api/users"], ["/api/orders"]]);
+  });
+
+  it("ignores quote characters inside regex literals", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('regex', async ({ request }) => {",
+        "  expect(value).toMatch(/'/);",
+        "  await request.get('/api/real');",
+        "});",
+        "test('after', async ({ request }) => {",
+        "  await request.get('/api/after');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["regex", "after"]);
+    expect(tests[0].routes).toEqual(["/api/real"]);
+    expect(tests[1].routes).toEqual(["/api/after"]);
+  });
+
+  it("ignores unbalanced parentheses inside regex literals", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('first', async ({ request }) => {",
+        "  expect(value).toMatch(/\\(/);",
+        "  await request.get('/api/first');",
+        "});",
+        "test('second', async ({ request }) => {",
+        "  await request.get('/api/second');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["first", "second"]);
+    expect(tests[0].routes).toEqual(["/api/first"]);
+  });
+
+  it("keeps commented-out requests masked after a regex literal", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('regex comment', async ({ request }) => {",
+        "  expect(value).toMatch(/'/); // await request.get('/api/legacy')",
+        "  await request.get('/api/real');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/real"]);
+  });
+
+  it("keeps skipped-describe scope through unindented template text", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.describe.skip('disabled', () => {",
+        "  test('first', async () => {",
+        "    const text = `",
+        "column zero",
+        "`;",
+        "  });",
+        "  test('second', async ({ request }) => {",
+        "    await request.get('/api/skipped');",
+        "  });",
+        "});",
+        "test('live', async ({ request }) => {",
+        "  await request.get('/api/live');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["live"]);
+    expect(tests[0].routes).toEqual(["/api/live"]);
+  });
+
+  it("counts test.fail and test.concurrent as tests", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.fail('expected failure', async ({ request }) => { await request.get('/api/fail'); });",
+        "test.concurrent('parallel', async ({ request }) => { await request.get('/api/parallel'); });",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["expected failure", "parallel"]);
+    expect(tests.map((test) => test.routes)).toEqual([["/api/fail"], ["/api/parallel"]]);
+  });
+
+  it("recognizes bare fetch calls without matching other identifiers", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('health', async () => {",
+        "  const res = await fetch('/api/health');",
+        "  const other = await myfetch('/api/not-a-request');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/health"]);
+  });
 });
 
 // ─── extractKeywords ─────────────────────────────────────────────────
