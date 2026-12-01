@@ -407,67 +407,268 @@ function buildScenario(sc: Partial<Scenario>, descLines: string[]): Scenario {
   };
 }
 
+const REGEX_PREFIX_CHARS = new Set("([{,;:=!&|?+-*%~^<>");
+const REGEX_PREFIX_WORDS = new Set([
+  "return",
+  "case",
+  "throw",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "yield",
+  "await",
+]);
+
+function regexStartsAt(source: string, index: number): boolean {
+  let i = index - 1;
+  while (i >= 0 && /\s/.test(source[i])) i--;
+  if (i < 0) return true;
+  if (REGEX_PREFIX_CHARS.has(source[i])) return true;
+  if (!/[A-Za-z_$]/.test(source[i])) return false;
+  let start = i;
+  while (start >= 0 && /[A-Za-z0-9_$]/.test(source[start])) start--;
+  return REGEX_PREFIX_WORDS.has(source.slice(start + 1, i + 1));
+}
+
+/** Returns the index just past a regex literal, or -1 when the slash is division. */
+function skipRegex(source: string, index: number): number {
+  if (!regexStartsAt(source, index)) return -1;
+  let inClass = false;
+  for (let i = index + 1; i < source.length; i++) {
+    const char = source[i];
+    if (char === "\\") {
+      i++;
+      continue;
+    }
+    if (char === "\n") return -1;
+    if (inClass) {
+      if (char === "]") inClass = false;
+      continue;
+    }
+    if (char === "[") inClass = true;
+    else if (char === "/") return i + 1;
+  }
+  return -1;
+}
+
+/** Replace comment text with spaces while preserving offsets and line breaks. */
+function stripComments(source: string): string {
+  const out = source.split("");
+  let i = 0;
+  while (i < source.length) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (char === "/" && next === "/") {
+      out[i] = out[i + 1] = " ";
+      i += 2;
+      while (i < source.length && source[i] !== "\n") {
+        out[i] = " ";
+        i++;
+      }
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      out[i] = out[i + 1] = " ";
+      i += 2;
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+        if (source[i] !== "\n") out[i] = " ";
+        i++;
+      }
+      if (i < source.length) {
+        out[i] = out[i + 1] = " ";
+        i += 2;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"' || char === "`") {
+      const quote = char;
+      i++;
+      while (i < source.length) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (char === "/") {
+      const end = skipRegex(source, i);
+      if (end > 0) {
+        i = end;
+        continue;
+      }
+    }
+    i++;
+  }
+  return out.join("");
+}
+
+function readQuoted(source: string, start: number): string | null {
+  const quote = source[start];
+  if (quote !== "'" && quote !== '"' && quote !== "`") return null;
+  let value = "";
+  for (let i = start + 1; i < source.length; i++) {
+    const char = source[i];
+    if (char === "\\") {
+      value += source[++i] ?? "";
+    } else if (char === quote) {
+      return value;
+    } else {
+      value += char;
+    }
+  }
+  return null;
+}
+
+/** Split a call's arguments at top-level commas, including nested calls/objects. */
+function callArguments(source: string, openParen: number): string[] {
+  let depth = 0;
+  let start = openParen + 1;
+  const parts: string[] = [];
+  for (let i = openParen; i < source.length; i++) {
+    const char = source[i];
+    if (char === "'" || char === '"' || char === "`") {
+      const quote = char;
+      i++;
+      while (i < source.length) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === quote) break;
+        i++;
+      }
+      continue;
+    }
+    if (char === "/") {
+      const end = skipRegex(source, i);
+      if (end > 0) {
+        i = end - 1;
+        continue;
+      }
+    }
+    if ((char === "(" || char === "{" || char === "[") && i !== openParen) depth++;
+    else if (char === ")" || char === "}" || char === "]") {
+      if (char === ")" && depth === 0) {
+        parts.push(source.slice(start, i));
+        return parts;
+      }
+      depth--;
+    } else if (char === "," && depth === 0) {
+      parts.push(source.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return [];
+}
+
+function staticStringArgument(argument: string | undefined): string | null {
+  const match = argument?.match(/^\s*(['"`])[\s\S]*\1\s*$/);
+  if (!match) return null;
+  const quoteAt = argument!.indexOf(match[1]);
+  return readQuoted(argument!, quoteAt);
+}
+
+/** Index just past the bracket that closes the one at openIndex. */
+function matchingClose(source: string, openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < source.length; i++) {
+    const char = source[i];
+    if (char === "'" || char === '"' || char === "`") {
+      const quote = char;
+      i++;
+      while (i < source.length) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === quote) break;
+        i++;
+      }
+      continue;
+    }
+    if (char === "/") {
+      const end = skipRegex(source, i);
+      if (end > 0) {
+        i = end - 1;
+        continue;
+      }
+    }
+    if (char === "(" || char === "{" || char === "[") depth++;
+    else if (char === ")" || char === "}" || char === "]") {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return source.length;
+}
+
+function collectTags(name: string, options: string | undefined): string[] {
+  const tags = new Set<string>();
+  const add = (text: string) => {
+    for (const match of text.matchAll(/@\w+/g)) tags.add(match[0].toLowerCase());
+  };
+  add(name);
+  const trimmed = options?.trim() ?? "";
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    const property = trimmed.match(/\btag\s*:\s*(\[[^\]]*\]|(['"`])(?:\\.|(?!\2)[\s\S])*\2)/);
+    if (property) add(property[1]);
+  }
+  return [...tags];
+}
+
 export function parseTestCases(filePath: string): TestCase[] {
-  const content = readFileSync(filePath, "utf-8");
+  const content = stripComments(readFileSync(filePath, "utf-8"));
   const tests: TestCase[] = [];
   const lines = content.split("\n");
   let current: TestCase | null = null;
   let currentIndent = 0;
+  let skippedUntil = -1;
+  let offset = 0;
 
   for (const line of lines) {
+    const lineOffset = offset;
+    offset += line.length + 1;
     const trimmed = line.trim();
-    if (trimmed === "") continue;
+    if (!trimmed) continue;
 
-    // Comments never declare a test or issue a request.
-    if (
-      trimmed.startsWith("//") ||
-      trimmed.startsWith("*") ||
-      trimmed.startsWith("/*")
-    ) {
-      continue;
-    }
+    if (skippedUntil > lineOffset) continue;
+    skippedUntil = -1;
 
     const indent = line.length - line.trimStart().length;
-    // A line back at (or left of) the test header's column ends the body —
-    // except another test header, handled below. Module-level code after the
-    // last test must not inherit that test's routes.
-    if (
-      current !== null &&
-      indent <= currentIndent &&
-      !/^test(?:\.(?:only|skip|fixme))?\(/.test(trimmed)
-    ) {
-      current = null;
-    }
-
-    // A skipped/fixme test never runs: its body must not be credited to the
-    // previous test.
-    if (/^test\.(?:skip|fixme)\(\s*['"`]/.test(trimmed)) {
-      current = null;
+    if (/^test\.describe\.(?:skip|fixme)\s*\(/.test(trimmed)) {
+      const open = content.indexOf("(", lineOffset + line.indexOf("test.describe"));
+      skippedUntil = matchingClose(content, open);
       continue;
     }
 
-    // Match test('name', ...), test.only('name', ...), and the quoted forms.
-    const match = line.match(/test(?:\.only)?\(\s*['"`](.+)['"`]/);
-    if (match) {
-      const name = match[1].trim();
+    const at = line.search(/(?:^|\s)test(?:\.(?:only|fail|concurrent))*\s*\(/);
+    if (at >= 0) {
+      const open = content.indexOf("(", lineOffset + at);
+      const args = callArguments(content, open);
+      const name = staticStringArgument(args[0]) ?? "";
+      if (name) {
+        current = {
+          name,
+          tags: collectTags(name, args[1]),
+          routes: [
+            ...extractRoutesFromText(name),
+            ...extractRequestRoutesFromText(args.join("\n")),
+          ],
+          file: filePath,
+        };
+        currentIndent = indent;
+        tests.push(current);
+        continue;
+      }
+    }
 
-      // Extract @tags
-      const tagMatches = name.match(/@\w+/g);
-      const tags = tagMatches ? [...new Set(tagMatches.map((t) => t.toLowerCase()))] : [];
-
-      // Routes can live in the title or in the request calls below it.
-      current = {
-        name,
-        tags,
-        routes: [
-          ...extractRoutesFromText(name),
-          ...extractRequestRoutesFromText(line),
-        ],
-        file: filePath,
-      };
-      currentIndent = indent;
-      tests.push(current);
+    if (/^test\.(?:skip|fixme)\s*\(/.test(trimmed)) {
+      current = null;
       continue;
+    }
+    if (current !== null && indent <= currentIndent) {
+      current = null;
     }
     if (current) {
       for (const route of extractRequestRoutesFromText(line)) {
@@ -479,14 +680,19 @@ export function parseTestCases(filePath: string): TestCase[] {
   return tests;
 }
 
+const REQUEST_METHODS =
+  /(?<![\w$.])fetch\s*\(|\.\s*(?:fetch|get|post|put|patch|delete|head|options)\s*\(/g;
+
 function extractRequestRoutesFromText(text: string): string[] {
   const routes: string[] = [];
-  // request.get('/path'), api.post('/path'), client.fetch('/path')
-  const requestPattern =
-    /\.\s*(?:fetch|get|post|put|patch|delete|head|options)\s*\(\s*['"`](\/[^'"`]*)['"`]/g;
+  REQUEST_METHODS.lastIndex = 0;
   let match;
-  while ((match = requestPattern.exec(text)) !== null) {
-    routes.push(match[1]);
+  while ((match = REQUEST_METHODS.exec(text)) !== null) {
+    const open = text.indexOf("(", match.index);
+    if (open < 0) continue;
+    const args = callArguments(text, open);
+    const route = staticStringArgument(args[0]);
+    if (route?.startsWith("/")) routes.push(route);
   }
   return routes;
 }

@@ -167,6 +167,131 @@ describe("parseTestCases", () => {
     expect(tests[0].routes).toEqual(["/api/real"]);
   });
 
+  it("ignores requests in trailing and block comments", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("runs", async ({ request }) => {',
+      "  await request.get('/api/real'); // await request.get('/api/legacy')",
+      "  /* await request.post('/api/commented'); */",
+      "  await request.get('/api/kept');",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toContain("/api/real");
+    expect(tests[0].routes).toContain("/api/kept");
+    expect(tests[0].routes).not.toContain("/api/legacy");
+    expect(tests[0].routes).not.toContain("/api/commented");
+  });
+
+  it("does not credit tests inside skipped describe blocks", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      "test.describe.skip('disabled group', () => {",
+      '  test("never runs", async ({ request }) => {',
+      "    await request.get('/api/skipped');",
+      "  });",
+      "});",
+      "test.describe.fixme('another group', () => {",
+      '  test("also disabled", async ({ request }) => {',
+      "    await request.get('/api/fixme');",
+      "  });",
+      "});",
+      'test("runs", async ({ request }) => {',
+      "  await request.get('/api/runs');",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["runs"]);
+    expect(tests[0].routes).toEqual(["/api/runs"]);
+  });
+
+  it("parses a one-line test title without swallowing the request call", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('one-liner', async ({ request }) => { await request.get('/api/x'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("one-liner");
+    expect(tests[0].routes).toEqual(["/api/x"]);
+    expect(tests[0].routes).not.toContain("/x");
+  });
+
+  it("parses tagged test titles and tags", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('name', { tag: '@admin' }, async ({ request }) => { await request.get('/api/admin'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("name");
+    expect(tests[0].tags).toEqual(["@admin"]);
+    expect(tests[0].routes).toEqual(["/api/admin"]);
+  });
+
+  it("recognizes request paths on the next line", async () => {
+    const { parseTestCases } = await importCoverage();
+    const content = [
+      'test("orders", async ({ request }) => {',
+      "  await request.post(",
+      "    '/api/orders',",
+      "    { data: { name: 'order' } },",
+      "  );",
+      "});",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(content);
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/orders"]);
+  });
+
+  it("parses indented tests inside describe blocks", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.describe('suite', () => {",
+        "  test('nested', async ({ request }) => {",
+        "    await request.get('/api/nested');",
+        "  });",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("nested");
+    expect(tests[0].routes).toEqual(["/api/nested"]);
+  });
+
+  it("parses titles containing apostrophes", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test(\"user's login\", async ({ request }) => { await request.get('/api/quoted'); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].name).toBe("user's login");
+    expect(tests[0].routes).toEqual(["/api/quoted"]);
+  });
+
+  it("does not treat email addresses in request bodies as tags", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "test('tagged', { tag: '@admin' }, async ({ request }) => { await request.get('/api/users', { data: { email: 'user@example.com' } }); });\n",
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].tags).toEqual(["@admin"]);
+    expect(tests[0].routes).toEqual(["/api/users"]);
+  });
+
   it("recognizes test.only as a test", async () => {
     const { parseTestCases } = await importCoverage();
     vi.mocked(readFileSync).mockReturnValue(
@@ -177,6 +302,151 @@ describe("parseTestCases", () => {
     expect(tests).toHaveLength(1);
     expect(tests[0].name).toBe("focused");
     expect(tests[0].routes).toEqual(["/api/one"]);
+  });
+
+  it("reads tags from the title and the options object, never the body", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('logs in @auth', async ({ request }) => { await request.get('/api/a'); });",
+        "test('arrays', { tag: ['@fast', '@login'] }, async ({ request }) => { await request.get('/api/b'); });",
+        "test('annotation first', { annotation: { type: 'issue' }, tag: '@smoke' }, async ({ request }) => { await request.get('/api/c'); });",
+        "test('two args', async ({ request }) => { await request.get('/api/users?email=user@example.com'); });",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.tags)).toEqual([
+      ["@auth"],
+      ["@fast", "@login"],
+      ["@smoke"],
+      [],
+    ]);
+  });
+
+  it("keeps routes when later arguments contain nested calls", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('unique body', async ({ request }) => {",
+        "  await request.post('/api/users', { data: { name: data.unique('user') } });",
+        "});",
+        "test('call body', async ({ request }) => {",
+        "  await request.post('/api/orders', { data: makeBody() });",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.routes)).toEqual([["/api/users"], ["/api/orders"]]);
+  });
+
+  it("ignores quote characters inside regex literals", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('regex', async ({ request }) => {",
+        "  expect(value).toMatch(/'/);",
+        "  await request.get('/api/real');",
+        "});",
+        "test('after', async ({ request }) => {",
+        "  await request.get('/api/after');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["regex", "after"]);
+    expect(tests[0].routes).toEqual(["/api/real"]);
+    expect(tests[1].routes).toEqual(["/api/after"]);
+  });
+
+  it("ignores unbalanced parentheses inside regex literals", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('first', async ({ request }) => {",
+        "  expect(value).toMatch(/\\(/);",
+        "  await request.get('/api/first');",
+        "});",
+        "test('second', async ({ request }) => {",
+        "  await request.get('/api/second');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["first", "second"]);
+    expect(tests[0].routes).toEqual(["/api/first"]);
+  });
+
+  it("keeps commented-out requests masked after a regex literal", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('regex comment', async ({ request }) => {",
+        "  expect(value).toMatch(/'/); // await request.get('/api/legacy')",
+        "  await request.get('/api/real');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/real"]);
+  });
+
+  it("keeps skipped-describe scope through unindented template text", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.describe.skip('disabled', () => {",
+        "  test('first', async () => {",
+        "    const text = `",
+        "column zero",
+        "`;",
+        "  });",
+        "  test('second', async ({ request }) => {",
+        "    await request.get('/api/skipped');",
+        "  });",
+        "});",
+        "test('live', async ({ request }) => {",
+        "  await request.get('/api/live');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["live"]);
+    expect(tests[0].routes).toEqual(["/api/live"]);
+  });
+
+  it("counts test.fail and test.concurrent as tests", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.fail('expected failure', async ({ request }) => { await request.get('/api/fail'); });",
+        "test.concurrent('parallel', async ({ request }) => { await request.get('/api/parallel'); });",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests.map((test) => test.name)).toEqual(["expected failure", "parallel"]);
+    expect(tests.map((test) => test.routes)).toEqual([["/api/fail"], ["/api/parallel"]]);
+  });
+
+  it("recognizes bare fetch calls without matching other identifiers", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test('health', async () => {",
+        "  const res = await fetch('/api/health');",
+        "  const other = await myfetch('/api/not-a-request');",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/api.spec.ts");
+    expect(tests[0].routes).toEqual(["/api/health"]);
   });
 });
 
@@ -262,6 +532,52 @@ describe("analyzeChange", () => {
     expect(result.name).toBe("my-change");
     expect(result.specScenarioCount).toBe(1);
     expect(result.testCount).toBe(0);
+    expect(result.coveragePct).toBe(0);
+  });
+
+  it("does not mark routes from comments or skipped describes as covered", async () => {
+    const { analyzeChange } = await importCoverage();
+    vi.mocked(existsSync).mockImplementation((p) => {
+      const path = String(p).replace(/\\/g, "/");
+      if (path.includes("openspec/changes/route-change/specs")) return true;
+      if (path.includes("tests/playwright/changes/route-change")) return true;
+      return false;
+    });
+    vi.mocked(readdirSync).mockImplementation((dir) => {
+      const path = String(dir).replace(/\\/g, "/");
+      if (path.includes("/specs")) return [dirent("routes.md", false)];
+      if (path.includes("changes/route-change")) return [dirent("api.spec.ts", false)];
+      return [];
+    });
+    vi.mocked(readFileSync).mockImplementation((path) => {
+      const normalized = String(path).replace(/\\/g, "/");
+      if (normalized.includes("routes.md")) {
+        return "#### Scenario: legacy route\nGET /api/legacy works\n";
+      }
+      if (normalized.includes("api.spec.ts")) {
+        return [
+          "test('active', async ({ request }) => {",
+          "  // await request.get('/api/legacy');",
+          "  await request.get('/api/active');",
+          "});",
+          "test.describe.skip('disabled', () => {",
+          "  test('skipped', async ({ request }) => { await request.get('/api/legacy'); });",
+          "});",
+        ].join("\n");
+      }
+      return "";
+    });
+
+    const result = analyzeChange(
+      "route-change",
+      "/project",
+      "/project/tests/playwright",
+      "/project/openspec/changes",
+      [],
+    );
+    expect(result.testCount).toBe(1);
+    expect(result.coveredRoutes).not.toContain("/api/legacy");
+    expect(result.uncoveredRoutes.some((route) => route.endsWith("/legacy"))).toBe(true);
     expect(result.coveragePct).toBe(0);
   });
 });

@@ -226,6 +226,7 @@ openspec-pw doctor        # 检查前置条件 (Node, Playwright, OpenSpec, 配�
 openspec-pw install --claude # 通过官方 native installer 安装或验证 Claude Code（默认只打印；--run 才执行；--verify 检查）
 openspec-pw audit         # 检查测试文件是否有孤儿文件和配置问题（--gate 有问题时退出码 1）
 openspec-pw coverage      # 分析 spec 与测试之间的覆盖率（--fail-under <pct> 低于阈值时退出码 1；--plan <file> 要求 delta spec 的每条 scenario 都出现在该测试计划中，否则退出码 1）
+                          # 路由列表只含可见的静态请求调用，注释和跳过的调用不计入；--fail-under 仍按场景匹配率计算
 openspec-pw flake         # 检测测试文件中的不稳定模式（静态模式 + 被调大的超时）
 openspec-pw gate [change]  # 跑全部质量检查，退出码 0 / 1 / 2（通过 / 不达标 / 无法判定；--repeat N 重跑失败的 E2E 以区分 flaky 与真失败）
 openspec-pw migrate       # 迁移旧测试文件到新目录结构
