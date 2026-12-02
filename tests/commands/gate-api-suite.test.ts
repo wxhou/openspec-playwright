@@ -13,6 +13,9 @@ import { planE2eSuites } from "../../src/commands/gate-suites.js";
 
 const MARKER = "openspec-pw:api-suite";
 
+/** Native separators vary by platform; assertions compare POSIX paths. */
+const posix = (value: string): string => value.replace(/\\/g, "/");
+
 function write(root: string, rel: string, content: string): void {
   const file = join(root, rel);
   mkdirSync(dirname(file), { recursive: true });
@@ -39,7 +42,7 @@ function makeExec(
 ): Executor {
   const calls: string[] = [];
   const exec: Executor = (cmd, args) => {
-    const key = [cmd, ...args].join(" ");
+    const key = posix([cmd, ...args].join(" "));
     calls.push(key);
     for (const [prefix, result] of Object.entries(overrides)) {
       if (key.startsWith(prefix)) return result;
@@ -78,14 +81,14 @@ describe("planE2eSuites", () => {
     addCompanion(root);
     const plan = planE2eSuites(root, "demo", join(root, "playwright.config.ts"));
     expect(plan.suites.map((suite) => suite.id)).toEqual(["api", "web"]);
-    expect(plan.suites[0].plan.args).toEqual([
+    expect(plan.suites[0].plan.args.map(posix)).toEqual([
       "playwright",
       "test",
       "--config",
       "playwright.api.config.ts",
       "tests/api/changes/demo",
     ]);
-    expect(plan.suites[1].plan.args).toEqual([
+    expect(plan.suites[1].plan.args.map(posix)).toEqual([
       "playwright",
       "test",
       "tests/playwright/changes/demo",
@@ -129,7 +132,7 @@ describe("planE2eSuites", () => {
     addWebScaffold(root);
     const plan = planE2eSuites(root, "demo", join(root, "playwright.config.ts"));
     expect(plan.suites.map((suite) => suite.id)).toEqual(["web"]);
-    expect(plan.suites[0].plan.args).toEqual([
+    expect(plan.suites[0].plan.args.map(posix)).toEqual([
       "playwright",
       "test",
       "tests/playwright/changes/demo",
@@ -373,7 +376,7 @@ function makeRepeatExec(
 ): Executor {
   const calls: string[] = [];
   const exec: Executor = (cmd, args, opts) => {
-    const key = [cmd, ...args].join(" ");
+    const key = posix([cmd, ...args].join(" "));
     calls.push(key);
     if (cmd === "openspec" && args[0] === "list") {
       return {

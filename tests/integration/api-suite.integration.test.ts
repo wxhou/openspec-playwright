@@ -254,7 +254,7 @@ describe("API companion: fresh init, gate and coverage", () => {
 
     const calls: string[] = [];
     const exec: Executor = (cmd, args) => {
-      calls.push([cmd, ...args].join(" "));
+      calls.push([cmd, ...args].join(" ").replace(/\\/g, "/"));
       const result: ExecResult =
         cmd === "openspec" && args[0] === "list"
           ? {
