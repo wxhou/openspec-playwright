@@ -47,6 +47,7 @@ export type GenerateResult =
 export function generateAutoPipeline(
   projectRoot: string,
   target: TemplateTarget = "web",
+  apiCompanion = false,
 ): GenerateResult {
   const dest = join(projectRoot, AUTO_PIPELINE_REL);
   if (existsSync(dest)) return { status: "exists", path: dest };
@@ -59,6 +60,8 @@ export function generateAutoPipeline(
   const rendered = renderWorkflowTemplate(readFileSync(source, "utf-8"), {
     target,
     buildCommand: resolveBuildCommand(projectRoot),
+    apiHasLockfile: existsSync(join(projectRoot, "package-lock.json")),
+    apiCompanion,
   });
   writeFileSync(dest, rendered, "utf-8");
   return { status: "created", path: dest };

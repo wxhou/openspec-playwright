@@ -1,7 +1,12 @@
 import { existsSync, readFileSync, readdirSync } from "fs";
-import { join, isAbsolute } from "path";
+import { join, isAbsolute, relative, sep } from "path";
 import chalk from "chalk";
-import { TIMEOUT } from "../shared/index.js";
+import {
+  API_SUITE_ROOT,
+  TIMEOUT,
+  WEB_SUITE_ROOT,
+  diagnoseProjectShape,
+} from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
 
 // ─── Types ────────────────────────────────────────────────────────────
@@ -15,6 +20,15 @@ interface CoverageChange {
   uncoveredScenarios: string[];
   coveredRoutes: string[];
   uncoveredRoutes: string[];
+  /** Present when more than one suite root was scanned. */
+  layers?: CoverageLayer[];
+}
+
+interface CoverageLayer {
+  layer: "web" | "api";
+  testCount: number;
+  matchedScenarioCount: number;
+  coveragePct: number;
 }
 
 interface CoverageReport {
@@ -55,12 +69,27 @@ export async function coverage(
     return planGate(changeName, opts.plan, projectRoot, opts.json);
   }
 
-  const testsDir = join(projectRoot, "tests", "playwright");
-  const changesDir = join(projectRoot, "openspec", "changes");
+  const shapeReport = diagnoseProjectShape(projectRoot);
+  if (shapeReport.invalid) {
+    console.error(chalk.red(`\n  ✗ ${shapeReport.invalid.message}\n`));
+    return 2;
+  }
+  const { shape } = shapeReport;
 
-  if (!existsSync(testsDir)) {
+  const changesDir = join(projectRoot, "openspec", "changes");
+  const roots: Array<{ layer: "web" | "api"; dir: string }> = [];
+  const webRoot = join(projectRoot, WEB_SUITE_ROOT);
+  if (existsSync(webRoot)) roots.push({ layer: "web", dir: webRoot });
+  if (shape.apiCompanion) {
+    const apiRoot = join(projectRoot, API_SUITE_ROOT);
+    if (existsSync(apiRoot)) roots.push({ layer: "api", dir: apiRoot });
+  }
+
+  if (roots.length === 0) {
     console.log(
-      chalk.yellow("  tests/playwright/ not found. Run `openspec-pw init` first.\n"),
+      chalk.yellow(
+        "  tests/playwright/ (or the API companion) not found. Run `openspec-pw init` first.\n",
+      ),
     );
     return 0;
   }
@@ -85,8 +114,10 @@ export async function coverage(
     return 0;
   }
 
-  // 2. Collect test files
-  const testFiles = collectTestFiles(testsDir);
+  // 2. Collect test files from every suite root
+  const testFiles = roots.flatMap((root) =>
+    collectTestFiles(root.dir).map((file) => ({ file, root })),
+  );
 
   // 3. Analyze each change
   const changes: CoverageChange[] = [];
@@ -94,7 +125,10 @@ export async function coverage(
   const allRecommendations: string[] = [];
 
   for (const name of targetChanges) {
-    const change = analyzeChange(name, projectRoot, testsDir, changesDir, testFiles);
+    const change =
+      roots.length > 1
+        ? analyzeChangeAcrossSuites(name, roots, changesDir)
+        : analyzeChange(name, projectRoot, roots[0].dir, changesDir, []);
     changes.push(change);
 
     if (change.coveragePct === 0 && change.specScenarioCount > 0) {
@@ -103,11 +137,11 @@ export async function coverage(
   }
 
   // 4. Detect orphaned tests (test file with no matching change)
-  for (const tf of testFiles) {
-    const rel = tf.replace(testsDir + "/", "");
+  for (const { file, root } of testFiles) {
+    const rel = relative(root.dir, file).split(sep).join("/");
     const match = rel.match(/^changes\/([^/]+)\//);
     if (match && !changeNames.includes(match[1])) {
-      orphanedTests.push(rel);
+      orphanedTests.push(roots.length > 1 ? `${root.layer}: ${rel}` : rel);
     }
   }
 
@@ -244,7 +278,7 @@ function planGate(
 
 export function analyzeChange(
   name: string,
-  projectRoot: string,
+  _projectRoot: string,
   testsDir: string,
   changesDir: string,
   _allTestFiles: string[],
@@ -284,10 +318,92 @@ export function analyzeChange(
     (r) => !coveredRoutes.includes(r),
   );
 
-  // L3 — Tag match
-  const testTags = new Set(tests.flatMap((t) => t.tags));
+  const { matchedCount, uncoveredScenarios } = matchScenarios(scenarios, tests);
 
-  // L1+L3+L4+L5 — Scenario matching
+  const totalScenarios = scenarios.length || 1; // avoid div-by-zero
+  const pct = Math.round((matchedCount / totalScenarios) * 100);
+
+  return {
+    name,
+    testCount: tests.length,
+    specScenarioCount: scenarios.length,
+    matchedScenarioCount: matchedCount,
+    coveragePct: pct,
+    uncoveredScenarios,
+    coveredRoutes,
+    uncoveredRoutes,
+  };
+}
+
+/**
+ * Scan every suite root for one change. Scenarios are counted once and match
+ * against the union of both suites; `layers` reports what each suite
+ * contributed, so a Web-only API change does not inflate the Web count.
+ */
+export function analyzeChangeAcrossSuites(
+  name: string,
+  roots: Array<{ layer: "web" | "api"; dir: string }>,
+  changesDir: string,
+): CoverageChange {
+  const specDir = join(changesDir, name, "specs");
+  const scenarios: Scenario[] = [];
+  if (existsSync(specDir)) {
+    for (const sf of collectMarkdownFiles(specDir)) {
+      scenarios.push(...parseScenarios(sf));
+    }
+  }
+
+  const allTests: TestCase[] = [];
+  const layers: CoverageLayer[] = [];
+  for (const root of roots) {
+    const changeTestDir = join(root.dir, "changes", name);
+    const tests: TestCase[] = [];
+    if (existsSync(changeTestDir)) {
+      for (const tf of collectSpecFiles(changeTestDir)) {
+        tests.push(...parseTestCases(tf));
+      }
+    }
+    allTests.push(...tests);
+    const layerMatch = matchScenarios(scenarios, tests);
+    layers.push({
+      layer: root.layer,
+      testCount: tests.length,
+      matchedScenarioCount: layerMatch.matchedCount,
+      coveragePct:
+        scenarios.length > 0
+          ? Math.round((layerMatch.matchedCount / scenarios.length) * 100)
+          : 0,
+    });
+  }
+
+  const specRoutes = extractRoutes(scenarios.map((s) => s.routes).flat());
+  const testRoutes = extractRoutes(allTests.map((t) => t.routes).flat());
+  const coveredRoutes = specRoutes.filter((r) =>
+    testRoutes.some((tr) => tr === r || tr.startsWith(r)),
+  );
+  const uncoveredRoutes = specRoutes.filter((r) => !coveredRoutes.includes(r));
+
+  const { matchedCount, uncoveredScenarios } = matchScenarios(scenarios, allTests);
+  const totalScenarios = scenarios.length || 1;
+
+  return {
+    name,
+    testCount: allTests.length,
+    specScenarioCount: scenarios.length,
+    matchedScenarioCount: matchedCount,
+    coveragePct: Math.round((matchedCount / totalScenarios) * 100),
+    uncoveredScenarios,
+    coveredRoutes,
+    uncoveredRoutes,
+    layers,
+  };
+}
+
+function matchScenarios(
+  scenarios: Scenario[],
+  tests: TestCase[],
+): { matchedCount: number; uncoveredScenarios: string[] } {
+  const testTags = new Set(tests.flatMap((t) => t.tags));
   let matchedCount = 0;
   const uncoveredScenarios: string[] = [];
 
@@ -312,20 +428,7 @@ export function analyzeChange(
       uncoveredScenarios.push(sc.name);
     }
   }
-
-  const totalScenarios = scenarios.length || 1; // avoid div-by-zero
-  const pct = Math.round((matchedCount / totalScenarios) * 100);
-
-  return {
-    name,
-    testCount: tests.length,
-    specScenarioCount: scenarios.length,
-    matchedScenarioCount: matchedCount,
-    coveragePct: pct,
-    uncoveredScenarios,
-    coveredRoutes,
-    uncoveredRoutes,
-  };
+  return { matchedCount, uncoveredScenarios };
 }
 
 export function computeOverall(
@@ -950,6 +1053,23 @@ function renderReport(report: CoverageReport) {
   }
 
   console.log();
+
+  // Per-suite contribution when both Web and API roots were scanned
+  const layered = changes.filter((c) => c.layers && c.layers.length > 0);
+  if (layered.length > 0) {
+    console.log(chalk.bold("  Suite coverage:"));
+    for (const c of layered) {
+      for (const layer of c.layers ?? []) {
+        console.log(
+          chalk.gray(
+            `    ${c.name} · ${layer.layer}: ${layer.testCount} test(s), ` +
+              `${layer.matchedScenarioCount}/${c.specScenarioCount} scenarios (${layer.coveragePct}%)`,
+          ),
+        );
+      }
+    }
+    console.log();
+  }
 
   // Overall
   const overallColor = overallCoveragePct >= 80 ? chalk.green : overallCoveragePct >= 50 ? chalk.yellow : chalk.red;

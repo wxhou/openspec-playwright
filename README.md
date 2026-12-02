@@ -176,7 +176,7 @@ On a first run with no target flag and no existing Playwright scaffold, `init` a
 - **小程序** — wxa-runner scaffold for mini-program automation.
 - **通用（仅规范）** — `tests/README.md` plus standards; no Playwright target scaffold.
 
-The menu is skipped for non-TTY runs, `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`, or an existing Web/API/mini-program scaffold. Options that cannot work in the current run are disabled with the reason shown: API under `--agents` / `--auto-pipeline`, and 通用（仅规范） under `--frontend` / `--ci` / `--auto-pipeline`. Ctrl+C cancels before any file is written, and a menu choice is reported as `selected` in the Summary basis line.
+The menu is skipped for non-TTY runs, `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`, or an existing Web/API/mini-program scaffold. Options that cannot work in the current run are disabled with the reason shown: API under `--agents`, and 通用（仅规范） under `--frontend` / `--ci` / `--auto-pipeline`. Ctrl+C cancels before any file is written, and a menu choice is reported as `selected` in the Summary basis line.
 
 ### Mini-Program Target
 
@@ -223,20 +223,29 @@ project is not treated as an API target.
   404 root still counts) and pass `PORT` down — the command must serve it.
 - **Auth**: `E2E_API_TOKEN` is attached as a bearer token; alternatively
   `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` logs in through the API and
-  reuses the test's request-context cookies. Credentials are never written to
-  disk; without them tests run unauthenticated.
+  reuses the test's request-context cookies. `E2E_API_ROLES` is a JSON map of
+  role names to `{ token }` or `{ username, password, endpoint? }`;
+  `createApiClient(request, { role })` selects one, no role uses `default` then
+  the single-role variables, and `api.auth` reports `token` / `login` / `none`.
+  Give each role its own `APIRequestContext` so cookies never cross roles.
+  Credentials are never written to disk; without them tests run unauthenticated.
 - **Lifecycle**: `doctor` exempts Chromium, Playwright MCP, editor and agent
   checks and reports the same startup matrix; generated CI skips
   `playwright install`, passes `BASE_URL` (secret) to the doctor and test
   steps while `E2E_SERVER_COMMAND` (repository variable) sits at job level,
   so both steps resolve the same mode without exposing the secret to install
-  scripts, and uses `npm install` when the repo has no lockfile; `remove`
-  keeps the config, client and tests and only deletes an untouched README.
-- **Not included**: OpenAPI schema/contract validation, multi-role auth,
-  Python/Go test templates, or one project with both UI and API scaffolds.
-  `--api` cannot be combined with `--miniprogram`, `--no-frontend`,
-  `--auto-pipeline` or `--agents`, and an existing Web/mini scaffold is
-  refused with a migration hint.
+  scripts, and uses `npm install` when the repo has no lockfile. `E2E_API_ROLES`
+  stays on the test step with `E2E_API_TOKEN`; neither enters install or
+  doctor steps. The auto-pipeline variant applies the same split per job — no
+  browser installs, `E2E_SERVER_COMMAND` at the agent-job level, `BASE_URL` /
+  `E2E_API_TOKEN` / `E2E_API_ROLES` on the E2E steps, and no E2E credentials
+  on the static gate job. `remove` keeps the config, client and tests and only
+  deletes an untouched README.
+- **Not included**: OpenAPI schema/contract validation or Python/Go test
+  templates. `--api` cannot be combined with `--miniprogram`, `--no-frontend`
+  or `--agents`, and an existing Web/mini scaffold is refused with a migration
+  hint; use `add api` / `init --with-api` when a Web project also needs the API
+  suite.
 
 ```bash
 openspec-pw init --api
@@ -244,6 +253,35 @@ npm install                                   # only when the scaffold created p
 E2E_SERVER_COMMAND="uvicorn app.main:app --port 3000" npm run test:api
 BASE_URL=https://api.example.com npx playwright test   # external service instead
 ```
+
+### Web + API companion
+
+`openspec-pw add api` adds a browserless API suite to an existing Web project
+without touching `playwright.config.ts` or `tests/playwright/`. The companion
+lives in `tests/api/`, is driven by `playwright.api.config.ts`, and carries the
+`openspec-pw:api-suite` marker in `tests/api/api-client.ts` (authoritative) and
+in the config. It reads only `E2E_API_BASE_URL`, `E2E_API_SERVER_COMMAND` and
+`E2E_API_PORT` (default `3100`); the Web `BASE_URL`, `E2E_SERVER_COMMAND`,
+`PORT` and an already-listening server are never used. If neither API origin
+variable is set, the config and seed fail with an explicit missing-origin
+message. `init --with-api` creates both suites in a fresh project; the
+interactive menu also offers **Web + API**. `add api` refuses API-only,
+mini-program, minimal and non-Web projects, and never overwrites an unmarked
+`tests/api/` directory or `playwright.api.config.ts`.
+
+Lifecycle: `update` follows the client marker, backfills a missing
+`playwright.api.config.ts`, and warns (without overwriting) when a companion
+file has drifted; `doctor` reports both markers and the API origin as
+informational rows, explicitly not inheriting the Web origin; `remove` keeps
+`tests/api/**` and the companion config, deleting only a pristine generated
+`tests/api/README.md`.
+
+Suite-aware commands: `gate` runs the API suite before the Web suite when both
+change directories exist and reports one combined `e2e` result (each suite
+keeps its own retry evidence); `coverage` scans both roots, matches scenarios
+against the union (no double counting), prints per-suite counts, and applies
+`--fail-under` to the combined percentage; `audit` and `flake` scan both roots,
+with API specs exempt from the Web sitemap and `auth.setup.ts` checks.
 
 ### Official Playwright Agents
 
@@ -266,7 +304,8 @@ Ownership is content-based: unmodified snapshots are refreshed by `update` and r
 
 ```bash
 openspec-pw -v            # Print version (also -V / --version)
-openspec-pw init          # Initialize integration (--tools all|none|ids… to select editors; --agents adds the official agents; --frontend/--no-frontend force the install mode; --miniprogram/--no-miniprogram select the mini-program target; --api generates a browserless API scaffold; --rule-files/--no-rule-files toggle per-editor rules copies; --lint-config generates/extends ESLint and ruff config for the swallow-error checklist; --hook[=static|full] installs a Claude Code Stop hook; --auto-pipeline generates the headless CI workflow; --lang zh|en selects the employee-standards language; --standards general|ml selects the standards profile)
+openspec-pw init          # Initialize integration (--tools all|none|ids… to select editors; --agents adds the official agents; --frontend/--no-frontend force the install mode; --miniprogram/--no-miniprogram select the mini-program target; --api generates a browserless API scaffold; --with-api generates a fresh Web scaffold plus the browserless API companion; --rule-files/--no-rule-files toggle per-editor rules copies; --lint-config generates/extends ESLint and ruff config for the swallow-error checklist; --hook[=static|full] installs a Claude Code Stop hook; --auto-pipeline generates the headless CI workflow; --lang zh|en selects the employee-standards language; --standards general|ml selects the standards profile)
+openspec-pw add api       # Add the browserless API companion to an existing Web project (additive; playwright.config.ts and tests/playwright/ are untouched)
 openspec-pw update        # Update CLI and commands to latest version (--lang zh|en and --standards general|ml switch an installed standards block)
 openspec-pw doctor        # Check prerequisites (Node, Playwright, OpenSpec, config, tests) + app server diagnostics
 openspec-pw install --claude # Install or verify Claude Code via the official native installer (default: print only; --run executes; --verify checks)
@@ -292,7 +331,7 @@ openspec-pw remove        # Remove integration (--all scans home + Windows drive
 
 **Stop hook.** `init --hook` installs a Claude Code Stop hook that runs `gate --hook`: `static` (default) or `full` (adds flake and e2e — use it only once the change's E2E tests exist). A red gate exits 2, so the agent keeps working instead of claiming done. `--no-hook` or `remove` takes it out; your own hooks are untouched.
 
-**Autonomous pipeline.** `init --auto-pipeline` writes `.github/workflows/openspec-auto.yml` once and never overwrites it. Every pull request runs `gate` only — mark that job a **required status check** — while an `openspec:auto` label or manual dispatch starts the headless agent (apply → static gate → generate E2E → full gate) and opens the PR. Required secret: `ANTHROPIC_API_KEY`; authenticated apps also need `E2E_USERNAME` / `E2E_PASSWORD` secrets and the `E2E_AUTH_*` variables. Stages run cheapest-first; apply is judged by `openspec list --json` task counts, and the final verify pass is advisory. Because CI checks out the repository, `openspec/` must stay committed in pipeline projects.
+**Autonomous pipeline.** `init --auto-pipeline` writes `.github/workflows/openspec-auto.yml` once and never overwrites it. Every pull request runs `gate` only — mark that job a **required status check** — while an `openspec:auto` label or manual dispatch starts the headless agent (apply → static gate → generate E2E → full gate) and opens the PR. Required secret: `ANTHROPIC_API_KEY`; authenticated apps also need `E2E_USERNAME` / `E2E_PASSWORD` secrets and the `E2E_AUTH_*` variables. For API projects `--api --auto-pipeline` generates the same two jobs without browser installs: `E2E_SERVER_COMMAND` sits at the agent-job level, `BASE_URL` (secret) and optional `E2E_API_TOKEN` / `E2E_API_ROLES` stay on the E2E steps, and a repo without a lockfile installs with `npm install` and no npm cache. `--with-api` renders the companion variant: `init --with-api --ci` inserts an API step before the browser install that carries only the API origin/auth variables (no Web `E2E_USERNAME` / `E2E_PASSWORD`), leaves the doctor step informational and uploads both result directories; `init --with-api --auto-pipeline` puts `E2E_API_SERVER_COMMAND` at the agent-job level, adds the API env to both E2E steps and keeps the static gate job credential-free. Stages run cheapest-first; apply is judged by `openspec list --json` task counts, and the final verify pass is advisory. Because CI checks out the repository, `openspec/` must stay committed in pipeline projects. Delete an existing workflow and re-run init to pick up the API variant.
 
 ## How It Works
 
@@ -390,6 +429,7 @@ The numbered steps are the same on OpenSpec 1.x; only the command name changes (
 | **Test Data** | — | `test-data.ts` presence (web) |
 | **Lint** | — | swallow-error checklist coverage (semantic check when the linter can resolve its config, text probe otherwise) |
 | **App Server** | — | dev script, base URL, reachability |
+| **API Companion** | — | client/config markers, API origin (informational), Web-origin isolation |
 | **CodeGraph** | — | CLI availability, index presence, MCP installation |
 
 Run with `--json` for machine-readable output.

@@ -331,6 +331,14 @@ describe("e2e-command template: API target", () => {
     expect(template).toContain("screenshots are not evidence");
   });
 
+  it("documents multi-role API auth and context isolation", () => {
+    expect(template).toContain("E2E_API_ROLES");
+    expect(template).toContain("createApiClient(request, { role })");
+    expect(template).toContain("Each role (token or login) uses its own");
+    expect(template).toContain("never share a context between roles");
+    expect(template).toContain("create one `APIRequestContext` per role");
+  });
+
   it("does not require browser projects or screenshot config", () => {
     const section = template.slice(
       template.indexOf("## API target"),

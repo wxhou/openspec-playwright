@@ -16,10 +16,10 @@ test.describe('API environment', () => {
   test('configured credentials are accepted', async ({ request }) => {
     test.skip(
       !hasConfiguredAuth(),
-      'no E2E_API_TOKEN or E2E_AUTH_API credentials configured',
+      'no E2E_API_TOKEN, E2E_API_ROLES or E2E_AUTH_API credentials configured',
     );
     const api = createApiClient(request);
-    if (!process.env.E2E_API_TOKEN) await api.login();
+    if (api.auth === 'login') await api.login();
     const response = await api.get('/');
     expect(response.status()).toBeLessThan(500);
   });

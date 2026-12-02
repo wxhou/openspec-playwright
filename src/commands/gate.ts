@@ -26,6 +26,14 @@ import { fileURLToPath } from "url";
 import { parseTimeoutIncreases } from "./flake.js";
 import { isPathIgnored } from "../shared/ignore-check.js";
 import { spawnSync } from "../shared/exec.js";
+import {
+  API_SUITE_CONFIG,
+  API_SUITE_ROOT,
+  WEB_SUITE_ROOT,
+  diagnoseProjectShape,
+  hasApiCompanion,
+} from "../shared/index.js";
+import { planE2eSuites, type E2ePlanSet } from "./gate-suites.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────
 
@@ -171,6 +179,7 @@ const CHECK_CONFIG_PATTERNS = [
   /(^|\/)\.eslintignore$/,
   /(^|\/)tsconfig[^/]*\.json$/,
   /(^|\/)playwright\.config\.[cm]?[jt]s$/,
+  /(^|\/)playwright\.api\.config\.[cm]?[jt]s$/,
   /(^|\/)vitest\.config\.[cm]?[jt]s$/,
 ];
 
@@ -386,7 +395,7 @@ export function touchedMainSpecs(cwd: string, change: string): string[] {
 }
 
 function planFor(
-  name: CheckName,
+  name: Exclude<CheckName, "e2e">,
   ctx: {
     projectRoot: string;
     change: string;
@@ -437,15 +446,9 @@ function planFor(
     }
     case "audit":
       return { cmd: node, args: [cli, "audit", "--gate"] };
-    case "e2e": {
-      const testsDir = join(projectRoot, "tests", "playwright", "changes", change);
-      if (!findPlaywrightConfig(projectRoot))
-        return { cmd: "", args: [], skip: "no playwright config at project root" };
-      if (!existsSync(testsDir)) return { cmd: "", args: [], skip: "no test directory for this change" };
-      return { cmd: "npx", args: ["playwright", "test", relative(projectRoot, testsDir)] };
-    }
   }
 }
+
 
 function runOne(
   name: CheckName,
@@ -701,6 +704,7 @@ function runE2eWithRepeat(
   repeatCount: number,
   strictFlake: boolean,
   deps: Required<Pick<GateDeps, "cwd" | "exec">>,
+  runDirOverride?: string,
 ): { result: CheckResult; flaky?: FlakyEntry[]; runDir?: string } {
   const started = Date.now();
   if (plan.skip) {
@@ -715,7 +719,7 @@ function runE2eWithRepeat(
   let firstDir: string;
   let retryDir: string;
   try {
-    runDir = createFlakeRunDir(deps.cwd);
+    runDir = runDirOverride ?? createFlakeRunDir(deps.cwd);
     firstDir = join(runDir, "first");
     retryDir = join(runDir, "retry");
     mkdirSync(firstDir, { recursive: true });
@@ -849,6 +853,138 @@ function runE2eWithRepeat(
     flaky,
     runDir,
   };
+}
+
+/** One `e2e` check result assembled from its applicable suites. */
+interface SuiteRunPart {
+  label: string;
+  result: CheckResult;
+  flaky?: FlakyEntry[];
+  runDir?: string;
+}
+
+function combineE2eParts(
+  parts: SuiteRunPart[],
+  parentRunDir?: string,
+): { result: CheckResult; flaky?: FlakyEntry[]; runDir?: string } {
+  if (parts.length === 1) {
+    return {
+      result: parts[0].result,
+      flaky: parts[0].flaky,
+      runDir: parts[0].runDir ?? parentRunDir,
+    };
+  }
+  const failed = parts.filter((part) => part.result.status === "fail");
+  const errored = parts.filter((part) => part.result.status === "error");
+  const status: CheckStatus =
+    failed.length > 0 ? "fail" : errored.length > 0 ? "error" : "pass";
+  const detail = parts
+    .map(
+      (part) =>
+        `${part.label}: ${part.result.status}${
+          part.result.reason ? ` (${part.result.reason})` : ""
+        }`,
+    )
+    .join("; ");
+  const flaky = parts.flatMap((part) => part.flaky ?? []);
+  return {
+    result: {
+      name: "e2e",
+      status,
+      exitCode:
+        status === "fail"
+          ? failed[0].result.exitCode ?? 1
+          : status === "error"
+            ? null
+            : 0,
+      durationMs: parts.reduce((sum, part) => sum + part.result.durationMs, 0),
+      reason: status === "pass" ? `${parts.length} suites passed` : detail,
+    },
+    flaky: flaky.length > 0 ? flaky : undefined,
+    runDir: parentRunDir,
+  };
+}
+
+function runE2eSuites(
+  planSet: E2ePlanSet,
+  repeatCount: number,
+  strictFlake: boolean,
+  deps: Required<Pick<GateDeps, "cwd" | "exec">>,
+): { result: CheckResult; flaky?: FlakyEntry[]; runDir?: string } {
+  if (planSet.error) {
+    return {
+      result: {
+        name: "e2e",
+        status: "error",
+        exitCode: null,
+        durationMs: 0,
+        reason: planSet.error,
+      },
+    };
+  }
+  if (planSet.suites.length === 0) {
+    return {
+      result: {
+        name: "e2e",
+        status: "skipped",
+        exitCode: null,
+        durationMs: 0,
+        reason: planSet.skip ?? "no test suite for this change",
+      },
+    };
+  }
+
+  const multi = planSet.suites.length > 1;
+  let parentDir: string | undefined;
+  if (multi && repeatCount > 0) {
+    try {
+      parentDir = createFlakeRunDir(deps.cwd);
+    } catch (err) {
+      return {
+        result: {
+          name: "e2e",
+          status: "error",
+          exitCode: null,
+          durationMs: 0,
+          reason: `cannot create flake run directory: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        },
+      };
+    }
+  }
+
+  const parts: SuiteRunPart[] = planSet.suites.map((suite) => {
+    if (repeatCount > 0) {
+      const suiteRunDir =
+        parentDir === undefined ? undefined : join(parentDir, suite.id);
+      if (suiteRunDir) mkdirSync(suiteRunDir, { recursive: true });
+      const repeated = runE2eWithRepeat(
+        suite.plan,
+        repeatCount,
+        strictFlake,
+        deps,
+        suiteRunDir,
+      );
+      return {
+        label: suite.label,
+        result: { ...repeated.result, name: "e2e" },
+        flaky: repeated.flaky,
+        runDir: repeated.runDir,
+      };
+    }
+    const result = runOne("e2e", suite.plan, deps);
+    return {
+      label: suite.label,
+      result: {
+        ...result,
+        name: "e2e",
+        reason:
+          multi && result.reason ? `${suite.label}: ${result.reason}` : result.reason,
+      },
+    };
+  });
+  return combineE2eParts(parts, parentDir);
 }
 
 /** Changed files under `HEAD`, with numstat. Untracked files count as all-added. */
@@ -1084,6 +1220,15 @@ export async function gate(
     : (deps.out ?? ((line: string) => console.log(line)));
   const asJson = !hookMode && options.json === true;
 
+  // Read-only commands report an invalid shape instead of scanning it as some
+  // other target. Exit 2 = cannot decide, matching the gate's environment
+  // split (fix the project, not the code).
+  const shape = diagnoseProjectShape(cwd);
+  if (shape.invalid) {
+    err(`  gate: ${shape.invalid.message}`);
+    return 2;
+  }
+
   let hookFingerprint: string | null = null;
 
   if (hookMode) {
@@ -1142,6 +1287,7 @@ export async function gate(
   }
 
   const scripts = readScripts(cwd);
+  const companion = hasApiCompanion(cwd);
   const results: CheckResult[] = [];
   let flakyEntries: FlakyEntry[] = [];
   let flakeRunDir: string | undefined;
@@ -1157,22 +1303,24 @@ export async function gate(
       out("  gate(hook): deadline reached — not blocking the turn");
       return 0;
     }
-    const plan = planFor(name, {
-      projectRoot: cwd,
-      change,
-      scripts,
-      coverageMin: options.coverageMin,
-    });
     let result: CheckResult;
-    if (name === "e2e" && repeatCount > 0) {
-      const repeated = runE2eWithRepeat(plan, repeatCount, options.strictFlake === true, {
-        cwd,
-        exec,
-      });
-      result = repeated.result;
-      flakyEntries = repeated.flaky ?? [];
-      flakeRunDir = repeated.runDir;
+    if (name === "e2e") {
+      const ran = runE2eSuites(
+        planE2eSuites(cwd, change, findPlaywrightConfig(cwd)),
+        repeatCount,
+        options.strictFlake === true,
+        { cwd, exec },
+      );
+      result = ran.result;
+      flakyEntries = ran.flaky ?? [];
+      flakeRunDir = ran.runDir;
     } else {
+      const plan = planFor(name, {
+        projectRoot: cwd,
+        change,
+        scripts,
+        coverageMin: options.coverageMin,
+      });
       result = runOne(name, plan, { cwd, exec });
     }
     results.push(result);
@@ -1189,27 +1337,46 @@ export async function gate(
   if (selected.checks.includes("e2e")) {
     const changeDir = join(cwd, "openspec", "changes", change);
     const scenarios = existsSync(changeDir) ? countScenarios(changeDir) : 0;
-    const specFiles = collectSpecFiles(
-      join(cwd, "tests", "playwright", "changes", change),
-    );
+    const suiteDirs = companion
+      ? [
+          join(cwd, WEB_SUITE_ROOT, "changes", change),
+          join(cwd, API_SUITE_ROOT, "changes", change),
+        ]
+      : [join(cwd, WEB_SUITE_ROOT, "changes", change)];
+    const specFiles = suiteDirs.flatMap((dir) => collectSpecFiles(dir));
     const e2eIndex = results.findIndex((r) => r.name === "e2e");
-    if (e2eIndex >= 0 && findPlaywrightConfig(cwd)) {
-      if (scenarios > 0 && specFiles.length === 0) {
-        results[e2eIndex] = {
-          ...results[e2eIndex],
-          status: "fail",
-          reason: `delta spec has ${scenarios} scenario(s) but no test files`,
-        };
-      } else if (scenarios === 0 && specFiles.length === 0) {
-        results[e2eIndex] = {
-          ...results[e2eIndex],
-          status: "skipped",
-          reason: "change has no scenarios",
-        };
-        // The check never ran for this change — flake evidence from an earlier
-        // run would describe a check the report now says was skipped.
-        flakyEntries = [];
-        flakeRunDir = undefined;
+    const hasE2eConfig =
+      Boolean(findPlaywrightConfig(cwd)) ||
+      (companion && existsSync(join(cwd, API_SUITE_CONFIG)));
+    if (e2eIndex >= 0 && hasE2eConfig) {
+      const current = results[e2eIndex];
+      if (current.status !== "error") {
+        if (
+          scenarios > 0 &&
+          (specFiles.length === 0 || current.status === "skipped")
+        ) {
+          const dirs = suiteDirs
+            .map((dir) => relative(cwd, dir).split("\\").join("/"))
+            .join(" or ");
+          results[e2eIndex] = {
+            ...current,
+            status: "fail",
+            reason:
+              specFiles.length === 0
+                ? `delta spec has ${scenarios} scenario(s) but no test files in ${dirs}`
+                : `delta spec has ${scenarios} scenario(s) but no E2E suite ran`,
+          };
+        } else if (scenarios === 0 && specFiles.length === 0) {
+          results[e2eIndex] = {
+            ...current,
+            status: "skipped",
+            reason: "change has no scenarios",
+          };
+          // The check never ran for this change — flake evidence from an earlier
+          // run would describe a check the report now says was skipped.
+          flakyEntries = [];
+          flakeRunDir = undefined;
+        }
       }
     }
   }
@@ -1229,10 +1396,17 @@ export async function gate(
 
   // A raised test timeout is the same kind of signal as a loosened config: the
   // check turns green without the code getting better.
-  const timeoutDiff = exec("git", ["diff", "-U0", "HEAD", "--", "tests/playwright"], {
-    cwd,
-    timeoutMs: 30_000,
-  });
+  const timeoutPaths = companion
+    ? [WEB_SUITE_ROOT.split("\\").join("/"), API_SUITE_ROOT.split("\\").join("/")]
+    : [WEB_SUITE_ROOT.split("\\").join("/")];
+  const timeoutDiff = exec(
+    "git",
+    ["diff", "-U0", "HEAD", "--", ...timeoutPaths],
+    {
+      cwd,
+      timeoutMs: 30_000,
+    },
+  );
   const timeoutFlags: GateFlag[] =
     timeoutDiff.exitCode === 0
       ? parseTimeoutIncreases(timeoutDiff.stdout).map((t) => ({

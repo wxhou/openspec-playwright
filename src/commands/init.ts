@@ -76,6 +76,10 @@ import {
   generateApiPlaywrightConfig,
   generateApiScaffold,
 } from "./api-scaffold.js";
+import {
+  initWithApiGate,
+  writeApiSuiteScaffold,
+} from "./api-suite-scaffold.js";
 import { printInitSummary } from "./init-summary.js";
 import { resolveTargetSelection, type TargetPrompt } from "./init-target-prompt.js";
 import type { EditorAdapter, EditorId } from "./editors.js";
@@ -141,6 +145,12 @@ export interface InitOptions {
    * mini-program and frontend/minimal overrides.
    */
   api?: boolean;
+  /**
+   * Fresh Web + API companion (`--with-api`). Forces frontend mode even
+   * without a frontend signal; existing Web/API-only/mini/minimal projects
+   * are refused before any write, and an existing companion is a no-op.
+   */
+  withApi?: boolean;
   /**
    * Opt-in lint-config bootstrap (`--lint-config`): create missing ESLint/ruff
    * configs or append the managed ruff block; existing configs are never edited.
@@ -239,6 +249,7 @@ export function resolveInitMode(
   options: InitOptions,
   frontendSignal: boolean | null,
 ): "frontend" | "minimal" {
+  if (options.withApi === true) return "frontend";
   if (options.api === true) return "frontend";
   if (options.miniprogram === true) return "frontend";
   if (options.frontend === true) return "frontend";
@@ -580,6 +591,9 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     api: options.api,
     miniSignal,
   });
+  // --with-api requests a Web + API composition; a detected mini signal must
+  // not swap the requested Web scaffold for the mini one.
+  if (options.withApi === true) target = "web";
   let mode: "frontend" | "minimal" =
     target === "api" && options.frontend !== false
       ? "frontend"
@@ -593,6 +607,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
       api: options.api,
       miniprogram: options.miniprogram,
       frontend: options.frontend,
+      withApi: options.withApi,
       agents: options.agents,
       autoPipeline: options.autoPipeline,
       ci: options.ci,
@@ -611,13 +626,21 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     mode = selection.mode;
     selectionMade = true;
   }
-  // The auto pipeline runs Playwright with browser installs and has no API
-  // variant; the CLI rejects the --api flag combination, but an API target
-  // resolved from disk reaches this point without it.
-  if (options.autoPipeline && target === "api") {
-    throw new Error(
-      "--auto-pipeline does not support the API target. Remove --auto-pipeline, or scaffold the Web or mini-program target instead.",
-    );
+  const withApi =
+    options.withApi === true ||
+    (selection.kind === "selected" && selection.choice === "web-api");
+  if (withApi) {
+    // Fresh-only and before editor removal: an existing companion is a
+    // zero-write no-op; any other scaffold is refused while nothing has been
+    // deleted yet.
+    const gate = initWithApiGate(projectRoot);
+    if (gate.action === "noop") {
+      console.log(chalk.green(`  ✓ ${gate.message}`));
+      return;
+    }
+    if (gate.action === "refuse") {
+      throw new Error(gate.message);
+    }
   }
   // Both guards only matter when this run writes a Playwright scaffold; a
   // minimal-mode refresh touches neither target's files.
@@ -975,6 +998,10 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
       await generateAppKnowledge(projectRoot, target);
     }
     await generatePlaywrightConfig(projectRoot, target);
+    if (withApi) {
+      console.log(chalk.blue("\n─── Generating API Companion ───"));
+      writeApiSuiteScaffold(projectRoot);
+    }
   }
 
   // 7z. Swallow-error lint checklist (lint-guidelines capability) — falls in
@@ -1064,13 +1091,13 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   // the workflow runs Playwright, which minimal-mode projects don't have)
   if (options.ci && mode === "frontend") {
     console.log(chalk.blue("\n─── Generating CI Workflow ───"));
-    await generateGithubWorkflow(projectRoot, target);
+    await generateGithubWorkflow(projectRoot, target, withApi);
   }
 
   // 7c. Autonomous pipeline workflow (opt-in; never overwritten)
   if (options.autoPipeline) {
     console.log(chalk.blue("\n─── Generating Auto Pipeline ───"));
-    const pipeline = generateAutoPipeline(projectRoot, target);
+    const pipeline = generateAutoPipeline(projectRoot, target, withApi);
     if ("error" in pipeline) {
       console.log(chalk.yellow(`  ⚠ ${pipeline.error}`));
     } else if (pipeline.status === "exists") {
@@ -1167,6 +1194,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     readmeGenerated,
     options,
     selectionMade,
+    withApi,
   });
 }
 
@@ -1339,6 +1367,7 @@ export async function generateSharedPages(
 export async function generateGithubWorkflow(
   projectRoot: string,
   target: TemplateTarget = "web",
+  apiCompanion = false,
 ) {
   const workflowsDir = join(projectRoot, ".github", "workflows");
   mkdirSync(workflowsDir, { recursive: true });
@@ -1357,6 +1386,7 @@ export async function generateGithubWorkflow(
       target,
       buildCommand,
       apiHasLockfile: existsSync(join(projectRoot, "package-lock.json")),
+      apiCompanion,
     });
     writeFileSync(workflowDest, rendered);
     console.log(
@@ -1368,6 +1398,12 @@ export async function generateGithubWorkflow(
       console.log(
         chalk.gray(
           "  Set E2E_SERVER_COMMAND (repo variable) or BASE_URL (secret); E2E_API_TOKEN is optional.",
+        ),
+      );
+    } else if (apiCompanion) {
+      console.log(
+        chalk.gray(
+          "  Set E2E_USERNAME, E2E_PASSWORD, BASE_URL secrets for Web; E2E_API_BASE_URL (secret) or E2E_API_SERVER_COMMAND (variable) for the API suite.",
         ),
       );
     } else {

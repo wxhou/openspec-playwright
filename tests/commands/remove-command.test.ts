@@ -392,6 +392,51 @@ describe("removeInProject() CI workflow", () => {
     expect(existsSync(join(tmp, ".github", "workflows", "openspec-pw.yml"))).toBe(false);
   });
 
+  it("refuses an invalid shape before deleting anything", async () => {
+    mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
+    writeFileSync(join(tmp, "tests", "playwright", "wxa-test.ts"), "export {};");
+    writeFileSync(
+      join(tmp, "tests", "playwright", "api-client.ts"),
+      "// openspec-pw:target=api\nexport {};",
+    );
+
+    await expect(removeInProject(tmp)).rejects.toThrow(/Invalid project shape/);
+    expect(existsSync(join(tmp, "tests", "playwright", "wxa-test.ts"))).toBe(true);
+  });
+
+  it("removes a companion-rendered Web + API workflow", async () => {
+    writeFileSync(join(tmp, "playwright.config.ts"), "export default {};");
+    mkdirSync(join(tmp, "tests", "api"), { recursive: true });
+    writeFileSync(join(tmp, "tests", "api", "api-client.ts"), "// openspec-pw:api-suite\nexport {};");
+    mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
+    writeFileSync(
+      join(tmp, ".github", "workflows", "openspec-pw.yml"),
+      renderWorkflowTemplate(template, { target: "web", apiCompanion: true }),
+    );
+
+    await removeInProject(tmp);
+
+    expect(existsSync(join(tmp, ".github", "workflows", "openspec-pw.yml"))).toBe(false);
+    // The companion suite itself is preserved.
+    expect(existsSync(join(tmp, "tests", "api", "api-client.ts"))).toBe(true);
+  });
+
+  it("keeps a modified companion workflow", async () => {
+    writeFileSync(join(tmp, "playwright.config.ts"), "export default {};");
+    mkdirSync(join(tmp, "tests", "api"), { recursive: true });
+    writeFileSync(join(tmp, "tests", "api", "api-client.ts"), "// openspec-pw:api-suite\nexport {};");
+    mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
+    writeFileSync(
+      join(tmp, ".github", "workflows", "openspec-pw.yml"),
+      renderWorkflowTemplate(template, { target: "web", apiCompanion: true }) +
+        "\n# local edit\n",
+    );
+
+    await removeInProject(tmp);
+
+    expect(existsSync(join(tmp, ".github", "workflows", "openspec-pw.yml"))).toBe(true);
+  });
+
   it("dry-run plan lists the mini-program workflow that --yes would remove", () => {
     mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
     writeFileSync(join(tmp, "tests", "playwright", "wxa-test.ts"), "export {};");
@@ -649,6 +694,51 @@ describe("removeInProject() CI workflow", () => {
     await removeInProject(tmp);
 
     expect(existsSync(join(tmp, ".github", "workflows", "openspec-auto.yml"))).toBe(true);
+  });
+
+  it("removes an API auto pipeline rendered with either lockfile variant", async () => {
+    const auto = readFileSync(
+      fileURLToPath(new URL("../../templates/auto-pipeline.yml", import.meta.url)),
+      "utf-8",
+    );
+    mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
+    writeFileSync(
+      join(tmp, "tests", "playwright", "api-client.ts"),
+      "// openspec-pw:target=api\n",
+    );
+    const workflow = join(tmp, ".github", "workflows", "openspec-auto.yml");
+
+    for (const apiHasLockfile of [true, false]) {
+      mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
+      writeFileSync(
+        workflow,
+        renderWorkflowTemplate(auto, { target: "api", apiHasLockfile }),
+      );
+      await removeInProject(tmp);
+      expect(existsSync(workflow)).toBe(false);
+    }
+  });
+
+  it("keeps a user-modified API auto pipeline", async () => {
+    const auto = readFileSync(
+      fileURLToPath(new URL("../../templates/auto-pipeline.yml", import.meta.url)),
+      "utf-8",
+    );
+    mkdirSync(join(tmp, "tests", "playwright"), { recursive: true });
+    writeFileSync(
+      join(tmp, "tests", "playwright", "api-client.ts"),
+      "// openspec-pw:target=api\n",
+    );
+    mkdirSync(join(tmp, ".github", "workflows"), { recursive: true });
+    const workflow = join(tmp, ".github", "workflows", "openspec-auto.yml");
+    writeFileSync(
+      workflow,
+      `${renderWorkflowTemplate(auto, { target: "api", apiHasLockfile: true })}\n# local tweak\n`,
+    );
+
+    await removeInProject(tmp);
+
+    expect(existsSync(workflow)).toBe(true);
   });
 });
 

@@ -37,6 +37,8 @@ import {
   isTestRunnerMcpInstalled,
   hasFrontendSignal,
   resolveProjectTarget,
+  hasApiCompanion,
+  diagnoseProjectShape,
   detectCodeGraphStatus,
   codegraphHintLines,
   resolveStandardsLanguage,
@@ -59,6 +61,10 @@ import { readInstalledStandards } from "./standards-source.js";
 import { readTextFileCapped } from "../shared/file-read.js";
 import { pipelineGitignoreOmit } from "./pipeline.js";
 import { syncApiProjectTemplates } from "./api-scaffold.js";
+import {
+  printWorkflowMigrationHint,
+  syncApiSuiteTemplates,
+} from "./api-suite-scaffold.js";
 import { syncCredentials } from "./credentials-sync.js";
 
 export { syncCredentials } from "./credentials-sync.js";
@@ -216,6 +222,15 @@ export async function update(options: UpdateOptions) {
   console.log(chalk.blue("\n🔄 Updating OpenSpec + Playwright E2E\n"));
 
   const projectRoot = process.cwd();
+  // An invalid shape must be reported before any write: update is a write
+  // command. The orphaned-companion case must not be hidden by the
+  // tests/playwright early return inside syncProjectTemplates.
+  const shape = diagnoseProjectShape(projectRoot);
+  if (shape.invalid) {
+    console.error(chalk.red(`\n  ✗ ${shape.invalid.message}\n`));
+    process.exitCode = 1;
+    return;
+  }
   // Target comes from generated artifacts, never re-detection: update must
   // not reinterpret an API or mini scaffold as Web.
   const target = resolveProjectTarget(projectRoot);
@@ -1170,7 +1185,14 @@ function migrateLegacyE2eHints(filePath: string, label: string) {
 }
 
 export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
+  const shape = diagnoseProjectShape(projectRoot);
+  if (shape.invalid) {
+    console.log(chalk.red(`  ✗ ${shape.invalid.message}`));
+    process.exitCode = 1;
+    return;
+  }
   const target = resolveProjectTarget(projectRoot);
+  const companion = hasApiCompanion(projectRoot);
   const mini = target === "miniprogram";
   const api = target === "api";
   // 0. tests/README.md — minimal-mode deliverable, independent of the
@@ -1230,6 +1252,13 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
   // still carries the tool's config.
   for (const name of PLAYWRIGHT_CONFIG_NAMES) {
     migrateLegacyE2eHints(join(projectRoot, name), name);
+  }
+  // Companion sync is independent of tests/playwright: a client marker must
+  // be repairable even when the Web test directory is missing (the invalid
+  // shape guard above already refused the orphaned-companion case).
+  if (companion) {
+    syncApiSuiteTemplates(tmpDir, projectRoot);
+    printWorkflowMigrationHint(projectRoot);
   }
   if (!existsSync(testsDir)) return;
 

@@ -124,7 +124,7 @@ const CONFIG_DIR_PLACEHOLDER = "const configDir = process.cwd();";
 const CONFIG_DIR_IMPORT_PLACEHOLDER = "// @config-dir-import";
 
 /** Nearest manifest decides ESM vs CJS, the same rule Playwright uses for a .ts config. */
-function configIsEsm(configDest: string): boolean {
+export function configIsEsm(configDest: string): boolean {
   let dir = dirname(configDest);
   for (;;) {
     const manifest = join(dir, "package.json");
@@ -228,7 +228,7 @@ export function printApiNextSteps(projectRoot: string): void {
   );
   console.log(
     chalk.gray(
-      "  2. Optional auth: export E2E_API_TOKEN=... or E2E_AUTH_API/E2E_USERNAME/E2E_PASSWORD",
+      `  2. Optional auth: export E2E_API_TOKEN=... or E2E_AUTH_API/E2E_USERNAME/E2E_PASSWORD; multi-role: export E2E_API_ROLES='{"admin":{"token":"..."}}'`,
     ),
   );
   console.log(chalk.gray(`  3. Run tests: ${apiTestCommand(projectRoot)}`));

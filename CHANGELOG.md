@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `init --api --auto-pipeline` 生成 API 变体自动流水线：两个作业跳过浏览器安装，`E2E_SERVER_COMMAND` 在 agent 作业级、`BASE_URL`/`E2E_API_TOKEN` 在 E2E 步骤级，无锁文件时用 `npm install`
+- API 目标支持 `E2E_API_ROLES` 多角色鉴权：每个角色可用 token 或用户名/密码登录，多角色测试各自使用独立请求上下文
+- `openspec-pw add api` 与 `init --with-api` 为 Web 项目追加零浏览器 API companion 套件（`tests/api/` + `playwright.api.config.ts`），只读 `E2E_API_BASE_URL` / `E2E_API_SERVER_COMMAND` / `E2E_API_PORT`，不改 Web 配置与测试
+
+### Changed
+- `gate` / `coverage` / `audit` / `flake` 同时处理 Web 与 API 套件：`gate` 在两个 change 目录都存在时先跑 API，`coverage` 按并集匹配并输出分层统计，`audit` / `flake` 扫描两个根目录且不对 API 测试要求 UI 资源
+- `update` / `doctor` / `remove` 识别 companion：`update` 回填缺失配置并对漂移告警，`doctor` 报告两个 origin（API 未设置仅为信息项），`remove` 保留 `tests/api/**` 与配置
+- CI 与自动流水线生成 companion 变体：标准 workflow 在浏览器安装前插入隔离 env 的 API 步骤，自动流水线在 agent 作业级加 `E2E_API_SERVER_COMMAND`、E2E 步骤加 API env，静态 gate 作业保持无凭据
+
 ## [0.3.127] - 2026-12-01
 
 ### Added

@@ -11,6 +11,12 @@ const readTemplate = (): string =>
     "utf-8",
   ).replace(/\r\n/g, "\n");
 
+const readAutoTemplate = (): string =>
+  readFileSync(
+    fileURLToPath(new URL("../../templates/auto-pipeline.yml", import.meta.url)),
+    "utf-8",
+  ).replace(/\r\n/g, "\n");
+
 const TEMPLATE = `      - run: npx playwright install --with-deps chromium
       - run: npx playwright test
 `;
@@ -137,6 +143,7 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("E2E_API_ROLES: ${{ secrets.E2E_API_ROLES }}");
     expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
     expect(rendered).toContain("E2E_AUTH_API: ${{ vars.E2E_AUTH_API }}");
     expect(rendered).not.toContain("/api/auth/login");
@@ -151,6 +158,13 @@ describe("renderWorkflowTemplate", () => {
     expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor --json");
     expect(rendered.match(/npx playwright test/g)).toHaveLength(1);
+    expect(rendered.match(/E2E_API_ROLES:/g)).toHaveLength(1);
+    const doctorBlock = rendered.slice(
+      rendered.indexOf("run: openspec-pw doctor --json"),
+      rendered.indexOf("run: npx playwright test"),
+    );
+    expect(doctorBlock).not.toContain("E2E_API_TOKEN");
+    expect(doctorBlock).not.toContain("E2E_API_ROLES");
   });
 
   it("keeps the Web auth login default", () => {
@@ -210,6 +224,96 @@ describe("renderWorkflowTemplate", () => {
   });
 });
 
+describe("bundled auto-pipeline template", () => {
+  it("Web target rendering stays byte-identical", () => {
+    const template = readAutoTemplate();
+    expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
+  });
+
+  it("API target removes both bare browser installs and places env by role", () => {
+    const rendered = renderWorkflowTemplate(readAutoTemplate(), {
+      target: "api",
+      apiHasLockfile: true,
+    });
+    expect(rendered).not.toContain("npx playwright install");
+    expect(rendered).not.toContain("localhost:3000");
+    expect(rendered).not.toContain("/api/auth/login");
+
+    const gateAt = rendered.indexOf("  gate:");
+    const agentAt = rendered.indexOf("  agent:");
+    const gate = rendered.slice(gateAt, agentAt);
+    const agent = rendered.slice(agentAt);
+    expect(agent).toContain(
+      "\n    env:\n      E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
+    );
+    expect(gate).not.toContain("E2E_SERVER_COMMAND");
+    expect(gate).not.toContain("E2E_API_TOKEN");
+    expect(gate).not.toContain("E2E_API_ROLES");
+    expect(gate).not.toContain("BASE_URL");
+    expect(gate).not.toContain("E2E_AUTH_API");
+    expect(agent.match(/BASE_URL:/g)).toHaveLength(2);
+    expect(agent.match(/BASE_URL: \$\{\{ secrets\.BASE_URL \}\}/g)).toHaveLength(2);
+    expect(
+      agent.match(/E2E_AUTH_API: \$\{\{ vars\.E2E_AUTH_API \}\}/g),
+    ).toHaveLength(2);
+    expect(agent.match(/E2E_API_TOKEN:/g)).toHaveLength(2);
+    expect(
+      agent.match(/E2E_API_ROLES: \$\{\{ secrets\.E2E_API_ROLES \}\}/g),
+    ).toHaveLength(2);
+  });
+
+  it("API target without a lockfile installs with npm and drops the cache", () => {
+    const rendered = renderWorkflowTemplate(readAutoTemplate(), {
+      target: "api",
+      apiHasLockfile: false,
+    });
+    expect(rendered.match(/^\s*-\s+run: npm install$/gm)).toHaveLength(2);
+    expect(rendered).not.toContain("run: npm ci");
+    expect(rendered).not.toContain("cache: npm");
+  });
+
+  it("API target with a lockfile keeps npm ci and the npm cache", () => {
+    const rendered = renderWorkflowTemplate(readAutoTemplate(), {
+      target: "api",
+      apiHasLockfile: true,
+    });
+    expect(rendered.match(/run: npm ci/g)).toHaveLength(2);
+    expect(rendered.match(/cache: npm/g)).toHaveLength(2);
+  });
+
+  it("Web + API companion gives the agent job both suites' env", () => {
+    const rendered = renderWorkflowTemplate(readAutoTemplate(), {
+      target: "web",
+      apiCompanion: true,
+    });
+    const gateAt = rendered.indexOf("  gate:");
+    const agentAt = rendered.indexOf("  agent:");
+    const gate = rendered.slice(gateAt, agentAt);
+    const agent = rendered.slice(agentAt);
+
+    // The static gate job stays credential-free.
+    expect(gate).not.toContain("E2E_API_BASE_URL");
+    expect(gate).not.toContain("E2E_API_TOKEN");
+    expect(gate).not.toContain("E2E_API_SERVER_COMMAND");
+
+    // The agent job runs the servers both suites need.
+    expect(agent).toContain(
+      "    env:\n      E2E_API_SERVER_COMMAND: ${{ vars.E2E_API_SERVER_COMMAND }}",
+    );
+    expect(
+      agent.match(/E2E_API_BASE_URL: \$\{\{ secrets\.E2E_API_BASE_URL \}\}/g),
+    ).toHaveLength(2);
+    expect(agent.match(/E2E_API_PORT: \$\{\{ vars\.E2E_API_PORT \}\}/g)).toHaveLength(2);
+    expect(agent.match(/E2E_API_TOKEN:/g)).toHaveLength(2);
+    expect(agent.match(/E2E_API_ROLES:/g)).toHaveLength(2);
+    expect(agent.match(/E2E_AUTH_API:/g)).toHaveLength(2);
+
+    // Both suites' result directories are uploaded.
+    expect(rendered).toContain("tests/api/test-results/");
+    expect(rendered).toContain("tests/playwright/test-results/");
+  });
+});
+
 describe("bundled github workflow template", () => {
   it("API target removes the real browser step and passes E2E_API_TOKEN", () => {
     const template = readTemplate();
@@ -217,6 +321,7 @@ describe("bundled github workflow template", () => {
     expect(rendered).not.toContain("npx playwright install");
     expect(rendered).not.toContain("Install Playwright browsers");
     expect(rendered).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(rendered).toContain("E2E_API_ROLES: ${{ secrets.E2E_API_ROLES }}");
     expect(rendered).toContain("BASE_URL: ${{ secrets.BASE_URL }}");
     expect(rendered).not.toContain("localhost:3000");
     expect(rendered).toContain("E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}");
@@ -232,6 +337,13 @@ describe("bundled github workflow template", () => {
     );
     expect(rendered.match(/BASE_URL:/g)).toHaveLength(2);
     expect(rendered).toContain("openspec-pw doctor");
+    expect(rendered.match(/E2E_API_ROLES:/g)).toHaveLength(1);
+    const doctorBlock = rendered.slice(
+      rendered.indexOf("run: openspec-pw doctor --json"),
+      rendered.indexOf("run: npx playwright test"),
+    );
+    expect(doctorBlock).not.toContain("E2E_API_TOKEN");
+    expect(doctorBlock).not.toContain("E2E_API_ROLES");
   });
 
   it("API target with a lockfile keeps npm ci and the npm cache", () => {
@@ -252,5 +364,56 @@ describe("bundled github workflow template", () => {
   it("Web target rendering stays byte-identical", () => {
     const template = readTemplate();
     expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
+  });
+
+  it("inserts the companion API step before the browser install with scoped env", () => {
+    const template = readTemplate();
+    const rendered = renderWorkflowTemplate(template, {
+      target: "web",
+      apiCompanion: true,
+    });
+
+    const apiAt = rendered.indexOf("- name: Run API E2E tests");
+    const browserAt = rendered.indexOf("- name: Install Playwright browsers");
+    const webAt = rendered.indexOf("- name: Run E2E tests");
+    expect(apiAt).toBeGreaterThan(-1);
+    expect(apiAt).toBeLessThan(browserAt);
+    expect(browserAt).toBeLessThan(webAt);
+    expect(rendered).toContain(
+      "npx playwright test --config playwright.api.config.ts",
+    );
+
+    const apiBlock = rendered.slice(apiAt, browserAt);
+    expect(apiBlock).toContain("E2E_API_BASE_URL: ${{ secrets.E2E_API_BASE_URL }}");
+    expect(apiBlock).toContain(
+      "E2E_API_SERVER_COMMAND: ${{ vars.E2E_API_SERVER_COMMAND }}",
+    );
+    expect(apiBlock).toContain("E2E_API_PORT: ${{ vars.E2E_API_PORT }}");
+    expect(apiBlock).toContain("E2E_API_TOKEN: ${{ secrets.E2E_API_TOKEN }}");
+    expect(apiBlock).toContain("E2E_API_ROLES: ${{ secrets.E2E_API_ROLES }}");
+    expect(apiBlock).toContain("E2E_AUTH_API: ${{ vars.E2E_AUTH_API }}");
+    // The API step never receives Web credentials or the Web origin.
+    expect(apiBlock).not.toContain("E2E_USERNAME");
+    expect(apiBlock).not.toContain("E2E_PASSWORD");
+    expect(apiBlock).not.toMatch(/^\s*BASE_URL:/m);
+
+    // Web credentials stay on the Web step; API env does not leak to it.
+    const webBlock = rendered.slice(webAt);
+    expect(webBlock).toContain("E2E_USERNAME");
+    expect(webBlock).not.toContain("E2E_API_BASE_URL");
+
+    // Doctor stays informational: it gets no API origin variables.
+    const doctorBlock = rendered.slice(
+      rendered.indexOf("run: openspec-pw doctor"),
+      apiAt,
+    );
+    expect(doctorBlock).not.toContain("E2E_API_BASE_URL");
+    expect(doctorBlock).not.toContain("E2E_API_TOKEN");
+
+    // Both suites' result directories are uploaded; the browser install stays
+    // for the Web suite only.
+    expect(rendered).toContain("tests/api/test-results/");
+    expect(rendered).toContain("tests/playwright/test-results/");
+    expect(rendered.match(/run: npx playwright install/g)).toHaveLength(1);
   });
 });

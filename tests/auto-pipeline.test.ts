@@ -272,6 +272,49 @@ describe("generateAutoPipeline", () => {
     expect(readFileSync(join(root, AUTO_PIPELINE_REL), "utf-8")).toBe(rawTemplate);
   });
 
+  it("renders the API variant without a lockfile", () => {
+    const result = generateAutoPipeline(root, "api");
+    expect("status" in result && result.status).toBe("created");
+    const workflow = readFileSync(join(root, AUTO_PIPELINE_REL), "utf-8");
+    expect(workflow).not.toContain("npx playwright install");
+    expect(workflow.match(/^\s*-\s+run: npm install$/gm)).toHaveLength(2);
+    expect(workflow).not.toContain("run: npm ci");
+    expect(workflow).not.toContain("cache: npm");
+    expect(workflow).toContain("E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}");
+    expect(workflow.match(/E2E_API_TOKEN:/g)).toHaveLength(2);
+    expect(workflow.match(/E2E_API_ROLES:/g)).toHaveLength(2);
+  });
+
+  it("renders the API variant with a lockfile", () => {
+    writeFileSync(join(root, "package-lock.json"), "{}\n");
+    const result = generateAutoPipeline(root, "api");
+    expect("status" in result && result.status).toBe("created");
+    const workflow = readFileSync(join(root, AUTO_PIPELINE_REL), "utf-8");
+    expect(workflow.match(/^\s*-\s+run: npm ci$/gm)).toHaveLength(2);
+    expect(workflow.match(/cache: npm/g)).toHaveLength(2);
+  });
+
+  it("renders the Web + API companion variant with both suites' env", () => {
+    const result = generateAutoPipeline(root, "web", true);
+    expect("status" in result && result.status).toBe("created");
+    const workflow = readFileSync(join(root, AUTO_PIPELINE_REL), "utf-8");
+
+    expect(workflow).toContain(
+      "E2E_API_SERVER_COMMAND: ${{ vars.E2E_API_SERVER_COMMAND }}",
+    );
+    expect(workflow.match(/E2E_API_BASE_URL:/g)).toHaveLength(2);
+    expect(workflow).toContain("tests/api/test-results/");
+    expect(workflow).toContain("tests/playwright/test-results/");
+
+    const gate = workflow.slice(
+      workflow.indexOf("  gate:"),
+      workflow.indexOf("  agent:"),
+    );
+    expect(gate).not.toContain("E2E_API_BASE_URL");
+    expect(gate).not.toContain("E2E_API_TOKEN");
+    expect(gate).not.toContain("E2E_API_SERVER_COMMAND");
+  });
+
   it("never overwrites an edited workflow", () => {
     mkdirSync(join(root, ".github", "workflows"), { recursive: true });
     const path = join(root, AUTO_PIPELINE_REL);

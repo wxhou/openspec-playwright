@@ -4,7 +4,7 @@
 - **Change name**: `/opsx:e2e <name>` or `/opsx:e2e all` (full app exploration, no OpenSpec needed)
 - **Autonomous**: append `--auto` (`/opsx:e2e <name> --auto`) to run with no human checkpoint — see *Autonomous mode* below
 - **Specs**: `openspec/changes/<name>/specs/*.md` (if change mode)
-- **Credentials**: `E2E_USERNAME` + `E2E_PASSWORD` (or `E2E_<ROLE>_USERNAME` / `E2E_<ROLE>_PASSWORD` for multi-user); auth config via `E2E_AUTH_*` (Step 7)
+- **Credentials**: `E2E_USERNAME` + `E2E_PASSWORD` (or `E2E_<ROLE>_USERNAME` / `E2E_<ROLE>_PASSWORD` for multi-user); auth config via `E2E_AUTH_*` (Step 7). API target: `E2E_API_TOKEN` or `E2E_API_ROLES` (see API target).
 
 ## Output
 
@@ -81,8 +81,8 @@ Step down only when the tool above is unavailable or failing; record the server 
 
 - **Route source**: read an OpenAPI document first (`openapi.yaml` / `openapi.json` / `docs/openapi.*`); without one, use the project's route manifest or source declarations. Record the source in the exploration output; never guess a path.
 - **Exploration (Step 4)**: call endpoints with Playwright `request` or `api-client.ts`; record method, path, status, response shape and errors. Do not use sitemap, browser MCP, DOM snapshots or screenshots. A 5xx stops and reports an environment/app error; a 4xx is classified by whether the request was valid.
-- **Auth**: use `E2E_API_TOKEN`, or `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` with `api.login()` on the test's request context. Never use UI login, `storageState`, `auth.setup.ts` or `credentials.yaml`.
-- **Generation (Step 6)**: import `test` / `expect` from `./test-data` (`../../test-data` in change mode) and `createApiClient(request)` from `./api-client`; assert status plus observable response fields and keep the spec anchor. Write tests use `data.unique()` and `data.onCleanup()`. No Page Objects or selectors.
+- **Auth**: use `E2E_API_TOKEN`, `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` with `api.login()` on the test's request context, or `E2E_API_ROLES` with `createApiClient(request, { role })`. Each role (token or login) uses its own `APIRequestContext`; never share a context between roles. Never use UI login, `storageState`, `auth.setup.ts` or `credentials.yaml`.
+- **Generation (Step 6)**: import `test` / `expect` from `./test-data` (`../../test-data` in change mode) and `createApiClient(request, { role })` from `./api-client`; for multi-role scenarios create one `APIRequestContext` per role with `playwright.request.newContext()` and pass it to the client; assert status plus observable response fields and keep the spec anchor. Write tests use `data.unique()` and `data.onCleanup()`. No Page Objects or selectors.
 - **Config (Step 8)**: use the generated API config. Do not add browser `projects`, `--project`, `screenshot`, `storageState`, or a duplicate server start — `webServer` is started by Playwright and `BASE_URL` comes from env.
 - **Diagnosis (Step 9)**: evidence is the request payload, status code, response body and logs. Do not read `error-context.md` (ARIA), take screenshots or repair selectors.
 - **Report (Step 10)**: write `Tool: request (no browser)` (or an equivalent request-evidence line) and `Base URL`; screenshots are not evidence.

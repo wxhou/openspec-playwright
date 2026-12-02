@@ -13,6 +13,7 @@ import {
 } from "../shared/index.js";
 import { printMiniProgramNextSteps } from "./miniprogram.js";
 import { printApiNextSteps } from "./api-scaffold.js";
+import { printApiSuiteNextSteps } from "./api-suite-scaffold.js";
 
 export interface InitSummaryArgs {
   projectRoot: string;
@@ -23,6 +24,8 @@ export interface InitSummaryArgs {
   readmeGenerated: boolean;
   /** True when the interactive target menu decided the target/mode. */
   selectionMade?: boolean;
+  /** Fresh Web + API companion (`--with-api` or the web-api menu choice). */
+  withApi?: boolean;
   options: { frontend?: boolean; standards?: string };
 }
 
@@ -35,6 +38,7 @@ export function printInitSummary(args: InitSummaryArgs): void {
     frontendSignal,
     readmeGenerated,
     selectionMade,
+    withApi,
     options,
   } = args;
 
@@ -89,6 +93,10 @@ export function printInitSummary(args: InitSummaryArgs): void {
           "  5. Page objects: extend tests/playwright/pages/BasePage.ts for shared selectors",
         ),
       );
+      if (withApi) {
+        console.log(chalk.bold("API companion next steps:"));
+        printApiSuiteNextSteps();
+      }
     }
   } else {
     // The minimal-mode reason reflects reality: a signal miss, an explicit
