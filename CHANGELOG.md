@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Docs
 - README 修正 companion CI 的生成指引（`add api` 打印待粘贴步骤）、`--api` 冲突清单与 CI 鉴权说明
 - api-suite spec 补齐 `E2E_API_PORT`；auto-pipeline 迁移提示要求 Generate E2E tests 与 Gate 两个步骤
+- 员工规范精简：合并重复的检索与测试条款，压缩注释纪律、验收与 DO NOT 措辞，中英版、站点嵌入与同步测试锚点一并更新
 
 ### Internal
 - 删除未使用的 companion README 检查导出

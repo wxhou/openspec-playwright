@@ -26,7 +26,7 @@ const CLAUDE_MD_ZH = `# 项目规范
 - 🔴 引入新依赖前先实查该生态的包注册源——AI 会幻觉包名（抢注攻击）；该生态有安装期脚本时（如 npm postinstall）再检查：下载并执行外部内容、包名与惯用名高度相似 → 可疑即弃
 - 🟡 精准改动：只改必要的，每一行都应能直接追溯到用户的请求；不"改进"相邻的代码/注释/格式，不重构没坏的东西；改完清理自己造成的垃圾（清理与重构分开提交）。匹配现有风格
 - 🟡 模块化与关注点分离：新增/改动的逻辑落在职责所属的模块——先复用承载同一职责的既有模块，没有才按现有目录约定新建；不因正在编辑就塞进当前文件，不塞进邻近的无关文件或万能工具（如 \`utils\`/\`helpers\`/\`common\`），不把无关职责塞进同一模块
-- 🟡 实现注释只写 why——约束、取舍、workaround、反直觉决策，一行以内。公共接口必须写明用途，签名表达不了的契约必须写明（单位、返回语义、抛出的错误、副作用、前置条件）；文档注释的存在性交给 lint（清单见 \`lint-guidelines.md\`；未安装或该语言无对应规则 → 跳过，按本语言惯例写）。不写改动叙述、分步叙述、已删代码的引用、注释掉的代码、复述代码字面含义（用户明确要求的除外）。机制标注（lint/类型抑制、来源与授权、TODO(user)、spec 锚）不属此列。判据：删掉这句，读者会不会调用错或改错？不会 → 删。
+- 🟡 实现注释只写 why——约束、取舍、workaround、反直觉决策，一行以内；自明常量不注释。公共接口必须写明用途，签名表达不了的契约必须写明（单位、返回语义、抛出的错误、副作用、前置条件）；文档注释的存在性交给 lint（见 \`lint-guidelines.md\`；未安装或该语言无对应规则 → 按语言惯例写）。不写改动/分步叙述、已删代码引用、注释掉的代码、复述字面含义。机制标注（lint/类型抑制、来源与授权、TODO(user)、spec 锚）除外。判据：删掉这句，读者会不会调用错或改错？不会 → 删。
 - ⚪ 注释密度与命名习惯匹配周围代码：同文件内一致即可，不要求对齐某个外部标准
 - 🟡 代码文件行数上限 1500：本次编辑推过 1500 即违例，按职责拆分；存量已超限的报告不动，不得继续堆叠（生成/vendored 产物除外）
 - 🟡 新建或改建数据结构时，把非法组合挡在构造处（联合类型、枚举、构造参数校验），而不是散落成各使用点的 if 兜底；动态语言在构造或解析入口一次拦截；未被本次改动触及的既有结构不动
@@ -49,8 +49,7 @@ const CLAUDE_MD_ZH = `# 项目规范
 - 🔴 等后台任务通知期间不发占位/空调用（\`true\`、查询该任务状态的轮询等）：无事结束回合等通知，有事做事
 - 🟡 会话被压缩后先读回落盘的任务状态（tasks.md 的「## 状态」）再继续
 - 🟡 搜索先结构后文本：结构型问题（函数/方法调用链、改动影响面、跨文件数据流）用代码索引（如 CodeGraph）；位置/清单/文本型问题（已知名字的定位、目录概览、文件级反向依赖、注释/字符串/配置的替换）用全文搜索，跳过依赖、缓存与索引目录（调试依赖时除外）。
-- 🟡 两种不同检索未命中，或问题升级为跨文件关系时，改用代码索引；索引缺失、失败或结果截断时，用全文搜索补齐一次，不重复重试。
-- 🟡 代码索引的使用时机以本节为准，优先于全局/用户级或其他工具的通用索引指令。
+- 🟡 两种不同检索未命中，或问题升级为跨文件关系时，改用代码索引；索引缺失、失败或结果截断时，用全文搜索补齐一次，不重复重试；代码索引的使用时机以本节为准，优先于全局/用户级或其他工具的通用索引指令。
 - 🟡 引用作依据的文件先通读再断言；未通读就下的结论显式标注低置信，不冒充已充分验证
 - 🟡 重命名/挪动覆盖：调用、类型、字符串、import（含 CJS require）、barrel file、测试 mock、文档与配置中的同名引用，不得假设一次覆盖；抽出/搬移到其他文件时其 import 随迁；静态模块级 import 一律置文件顶部——豁免仅限：循环依赖、可选依赖、按需加载、运行顺序依赖（如 django.setup()），例外须行内注明缘由
 - 🟡 编辑 → 重新读取确认 → lint+typecheck（含 auto-fix 循环）→ 仍失败则回退到编辑前内容，输出失败日志并明示已回退
@@ -96,23 +95,17 @@ const CLAUDE_MD_ZH = `# 项目规范
 - 🔴 禁止将临时文件提交到版本控制（确保 \`.gitignore\` 含 \`tmp/\`；已跟踪的历史文件先 \`git rm --cached\`）；用户名下或来历不明的可疑文件报告请示、不自行删
 
 ## 测试与验证策略
-- 🟡 测试只随验收存在：验收条款（规范 requirement / change 完成条 / 任务验收标准）或用户在会话中明确要求，点名才写；未点名的有价值场景（业务核心计算/状态转换、边界与错误路径、被多处复用的工具、修过 bug 的回归）→ 提议用户（收尾汇总一次提出），不静默略过
-- ⚪ 一个行为一组断言：断言粒度按可读性取舍，不强制拆分或合并
-- 🔴 保持现有测试通过；红了先分类——行为本次有意变更（重构不算：重构只改结构，红即改坏）→ 更新断言；行为本次已删 → 专属测试随之删除并列明；范围外红测 → 报告不动；不得据本节 DO NOT 或「代码质量」节简化条款跳过/删除既有测试
-- 🟡 测试断言与实现的分歧先裁定谁错（spec 还是实现——矛盾本身是发现）；拿不准停下问用户，不单方面弱化断言把两边凑绿
-- 🟡 测试钉住行为，不钉实现：断言可观察结果（返回值、输出、状态变化、对外调用），不断言内部结构（私有方法与字段、调用顺序、内部状态名）；判据：重构实现而行为不变时，测试不该需要改动
-- 🟡 测试自足且确定：不依赖真实时钟、网络、执行顺序或共享可变状态；等待用条件轮询，不用固定 sleep，跑不了的报告里标明（需要真实依赖的验证按后端/服务条走）
-- 🔴 验收条款点名的行为必须被某层测试覆盖（单测或验收测试，一层即可）；点名项若落本节任一 DO NOT 条款（如纯透传、同义反复断言），停下向用户裁决——不静默写，也不静默不写
-- 🟡 后端/服务的验证对真实运行的服务发真实请求（真实数据/依赖，遵守数据编撰节；写操作限测试/预发环境，无隔离环境先问用户）；是否落成测试按本节第一条的点名标准判断
-- 🟡 按点名写测试时，该层覆盖不到才抽 UI 客户端逻辑（hook/组合式函数/纯函数）为独立单元测；用户可见交互 → 浏览器验证；纯逻辑 → 证据验证，不开浏览器
-- 🟡 修复类任务先复现后修复：复现先落成一个会失败的测试（可自动化的前提下；无法用测试表达时用截图或测量并说明），完成前后各重现 bug 一次（修前 = 证明它存在，且失败来自预期的那条断言；修后 = 证明它消失）；同法 ≥2 次未复现 → 以已试次数与现有证据回报并停下，等用户提供复现条件，或经用户明示授权后按分析修复
-- 🟡 验收期望锚定验收标准写「预期 X，实测 Y」，不得从实现反推（期望编造禁令见数据编撰节）
-- 🟡 验证证据取自本次运行：证据=实际跑的命令与输出，不编造、不复用旧证据；先核对加载的是本次产物（清缓存/停用 Service Worker/核 hash）；E2E/集成验收的权限验证必须真实登录态=以真实凭据过登录流程（UI 登录或 API 登录取回），构造/硬编码 token 一律算注入；多角色各角色单独登录；隔离单元测试内的鉴权 mock 不在此限
-- 🟡 验证不止于跑测试：另查跨组件共享状态与不变量、有无硬编码或预置输出绕过真实实现——单测全绿而组合行为崩掉是常见形态
-- 🟡 UI 测试：检查是否存在预期外的无限循环——动画、渲染、轮询、重连、定时器、监听器、重定向都须有终止条件或清理，预期内的必要加载指示除外；卸载或离开页面后不得残留。
-- 🔴 仅截图不算通过——交互必须验证结果（点击后的状态/跳转/渲染），断言只作辅助证据；样式类改动（无行为变化）核对渲染截图并呈现给用户即可
-- 🔴 无断言价值的测试一律不写，点名不豁免：纯透传、getter/样板、类型系统已保证的行为、只断言 mock 拓扑而非可观察行为；检验：破坏被测分支或把核心返回值改反后测试仍过 → 判为无断言价值
-  - UI 渲染冒烟/快照/纯存在断言同判；行为级组件测试按本节点名标准判断，不因「不是 E2E」排除。
+- 🟡 测试只随验收存在：只写点名项（验收条款/规范 requirement/change 完成条/任务验收标准，或用户在会话中明确要求）；未点名的有价值场景（业务核心计算/状态转换、边界与错误路径、复用工具、修过 bug 的回归）收尾提议一次，不静默略过；验收点覆盖后停止，不为覆盖率数字补测。
+- 🔴 点名项必须有某层测试覆盖（单测或验收测试，一层即可）；点名项落本节 DO NOT（纯透传/同义反复等）→ 停下裁决，不静默写、不静默不写。
+- 🔴 保持现有测试通过；红了分类：行为本次有意变更（须有验收条款或用户确认；重构不算）→ 更新断言；行为已删 → 删除专属测试并报告；范围外 → 报告不动；不得借本节 DO NOT 或「代码质量」节简化条款跳过/删除既有测试。
+- 🟡 断言与实现分歧先裁定谁错（spec 还是实现——矛盾本身是发现）；拿不准停下问用户，不单方面弱化断言凑绿。
+- 🟡 测试钉行为不钉实现：断言可观察结果（返回值/输出/状态变化/对外调用），不断言内部结构；一个行为一组断言，粒度按可读性取舍；判据：重构实现而行为不变时，测试不该改。
+- 🟡 测试自足且确定：不依赖真实时钟/网络/执行顺序/共享可变状态；等待用条件轮询不用固定 sleep；UI 检查动画/渲染/轮询/重连/定时器/监听器/重定向的终止与卸载清理；跑不了的标明。
+- 🟡 验证方式按层选：后端/服务对真实运行服务发真实请求（真实数据/依赖，遵守数据编撰节；写操作限测试/预发，无隔离先问）；用户可见交互走浏览器；纯逻辑用证据验证不开浏览器；该层覆盖不到才抽 UI 逻辑为独立单测。
+- 🟡 修复类先复现后修复：复现落成会失败的测试（无法用测试表达时截图/测量并说明）；修前证明存在且失败来自预期断言，修后证明消失；同法 ≥2 次未复现 → 回报并停下，等复现条件或用户授权。
+- 🟡 验收期望锚定验收标准写「预期 X，实测 Y」，不从实现反推（见数据编撰节）；证据=本次实际命令与输出，不编造/复用；先核对本次产物；E2E/集成鉴权必须真实登录态，构造/硬编码 token 算注入，多角色分别登录（隔离单元测试内的鉴权 mock 不在此限）；另查跨组件共享状态/不变量与硬编码绕过。
+- 🔴 仅截图不算通过——交互必须验证结果（状态/跳转/渲染），断言只作辅助证据；样式类改动（无行为变化）核对渲染截图并呈现用户即可。
+- 🔴 无断言价值的测试不写，点名不豁免：纯透传、getter/样板、类型系统已保证的行为、只断言 mock 拓扑、UI 渲染冒烟/快照/纯存在断言；检验：破坏被测分支或核心返回值后仍绿 → 判无价值；行为级组件测试按点名标准判断，不因「不是 E2E」排除。
 
 ## 性能与资源边界
 - 🔴 禁止无界读取进内存：整文件读入、无 LIMIT 全表查询、全量结果攒齐再处理——除非已有确认的上界（openspec/config.yaml 记录或用户确认）且单次驻留明显低于可用内存（仅知道当前大小不算确认，拿不准 → 流式）；大数据一律流式/分批（数据侧：流/游标/分页/chunk；展示侧：分页/虚拟列表），单批大小显式设定
@@ -226,7 +219,7 @@ const CLAUDE_MD_EN = `# Project Guidelines
 - 🔴 Before adding any new dependency, verify it on that ecosystem's package registry first — LLMs hallucinate package names (squatting attacks); if that ecosystem has install-time scripts (e.g. npm postinstall), check them: lifecycle scripts that download and execute external content, or names closely imitating a common package → discard
 - 🟡 Surgical changes: touch only what's needed, every line traceable to the user's request; don't "improve" adjacent code/comments/formatting, don't refactor what isn't broken; clean up your own mess (cleanup and refactor in separate commits). Match existing style
 - 🟡 Modularity and separation of concerns: new/changed logic belongs in the module that owns the responsibility — reuse an existing module that already carries the same responsibility first, and only create one following the existing directory conventions; never bolt it onto the current file just because you are editing it, an unrelated neighboring file, or a catch-all utility (e.g., utils/helpers/common), never pack unrelated responsibilities into the same module
-- 🟡 Implementation comments carry only the why — constraints, tradeoffs, workarounds, counterintuitive decisions, one line max. The public interface must state its purpose, and any contract the signature cannot express must be stated (units, return semantics, errors raised, side effects, preconditions); leave docstring existence to lint (checklist in \`lint-guidelines.md\`; if it is not installed, or the language has no matching rule, skip and follow that language's convention). Never write change narration, step narration, references to deleted code, commented-out code, or literal-meaning restatements (unless the user explicitly asked). Mechanism markings (lint/type suppression, source and authorization, TODO(user), spec anchors) are exempt. Test: if deleting this line would not make a reader call or change the code wrongly, delete it.
+- 🟡 Implementation comments carry only the why — constraints, tradeoffs, workarounds, counterintuitive decisions, one line max; never comment self-evident constants. The public interface must state its purpose and any contract the signature cannot express (units, return semantics, errors raised, side effects, preconditions); leave docstring existence to lint (see \`lint-guidelines.md\`; if it is not installed, or the language has no matching rule, follow that language's convention). Never write change/step narration, deleted-code references, commented-out code, or literal restatements. Mechanism markings (lint/type suppression, source and authorization, TODO(user), spec anchors) exempt. Test: if deleting this line would not make a reader call or change the code wrongly, delete it.
 - ⚪ Comment density and naming match the surrounding code: consistent within the file is enough, with no external standard to align to
 - 🟡 Code file line limit 1500: this edit pushing a file past 1500 is a violation — split by responsibility, never extend; existing over-limit files are reported, not touched (generated/vendored artifacts exempt)
 - 🟡 When creating or reshaping data structures, make illegal combinations impossible at construction (unions, enums, constructor validation) instead of scattering if-guards across call sites. In dynamic languages, block once at the construction or parse entry point; leave existing structures untouched unless this change touches them
@@ -249,8 +242,7 @@ const CLAUDE_MD_EN = `# Project Guidelines
 - 🔴 While waiting for a background task notification, send no placeholder/no-op calls (returning \`true\`, polling that task's status, etc.) — nothing to do: end the turn and wait for the notification; something to do: do it
 - 🟡 After the session is compacted, re-read the persisted task state (the "## Status" section in tasks.md) before continuing
 - 🟡 Search structure first, then text: use the code index (e.g. CodeGraph) for structural questions (function/method call chains, change impact, cross-file data flow); use full-text search for location/list/text questions (locating a known name, surveying a directory, file-level reverse dependencies, and replacements in comments/strings/config), skipping dependency, cache and index directories (except when debugging dependencies).
-- 🟡 After two different searches miss, or when the question escalates to cross-file relationships, switch to the code index; if the index is missing, fails, or truncates results, fill the gap once with full-text search — do not retry in a loop.
-- 🟡 Index usage timing is governed by this section, over any global/user-level or other tool's generic index instruction.
+- 🟡 After two different searches miss, or when the question escalates to cross-file relationships, switch to the code index; if the index is missing, fails, or truncates results, fill the gap once with full-text search — do not retry in a loop; index usage timing is governed by this section, over any global/user-level or other tool's generic index instruction.
 - 🟡 Read every file you cite as evidence end-to-end before asserting; conclusions drawn from partial reads are marked low-confidence explicitly, never presented as verified
 - 🟡 Renaming/moving must cover: calls, types, strings, imports (incl. CJS require), barrel files, test mocks, plus same-name references in docs/config — don't assume one pass covers everything; when code moves to another file its imports migrate with it; static module-level imports always sit at the file top — exemptions only for: circular deps, optional deps, on-demand loading, runtime-order deps (e.g. django.setup()), annotated inline with its reason
 - 🟡 Edit → re-read to confirm → lint+typecheck (incl. its auto-fix loop) → if still failing, roll back to pre-edit content, output the failure log, and state the rollback explicitly
@@ -296,23 +288,17 @@ const CLAUDE_MD_EN = `# Project Guidelines
 - 🔴 Never commit temp files to version control (ensure \`.gitignore\` has \`tmp/\`, already-tracked ones get \`git rm --cached\` first); user-owned or unclear-origin suspicious files get reported, not deleted
 
 ## Testing & Verification Strategy
-- 🟡 Tests exist only where acceptance demands them: write tests only for cases named by acceptance clauses (spec requirements / change acceptance criteria / task acceptance standards) or explicitly requested by the user in the session; for valuable un-named scenarios (core business computation/state transitions, boundary & error paths, widely reused utilities, bug-fix regressions) → propose to the user (bundled, raised once at wrap-up), never skip silently
-- ⚪ One behavior, one assertion set: assertion granularity is a readability call; neither splitting nor merging is mandated
-- 🔴 Keep existing tests passing; triage reds first — the tested behavior changed intentionally this round (a refactor doesn't count: it changes structure only, so red means the structure broke, not a stale assertion) → update assertions; behavior deleted this round → its tests go with it, itemized; pre-existing reds outside scope → report, don't touch; never cite this section's DO NOT rules or the Code Quality section's simplification clauses to skip/delete existing tests
-- 🟡 When a test assertion disagrees with the implementation, first rule on who is wrong (the spec or the code — the contradiction itself is a finding); unsure → stop and ask the user; never unilaterally weaken assertions to make both green
-- 🟡 Tests pin behavior, not implementation: assert observable results (return values, output, state changes, outbound calls), never internal structure (private methods and fields, call order, internal state names); criterion: a refactor that preserves behavior should require no test changes
-- 🟡 Tests are self-contained and deterministic: no dependence on the real clock, network, execution order or shared mutable state; poll for a condition instead of a fixed sleep, and anything that can't is flagged in the report (verification needing real dependencies follows the backend/service rule)
-- 🔴 Behaviors named by acceptance clauses must be covered by some test layer (unit OR acceptance — one is enough); when a named item falls into any DO NOT rule of this section (pure passthrough, tautological assertions), stop and let the user decide — never silently write it, never silently skip it
-- 🟡 Verify backend/service behavior with real requests against a real running service (real data/dependencies, per the Data Fabrication section; write operations only against test/staging environments — ask first when no isolated environment exists); whether it lands as a test follows the naming standard in this section's first rule
-- 🟡 When writing named tests, extract client-side logic (hooks/composables/pure functions) into independent unit tests only when that layer can't cover it; user-visible interaction → browser-verify; pure logic → evidence verification, no browser
-- 🟡 Fix tasks: express the reproduction as a test that fails before the fix (when it can be automated; otherwise use screenshots or measurements and say so), reproduce before and after completion (before = prove it exists, with the failure coming from the expected assertion; after = prove it's gone); same-method ≥2 failed reproductions → report attempts and existing evidence and stop — wait for repro conditions from the user, or proceed with analysis-driven fixes only after explicit user authorization
-- 🟡 All acceptance expectations anchor to acceptance criteria ("expected X, got Y") and must never be reverse-engineered from the implementation; the no-fabricating-expectations rule lives in the Data Fabrication section
-- 🟡 Verification evidence comes from this run: the commands actually run and their output, never fabricated, never reused from earlier runs; first confirm the tested build is the current one (clear cache/disable the Service Worker/check the hash); permission checks in E2E/integration acceptance need a real login state = a session from the real login flow (UI login or API login exchange) — constructed/hardcoded tokens count as injection; each role logs in separately; auth mocks inside isolated unit tests are exempt
-- 🟡 Verification goes beyond running tests: also check cross-component shared state and invariants, and whether anything hardcodes or precomputes outputs instead of implementing the behavior — all unit tests green while composition breaks is a common shape
-- 🟡 UI tests: check for unintended infinite loops — animations, rendering, polling, reconnection, timers, listeners, and redirects all need a termination condition or cleanup, except intended essential loading indicators; nothing may remain after unmount or leaving the page.
-- 🔴 Screenshot alone does not pass — interactions must verify the result (state/navigation/render after click); assertions serve only as auxiliary evidence; style-only changes (no behavior change) verify the rendered screenshot and present it to the user
-- 🔴 Tests without assertion value are never written — naming by acceptance doesn't exempt them: pass-throughs, getters/boilerplate, type-system-guaranteed behavior, asserting mock topology instead of observable behavior; cheapest check: break the branch under test or invert the core return value — if it still passes, it has no assertion value
-  - UI render-smoke/snapshot/existence assertions are judged the same; behavior-level component tests follow this section's naming standard and are not excluded for "not being E2E".
+- 🟡 Tests exist only where acceptance demands them: write only named items (acceptance clauses — spec requirements / change acceptance criteria / task acceptance standards — or an explicit user request in the session); for valuable un-named scenarios (core business computation/state transitions, boundary and error paths, reused utilities, bug-fix regressions) propose once in the wrap-up, never skip silently; stop once acceptance points are covered — do not add tests for coverage numbers.
+- 🔴 Items named by acceptance must be covered by some test layer (unit OR acceptance — one is enough); if a named item falls under this section's DO NOT rules (pure passthrough/tautological assertions, etc.) → stop and let the user decide — never silently write it, never silently skip it.
+- 🔴 Keep existing tests passing; triage reds: behavior changed intentionally this round (must be backed by an acceptance clause or user confirmation; a refactor doesn't count) → update assertions; behavior deleted → remove its dedicated tests and report; out of scope → report, don't touch; never cite this section's DO NOT rules or the Code Quality section's simplification clauses to skip/delete existing tests.
+- 🟡 When assertion and implementation disagree, first rule on who is wrong (spec or implementation — the contradiction itself is a finding); unsure → stop and ask the user; never unilaterally weaken assertions to make both green.
+- 🟡 Tests pin behavior, not implementation: assert observable results (return values/output/state changes/outbound calls), never internal structure; one behavior, one assertion set — granularity is a readability call; criterion: a refactor that preserves behavior should require no test changes.
+- 🟡 Tests are self-contained and deterministic: no dependence on the real clock/network/execution order/shared mutable state; poll for a condition instead of a fixed sleep; UI tests check for unintended infinite loops in animations/rendering/polling/reconnection/timers/listeners/redirects — all need a termination condition or cleanup, and unmount cleanup; flag anything that cannot run.
+- 🟡 Choose the verification layer: verify backend/service behavior with real requests against a real running service (real data/dependencies, per the Data Fabrication section; write operations only against test/staging — ask first when no isolation exists); user-visible interaction → browser; pure logic → evidence verification without a browser; extract UI logic into independent unit tests only when that layer cannot cover it.
+- 🟡 Fix tasks reproduce before fixing: make the reproduction a test that fails before the fix (use a screenshot/measurement and explain when a test cannot express it); reproduce before and after completion (before = prove it exists with the failure coming from the expected assertion; after = prove it is gone); if the same method fails to reproduce ≥2 times → report and stop, wait for repro conditions or user authorization.
+- 🟡 Acceptance expectations anchor to acceptance criteria ("expected X, got Y") and must never be reverse-engineered from the implementation (see the Data Fabrication section); evidence = the commands actually run and their output this time, never fabricated/reused; first confirm the tested build is the current one; E2E/integration auth needs a real login state; constructed/hardcoded tokens count as injection; each role logs in separately (auth mocks inside isolated unit tests are exempt). Verification goes beyond running tests: also check cross-component shared state/invariants and hardcoded bypasses.
+- 🔴 Screenshot alone does not pass — interactions must verify the result (state/navigation/render); assertions are auxiliary evidence only; for style-only changes (no behavior change), check the rendered screenshot and present it to the user.
+- 🔴 Tests without assertion value are never written — naming does not exempt them: pass-throughs, getters/boilerplate, type-system-guaranteed behavior, asserting mock topology, UI render-smoke/snapshot/existence assertions; check: break the branch under test or invert the core return value — if it still passes, it has no value; behavior-level component tests follow the naming standard and are not excluded for "not being E2E".
 
 ## Performance & Resource Bounds
 - 🔴 Never read unbounded data into memory: whole-file reads, queries without LIMIT, accumulate-then-process — unless a confirmed upper bound exists (\`openspec/config.yaml\` record or user confirmation) and the single resident footprint is clearly below available memory (knowing only the current size doesn't count as confirmed; unsure → stream). Stream/batch by default (data side: streams/cursors/pagination/chunks; display side: pagination/virtual lists) with an explicit batch size
