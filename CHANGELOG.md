@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.128] - 2026-12-03
 
 ### Added
 - `init --api --auto-pipeline` 生成 API 变体自动流水线：两个作业跳过浏览器安装，`E2E_SERVER_COMMAND` 在 agent 作业级、`BASE_URL`/`E2E_API_TOKEN` 在 E2E 步骤级，无锁文件时用 `npm install`
