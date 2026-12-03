@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `audit` 在 sitemap 不可达时清理探测定时器，不再在检查完成后额外挂起 30 秒
+- `coverage` 完整提取场景描述中的路由，`/api/health` 不再被截成 `/health`，深层路径不再被段数上限丢弃
+- Web + API companion 生成的标准 workflow 中，API 步骤作为一个连续块插入，不再在每行之间产生空行
+
 ## [0.3.128] - 2026-12-03
 
 ### Added

@@ -92,4 +92,16 @@ describe("audit getSitemapRoutes", () => {
     const result = await getSitemapRoutes(tmpDir);
     expect(result.routes).toHaveLength(50);
   });
+
+  it("clears the abort timer when the sitemap fetch fails", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+      const result = await getSitemapRoutes(tmpDir);
+      expect(result.routes).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

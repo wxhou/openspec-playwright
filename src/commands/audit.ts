@@ -489,11 +489,10 @@ export async function getSitemapRoutes(projectRoot: string): Promise<{
   // framework default → seed → localhost:3000).
   const { baseUrl, baseUrlSource } = detectAppServer(projectRoot);
   const hasBaseUrl = baseUrlSource === "BASE_URL env";
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT.OPENSPEC_LIST);
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT.OPENSPEC_LIST);
     const response = await fetch(`${baseUrl}/sitemap.xml`, { signal: controller.signal });
-    clearTimeout(timeoutId);
 
     if (!response.ok) {
       return {
@@ -524,6 +523,8 @@ export async function getSitemapRoutes(projectRoot: string): Promise<{
       routes: [],
       note: `sitemap.xml unreachable; route coverage check skipped (${reason})`,
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

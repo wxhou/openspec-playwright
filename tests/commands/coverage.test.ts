@@ -72,6 +72,26 @@ describe("parseScenarios", () => {
     const scenarios = parseScenarios("/fake/spec.md");
     expect(scenarios).toHaveLength(0);
   });
+
+  it("extracts complete routes after whitespace or backticks", async () => {
+    const { parseScenarios } = await importCoverage();
+    const md = [
+      "#### Scenario: API health",
+      "When a client requests `/api/health`",
+      "",
+      "#### Scenario: Deep API path",
+      "Then it calls /api/v1/users/42",
+      "",
+      "#### Scenario: Login page",
+      "Then it navigates to /login",
+    ].join("\n");
+    vi.mocked(readFileSync).mockReturnValue(md);
+
+    const scenarios = parseScenarios("/fake/spec.md");
+    expect(scenarios[0].routes).toContain("/api/health");
+    expect(scenarios[1].routes).toContain("/api/v1/users/42");
+    expect(scenarios[2].routes).toContain("/login");
+  });
 });
 
 // ─── parseTestCases ──────────────────────────────────────────────────
@@ -695,6 +715,43 @@ describe("analyzeChange", () => {
     expect(result.coveredRoutes).not.toContain("/api/legacy");
     expect(result.uncoveredRoutes.some((route) => route.endsWith("/legacy"))).toBe(true);
     expect(result.coveragePct).toBe(0);
+  });
+
+  it("marks a full spec route covered when the test calls the same path", async () => {
+    const { analyzeChange } = await importCoverage();
+    vi.mocked(existsSync).mockImplementation((p) => {
+      const path = String(p).replace(/\\/g, "/");
+      if (path.includes("openspec/changes/route-ok/specs")) return true;
+      if (path.includes("tests/playwright/changes/route-ok")) return true;
+      return false;
+    });
+    vi.mocked(readdirSync).mockImplementation((dir) => {
+      const path = String(dir).replace(/\\/g, "/");
+      if (path.includes("/specs")) return [dirent("routes.md", false)];
+      if (path.includes("changes/route-ok")) return [dirent("api.spec.ts", false)];
+      return [];
+    });
+    vi.mocked(readFileSync).mockImplementation((path) => {
+      const normalized = String(path).replace(/\\/g, "/");
+      if (normalized.includes("routes.md")) {
+        return "#### Scenario: health route\nWhen a client requests `/api/health`\n";
+      }
+      if (normalized.includes("api.spec.ts")) {
+        return "test('health route', async ({ request }) => { await request.get('/api/health'); });\n";
+      }
+      return "";
+    });
+
+    const result = analyzeChange(
+      "route-ok",
+      "/project",
+      "/project/tests/playwright",
+      "/project/openspec/changes",
+      [],
+    );
+    expect(result.coveredRoutes).toContain("/api/health");
+    expect(result.uncoveredRoutes).toEqual([]);
+    expect(result.coveragePct).toBe(100);
   });
 });
 

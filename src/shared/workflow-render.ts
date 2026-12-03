@@ -79,7 +79,9 @@ function renderCompanionWorkflow(template: string): string {
     return renderCompanionPipeline(template);
   }
   let rendered = template;
-  const installStep = /^(\s*)-\s+name:\s*Install Playwright browsers\s*$/m;
+  // `[ \t]*` (not `\s*`): a blank line before the step must not become part of
+  // the captured indent, or every inserted line gains an extra newline.
+  const installStep = /^([ \t]*)-[ \t]+name:[ \t]*Install Playwright browsers[ \t]*$/m;
   const match = installStep.exec(rendered);
   if (match) {
     const indent = match[1];

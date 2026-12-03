@@ -942,11 +942,13 @@ function extractRoutesFromText(text: string): string[] {
   while ((m = gotoPattern.exec(text)) !== null) {
     routes.push(m[1]);
   }
-  // Also match bare paths like /login, /dashboard used in comments/specs
-  const pathPattern = /\b(\/[a-z][a-z0-9_\-/]*)/gi;
+  // Also match bare paths like /login, /dashboard used in comments/specs. The
+  // lookbehind keeps mid-word tails (`api/health` → `/health`) and URLs out,
+  // while still matching after whitespace, backticks, or other punctuation.
+  const pathPattern = /(?<![\w/])(\/[a-z][a-z0-9_\-/]*)/gi;
   while ((m = pathPattern.exec(text)) !== null) {
     const p = m[1];
-    if (!p.includes("//") && !p.includes(".") && p.split("/").length <= 4) {
+    if (!p.includes("//") && !p.includes(".")) {
       routes.push(p);
     }
   }

@@ -384,6 +384,8 @@ describe("bundled github workflow template", () => {
     );
 
     const apiBlock = rendered.slice(apiAt, browserAt);
+    // The step is inserted as one contiguous block (no blank lines inside).
+    expect(apiBlock).not.toMatch(/\n[ \t]*\n/);
     expect(apiBlock).toContain("E2E_API_BASE_URL: ${{ secrets.E2E_API_BASE_URL }}");
     expect(apiBlock).toContain(
       "E2E_API_SERVER_COMMAND: ${{ vars.E2E_API_SERVER_COMMAND }}",
