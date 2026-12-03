@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   existsSync,
   mkdirSync,
@@ -177,6 +177,34 @@ describe("gate: API companion", () => {
       "npx playwright test --config playwright.api.config.ts tests/api/changes/demo",
     );
     expect(calls[1]).toBe("npx playwright test tests/playwright/changes/demo");
+  });
+
+  it("stops between suites when the hook deadline is reached", async () => {
+    let now = 1_000_000;
+    const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const base = makeExec(root);
+      const calls: string[] = [];
+      const exec: Executor = (cmd, args, opts) => {
+        calls.push(posix([cmd, ...args].join(" ")));
+        const result = base(cmd, args, opts);
+        if (cmd === "npx" && args[0] === "playwright") now += 900_000;
+        return result;
+      };
+      const lines = capture();
+      const code = await gate(
+        "demo",
+        { hook: true, only: "e2e" },
+        { cwd: root, exec, err: lines.out, hookPayload: {} },
+      );
+      expect(code).toBe(0);
+      expect(lines.lines.join("\n")).toContain("deadline reached");
+      expect(
+        calls.filter((call) => call.startsWith("npx playwright test")),
+      ).toHaveLength(1);
+    } finally {
+      dateSpy.mockRestore();
+    }
   });
 
   it("fails when the API suite fails and the Web suite passes", async () => {

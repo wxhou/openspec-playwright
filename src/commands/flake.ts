@@ -122,9 +122,15 @@ export async function flake(
   if (diff.status === 0) {
     const scope = scanned.map(({ file }) => relative(projectRoot, file).replace(/\\/g, "/"));
     for (const t of parseTimeoutIncreases(String(diff.stdout ?? ""), scope)) {
+      const relFile = t.file.replace(/^tests\/(?:playwright|api)\//, "");
+      const layer = t.file.startsWith("tests/api/")
+        ? "api"
+        : t.file.startsWith("tests/playwright/")
+          ? "web"
+          : undefined;
       findings.push({
         pattern: "timeout-increase",
-        file: t.file.replace(/^tests\/(?:playwright|api)\//, ""),
+        file: multi && layer ? `${layer}: ${relFile}` : relFile,
         line: t.line,
         severity: "medium",
         message: `timeout ${t.from} → ${t.to}: a longer timeout hides the failure instead of fixing it`,

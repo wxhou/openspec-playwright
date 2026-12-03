@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
+import { join } from "path";
+import { fileURLToPath, pathToFileURL } from "url";
 import type { APIRequestContext } from "@playwright/test";
 import { createApiClient, hasConfiguredAuth } from "../templates/api/api-client.js";
 import { renderCompanionClient } from "../src/commands/api-suite-scaffold.js";
@@ -9,6 +16,32 @@ const TEMPLATE = readFileSync(
   fileURLToPath(new URL("../templates/api/api-client.ts", import.meta.url)),
   "utf-8",
 );
+
+function dayStamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+}
+
+/** Execute the rendered companion client, not the shared API-only template. */
+async function loadRenderedCompanion(): Promise<{
+  createApiClient: typeof createApiClient;
+  hasConfiguredAuth: typeof hasConfiguredAuth;
+}> {
+  const base = join(process.cwd(), "tmp", dayStamp());
+  mkdirSync(base, { recursive: true });
+  const dir = mkdtempSync(join(base, "pw-companion-client-"));
+  const file = join(dir, "api-client.ts");
+  writeFileSync(file, renderCompanionClient(TEMPLATE));
+  try {
+    return (await import(pathToFileURL(file).href)) as {
+      createApiClient: typeof createApiClient;
+      hasConfiguredAuth: typeof hasConfiguredAuth;
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 function makeRequest() {
   const calls: Array<{ path: string; options: Record<string, unknown> }> = [];
@@ -38,6 +71,7 @@ const ENV_KEYS = [
   "E2E_PASSWORD",
   "E2E_API_BASE_URL",
   "BASE_URL",
+  "CI",
 ] as const;
 
 describe("API companion client", () => {
@@ -58,6 +92,11 @@ describe("API companion client", () => {
     // No browser/UI auth assets are involved.
     expect(client).not.toContain("storageState");
     expect(client).not.toContain("auth.setup");
+    expect(client).not.toContain("openspec-pw:companion-ci-auth-guard");
+    expect(client).not.toContain("openspec-pw:companion-ci-login-guard");
+    expect(client).toContain(
+      "API login in CI requires E2E_API_ROLES or explicit credentials",
+    );
   });
 
   it("uses E2E_API_BASE_URL and ignores the Web BASE_URL", () => {
@@ -111,6 +150,40 @@ describe("API companion client", () => {
     expect(api.auth).toBe("login");
     await api.login();
 
+    expect(calls[0].path).toBe("/api/auth/login");
+    expect(calls[0].options.data).toEqual({
+      username: "api-user",
+      password: "api-pass",
+    });
+  });
+
+  it("blocks the legacy Web pair in CI only for the rendered companion", async () => {
+    const companion = await loadRenderedCompanion();
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("E2E_AUTH_API", "/api/auth/login");
+    vi.stubEnv("E2E_USERNAME", "web-user");
+    vi.stubEnv("E2E_PASSWORD", "web-pass");
+    const { request, calls } = makeRequest();
+
+    const api = companion.createApiClient(request);
+    expect(api.auth).toBe("none");
+    expect(companion.hasConfiguredAuth()).toBe(false);
+    await expect(api.login()).rejects.toThrow(
+      /requires E2E_API_ROLES or explicit credentials/,
+    );
+    await expect(api.login({ username: "only" })).rejects.toThrow(
+      /requires E2E_API_ROLES or explicit credentials/,
+    );
+
+    vi.stubEnv(
+      "E2E_API_ROLES",
+      JSON.stringify({ admin: { token: "role-token" } }),
+    );
+    expect(companion.createApiClient(request, { role: "admin" }).auth).toBe(
+      "token",
+    );
+
+    await api.login({ username: "api-user", password: "api-pass" });
     expect(calls[0].path).toBe("/api/auth/login");
     expect(calls[0].options.data).toEqual({
       username: "api-user",

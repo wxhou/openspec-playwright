@@ -516,6 +516,32 @@ describe("stop-hook mode", () => {
     expect(lines.lines.join("\n")).toContain("already blocked");
   });
 
+  it("reports an invalid shape once, then honors stop_hook_active", async () => {
+    rmSync(join(root, "playwright.config.ts"));
+    rmSync(join(root, "tests/playwright"), { recursive: true, force: true });
+    write("tests/api/api-client.ts", "// openspec-pw:api-suite\n");
+    write("playwright.api.config.ts", "// openspec-pw:api-suite\n");
+
+    const exec = makeExec();
+    const first = capture();
+    const blocked = await gate(
+      "demo",
+      { hook: true, only: "lint" },
+      { cwd: root, exec, err: first.out, hookPayload: {} },
+    );
+    expect(blocked).toBe(2);
+    expect(first.lines.join("\n")).toContain("Invalid project shape");
+
+    const second = capture();
+    const released = await gate(
+      "demo",
+      { hook: true, only: "lint" },
+      { cwd: root, exec, err: second.out, hookPayload: { stop_hook_active: true } },
+    );
+    expect(released).toBe(0);
+    expect(second.lines.join("\n")).toContain("already blocked");
+  });
+
   it("blocks with exit 2 when the gate is red", async () => {
     const exec = makeExec({ "npm run lint": FAIL });
     const lines = capture();

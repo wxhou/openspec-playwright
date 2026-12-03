@@ -910,7 +910,13 @@ function runE2eSuites(
   repeatCount: number,
   strictFlake: boolean,
   deps: Required<Pick<GateDeps, "cwd" | "exec">>,
-): { result: CheckResult; flaky?: FlakyEntry[]; runDir?: string } {
+  deadlineAt: number | null = null,
+): {
+  result: CheckResult;
+  flaky?: FlakyEntry[];
+  runDir?: string;
+  deadlineReached?: boolean;
+} {
   if (planSet.error) {
     return {
       result: {
@@ -936,9 +942,15 @@ function runE2eSuites(
 
   const multi = planSet.suites.length > 1;
   let parentDir: string | undefined;
+  const suiteRunDirs = new Map<string, string>();
   if (multi && repeatCount > 0) {
     try {
       parentDir = createFlakeRunDir(deps.cwd);
+      for (const suite of planSet.suites) {
+        const suiteRunDir = join(parentDir, suite.id);
+        mkdirSync(suiteRunDir, { recursive: true });
+        suiteRunDirs.set(suite.id, suiteRunDir);
+      }
     } catch (err) {
       return {
         result: {
@@ -954,11 +966,23 @@ function runE2eSuites(
     }
   }
 
-  const parts: SuiteRunPart[] = planSet.suites.map((suite) => {
+  const parts: SuiteRunPart[] = [];
+  for (const suite of planSet.suites) {
+    if (deadlineAt !== null && Date.now() > deadlineAt) {
+      return {
+        deadlineReached: true,
+        result: {
+          name: "e2e",
+          status: "skipped",
+          exitCode: null,
+          durationMs: 0,
+          reason: "hook deadline reached",
+        },
+        runDir: parentDir,
+      };
+    }
     if (repeatCount > 0) {
-      const suiteRunDir =
-        parentDir === undefined ? undefined : join(parentDir, suite.id);
-      if (suiteRunDir) mkdirSync(suiteRunDir, { recursive: true });
+      const suiteRunDir = suiteRunDirs.get(suite.id);
       const repeated = runE2eWithRepeat(
         suite.plan,
         repeatCount,
@@ -966,15 +990,16 @@ function runE2eSuites(
         deps,
         suiteRunDir,
       );
-      return {
+      parts.push({
         label: suite.label,
         result: { ...repeated.result, name: "e2e" },
         flaky: repeated.flaky,
         runDir: repeated.runDir,
-      };
+      });
+      continue;
     }
     const result = runOne("e2e", suite.plan, deps);
-    return {
+    parts.push({
       label: suite.label,
       result: {
         ...result,
@@ -982,8 +1007,8 @@ function runE2eSuites(
         reason:
           multi && result.reason ? `${suite.label}: ${result.reason}` : result.reason,
       },
-    };
-  });
+    });
+  }
   return combineE2eParts(parts, parentDir);
 }
 
@@ -1222,13 +1247,8 @@ export async function gate(
 
   // Read-only commands report an invalid shape instead of scanning it as some
   // other target. Exit 2 = cannot decide, matching the gate's environment
-  // split (fix the project, not the code).
-  const shape = diagnoseProjectShape(cwd);
-  if (shape.invalid) {
-    err(`  gate: ${shape.invalid.message}`);
-    return 2;
-  }
-
+  // split (fix the project, not the code). The Stop-hook escape below runs
+  // first: an unfixable shape must not block every stop attempt.
   let hookFingerprint: string | null = null;
 
   if (hookMode) {
@@ -1237,6 +1257,15 @@ export async function gate(
       out("  gate(hook): already blocked once this turn — letting it stop");
       return 0;
     }
+  }
+
+  const shape = diagnoseProjectShape(cwd);
+  if (shape.invalid) {
+    err(`  gate: ${shape.invalid.message}`);
+    return 2;
+  }
+
+  if (hookMode) {
     hookFingerprint = worktreeFingerprint(exec, cwd);
     const cached = readHookCache(cwd);
     if (cached && cached.fingerprint === hookFingerprint) {
@@ -1310,7 +1339,12 @@ export async function gate(
         repeatCount,
         options.strictFlake === true,
         { cwd, exec },
+        deadlineAt,
       );
+      if (ran.deadlineReached) {
+        out("  gate(hook): deadline reached — not blocking the turn");
+        return 0;
+      }
       result = ran.result;
       flakyEntries = ran.flaky ?? [];
       flakeRunDir = ran.runDir;

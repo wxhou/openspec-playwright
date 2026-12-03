@@ -301,4 +301,30 @@ describe("API companion: fresh init, gate and coverage", () => {
     expect(change.testCount).toBe(2);
     expect(change.matchedScenarioCount).toBe(2);
   }, 60_000);
+
+  it("regenerates the API CI variant for an existing companion without --with-api", async () => {
+    const initDeps = {
+      homeDir: join(root, "home"),
+      isTTY: false,
+      stdinIsTTY: false,
+    };
+    await init(
+      { tools: "none", withApi: true, ci: true, autoPipeline: true },
+      initDeps,
+    );
+    const standard = join(root, ".github", "workflows", "openspec-pw.yml");
+    const pipeline = join(root, ".github", "workflows", "openspec-auto.yml");
+    expect(readFileSync(standard, "utf-8")).toContain("Run API E2E tests");
+    expect(readFileSync(pipeline, "utf-8")).toContain("E2E_API_SERVER_COMMAND");
+
+    rmSync(standard);
+    rmSync(pipeline);
+
+    await init(
+      { tools: "none", frontend: true, ci: true, autoPipeline: true },
+      initDeps,
+    );
+    expect(readFileSync(standard, "utf-8")).toContain("Run API E2E tests");
+    expect(readFileSync(pipeline, "utf-8")).toContain("E2E_API_SERVER_COMMAND");
+  }, 60_000);
 });

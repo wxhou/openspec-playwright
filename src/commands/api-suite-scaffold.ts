@@ -159,8 +159,27 @@ export function initWithApiGate(
   return { action: "proceed" };
 }
 
-/** Companion client: the API-only marker becomes the companion marker and no
- * Web `BASE_URL` fallback survives. */
+const COMPANION_CI_AUTH_GUARD_MARKER = "  // openspec-pw:companion-ci-auth-guard";
+const COMPANION_CI_AUTH_GUARD = [
+  "  // In CI the legacy Web pair is not an API credential; use API roles/token.",
+  "  if (process.env.CI?.trim()) return { mode: 'none' };",
+].join("\n");
+const COMPANION_CI_LOGIN_GUARD_MARKER =
+  "  // openspec-pw:companion-ci-login-guard";
+const COMPANION_CI_LOGIN_GUARD = [
+  "  // CI must not fall back to the legacy Web pair; pass explicit credentials or use a role.",
+  "  if (",
+  "    (credentials.username === undefined || credentials.password === undefined) &&",
+  "    process.env.CI?.trim()",
+  "  ) {",
+  "    throw new Error(",
+  "      'API login in CI requires E2E_API_ROLES or explicit credentials',",
+  "    );",
+  "  }",
+].join("\n");
+
+/** Companion client: the API-only marker becomes the companion marker, no
+ * Web `BASE_URL` fallback survives, and CI ignores the legacy Web auth pair. */
 export function renderCompanionClient(template: string): string {
   return template
     .replace(API_TARGET_MARKER_LINE, `// ${API_SUITE_MARKER}`)
@@ -168,7 +187,9 @@ export function renderCompanionClient(template: string): string {
     .replace(
       CLIENT_BASE_URL_LINE,
       `options.baseURL ?? process.env.${API_SUITE_BASE_URL_ENV}?.trim() ?? ''`,
-    );
+    )
+    .replace(COMPANION_CI_AUTH_GUARD_MARKER, COMPANION_CI_AUTH_GUARD)
+    .replace(COMPANION_CI_LOGIN_GUARD_MARKER, COMPANION_CI_LOGIN_GUARD);
 }
 
 /** Companion seed: fail before any request when neither API origin variable is set. */
@@ -373,21 +394,6 @@ export function syncApiSuiteTemplates(
   ensureCompanionPackageScript(projectRoot);
 }
 
-/** Is the companion README still the pristine generated file? */
-export function isPristineCompanionReadme(projectRoot: string): boolean {
-  const dest = join(projectRoot, API_SUITE_ROOT, "README.md");
-  const pristine = readIfExists(dest);
-  if (pristine === null) return false;
-  try {
-    return (
-      normalizeEol(pristine) ===
-      normalizeEol(readFileSync(README_TEMPLATE, "utf-8"))
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function printApiSuiteNextSteps(): void {
   console.log(
     chalk.gray(
@@ -445,7 +451,7 @@ export function printWorkflowMigrationHint(projectRoot: string): void {
       if (!readFileSync(pipeline, "utf-8").includes(API_SUITE_BASE_URL_ENV)) {
         console.log(
           chalk.yellow(
-            "  ⚠ Existing auto-pipeline has no API env — add E2E_API_SERVER_COMMAND at the agent job and E2E_API_BASE_URL / E2E_API_PORT / E2E_API_TOKEN / E2E_API_ROLES to its Gate step.",
+            "  ⚠ Existing auto-pipeline has no API env — add E2E_API_SERVER_COMMAND at the agent job and E2E_API_BASE_URL / E2E_API_PORT / E2E_API_TOKEN / E2E_API_ROLES / E2E_AUTH_API to its Generate E2E tests and Gate steps.",
           ),
         );
       }

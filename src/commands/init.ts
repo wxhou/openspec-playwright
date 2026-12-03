@@ -91,6 +91,7 @@ import {
   detectMiniProgramSignal,
   resolveTemplateTarget,
   hasTargetScaffold,
+  hasApiCompanion,
   resolveBuildCommand,
   renderWorkflowTemplate,
   type TemplateTarget,
@@ -1087,17 +1088,21 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     ruleFiles: options.ruleFiles,
   });
 
+  // A companion already on disk needs its CI variant even when this refresh
+  // did not pass --with-api.
+  const withApiCompanion = withApi || hasApiCompanion(projectRoot);
+
   // 7b. Generate GitHub Actions workflow (if --ci; frontend mode only —
   // the workflow runs Playwright, which minimal-mode projects don't have)
   if (options.ci && mode === "frontend") {
     console.log(chalk.blue("\n─── Generating CI Workflow ───"));
-    await generateGithubWorkflow(projectRoot, target, withApi);
+    await generateGithubWorkflow(projectRoot, target, withApiCompanion);
   }
 
   // 7c. Autonomous pipeline workflow (opt-in; never overwritten)
   if (options.autoPipeline) {
     console.log(chalk.blue("\n─── Generating Auto Pipeline ───"));
-    const pipeline = generateAutoPipeline(projectRoot, target, withApi);
+    const pipeline = generateAutoPipeline(projectRoot, target, withApiCompanion);
     if ("error" in pipeline) {
       console.log(chalk.yellow(`  ⚠ ${pipeline.error}`));
     } else if (pipeline.status === "exists") {

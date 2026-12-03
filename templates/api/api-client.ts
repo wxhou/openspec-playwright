@@ -168,6 +168,7 @@ function resolveAuth(role: string | undefined): ResolvedAuth {
 
   const token = process.env.E2E_API_TOKEN?.trim();
   if (token) return { mode: 'token', token };
+  // openspec-pw:companion-ci-auth-guard
   const endpoint = process.env.E2E_AUTH_API?.trim();
   const username = process.env.E2E_USERNAME?.trim();
   const password = process.env.E2E_PASSWORD;
@@ -220,6 +221,7 @@ function resolveLogin(
     return { endpoint, username, password };
   }
 
+  // openspec-pw:companion-ci-login-guard
   const endpoint = credentials.endpoint ?? process.env.E2E_AUTH_API;
   const username = credentials.username ?? process.env.E2E_USERNAME;
   const password = credentials.password ?? process.env.E2E_PASSWORD;

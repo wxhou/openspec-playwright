@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `update` / `doctor` / `remove` 识别 companion：`update` 回填缺失配置并对漂移告警，`doctor` 报告两个 origin（API 未设置仅为信息项），`remove` 保留 `tests/api/**` 与配置
 - CI 与自动流水线生成 companion 变体：标准 workflow 在浏览器安装前插入隔离 env 的 API 步骤，自动流水线在 agent 作业级加 `E2E_API_SERVER_COMMAND`、E2E 步骤加 API env，静态 gate 作业保持无凭据
 
+### Fixed
+- API-only 目标在 CI 下保留 `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD` 登录；该回退只在 companion 渲染的客户端于 CI 中禁用（`login()` 同样受控）
+- 已有 companion 的项目运行 `init --ci` / `init --auto-pipeline` 时按磁盘形态生成 API CI 变体
+- `gate --hook` 在项目形态无效时仍遵守 `stop_hook_active`；e2e 两套件之间检查 deadline，避免超出 hook 超时
+- `flake` 的超时提升发现项在多套件项目中保留 `api:` / `web:` 前缀
+- `gate --repeat` 的逐套件 flake 目录创建失败转为 `error` 检查，不再抛异常
+
+### Docs
+- README 修正 companion CI 的生成指引（`add api` 打印待粘贴步骤）、`--api` 冲突清单与 CI 鉴权说明
+- api-suite spec 补齐 `E2E_API_PORT`；auto-pipeline 迁移提示要求 Generate E2E tests 与 Gate 两个步骤
+
+### Internal
+- 删除未使用的 companion README 检查导出
+
 ## [0.3.127] - 2026-12-01
 
 ### Added

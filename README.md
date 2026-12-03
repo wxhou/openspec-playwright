@@ -226,7 +226,9 @@ project is not treated as an API target.
   reuses the test's request-context cookies. `E2E_API_ROLES` is a JSON map of
   role names to `{ token }` or `{ username, password, endpoint? }`;
   `createApiClient(request, { role })` selects one, no role uses `default` then
-  the single-role variables, and `api.auth` reports `token` / `login` / `none`.
+  the single-role variables; in a Web + API companion, CI ignores that legacy
+  pair (use `E2E_API_ROLES` or `E2E_API_TOKEN`), and `api.auth` reports
+  `token` / `login` / `none`.
   Give each role its own `APIRequestContext` so cookies never cross roles.
   Credentials are never written to disk; without them tests run unauthenticated.
 - **Lifecycle**: `doctor` exempts Chromium, Playwright MCP, editor and agent
@@ -242,10 +244,10 @@ project is not treated as an API target.
   on the static gate job. `remove` keeps the config, client and tests and only
   deletes an untouched README.
 - **Not included**: OpenAPI schema/contract validation or Python/Go test
-  templates. `--api` cannot be combined with `--miniprogram`, `--no-frontend`
-  or `--agents`, and an existing Web/mini scaffold is refused with a migration
-  hint; use `add api` / `init --with-api` when a Web project also needs the API
-  suite.
+  templates. `--api` cannot be combined with `--miniprogram`,
+  `--no-miniprogram`, `--no-frontend` or `--agents`, and an existing Web/mini
+  scaffold is refused with a migration hint; use `add api` / `init --with-api`
+  when a Web project also needs the API suite.
 
 ```bash
 openspec-pw init --api
@@ -331,7 +333,7 @@ openspec-pw remove        # Remove integration (--all scans home + Windows drive
 
 **Stop hook.** `init --hook` installs a Claude Code Stop hook that runs `gate --hook`: `static` (default) or `full` (adds flake and e2e — use it only once the change's E2E tests exist). A red gate exits 2, so the agent keeps working instead of claiming done. `--no-hook` or `remove` takes it out; your own hooks are untouched.
 
-**Autonomous pipeline.** `init --auto-pipeline` writes `.github/workflows/openspec-auto.yml` once and never overwrites it. Every pull request runs `gate` only — mark that job a **required status check** — while an `openspec:auto` label or manual dispatch starts the headless agent (apply → static gate → generate E2E → full gate) and opens the PR. Required secret: `ANTHROPIC_API_KEY`; authenticated apps also need `E2E_USERNAME` / `E2E_PASSWORD` secrets and the `E2E_AUTH_*` variables. For API projects `--api --auto-pipeline` generates the same two jobs without browser installs: `E2E_SERVER_COMMAND` sits at the agent-job level, `BASE_URL` (secret) and optional `E2E_API_TOKEN` / `E2E_API_ROLES` stay on the E2E steps, and a repo without a lockfile installs with `npm install` and no npm cache. `--with-api` renders the companion variant: `init --with-api --ci` inserts an API step before the browser install that carries only the API origin/auth variables (no Web `E2E_USERNAME` / `E2E_PASSWORD`), leaves the doctor step informational and uploads both result directories; `init --with-api --auto-pipeline` puts `E2E_API_SERVER_COMMAND` at the agent-job level, adds the API env to both E2E steps and keeps the static gate job credential-free. Stages run cheapest-first; apply is judged by `openspec list --json` task counts, and the final verify pass is advisory. Because CI checks out the repository, `openspec/` must stay committed in pipeline projects. Delete an existing workflow and re-run init to pick up the API variant.
+**Autonomous pipeline.** `init --auto-pipeline` writes `.github/workflows/openspec-auto.yml` once and never overwrites it. Every pull request runs `gate` only — mark that job a **required status check** — while an `openspec:auto` label or manual dispatch starts the headless agent (apply → static gate → generate E2E → full gate) and opens the PR. Required secret: `ANTHROPIC_API_KEY`; authenticated apps also need `E2E_USERNAME` / `E2E_PASSWORD` secrets and the `E2E_AUTH_*` variables. For API projects `--api --auto-pipeline` generates the same two jobs without browser installs: `E2E_SERVER_COMMAND` sits at the agent-job level, `BASE_URL` (secret) and optional `E2E_API_TOKEN` / `E2E_API_ROLES` stay on the E2E steps, and a repo without a lockfile installs with `npm install` and no npm cache. `--with-api` renders the companion variant: `init --with-api --ci` inserts an API step before the browser install that carries only the API origin/auth variables (no Web `E2E_USERNAME` / `E2E_PASSWORD`), leaves the doctor step informational and uploads both result directories; `init --with-api --auto-pipeline` puts `E2E_API_SERVER_COMMAND` at the agent-job level, adds the API env to both E2E steps and keeps the static gate job credential-free. Stages run cheapest-first; apply is judged by `openspec list --json` task counts, and the final verify pass is advisory. Because CI checks out the repository, `openspec/` must stay committed in pipeline projects. Generated workflows are never overwritten: after `add api`, paste the API step or env it prints into the existing workflow.
 
 ## How It Works
 

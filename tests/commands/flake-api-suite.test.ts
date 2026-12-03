@@ -88,6 +88,31 @@ describe("flake across Web and API suites", () => {
     ]);
   });
 
+  it("labels timeout increases with their suite", async () => {
+    addWebSuite(root);
+    addApiCompanion(root);
+    vi.mocked(spawnSync).mockReturnValue({
+      status: 0,
+      stdout: [
+        "--- a/tests/api/changes/demo/api.spec.ts",
+        "+++ b/tests/api/changes/demo/api.spec.ts",
+        "@@ -1,1 +1,1 @@",
+        "-  timeout: 5000",
+        "+  timeout: 30000",
+      ].join("\n"),
+      stderr: "",
+    } as never);
+    const { lines } = capture();
+
+    await flake(undefined, { json: true });
+
+    const report = reportOf(lines);
+    const timeout = report.findings.find(
+      (f) => f.pattern === "timeout-increase",
+    );
+    expect(timeout?.file).toBe("api: changes/demo/api.spec.ts");
+  });
+
   it("keeps the Web-only report paths unchanged", async () => {
     addWebSuite(root);
     const { lines } = capture();

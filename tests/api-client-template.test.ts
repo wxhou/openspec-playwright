@@ -43,6 +43,7 @@ const ENV_KEYS = [
   "E2E_USERNAME",
   "E2E_PASSWORD",
   "BASE_URL",
+  "CI",
 ] as const;
 
 describe("api-client template roles", () => {
@@ -151,6 +152,25 @@ describe("api-client template roles", () => {
   });
 
   it("keeps the legacy login path when E2E_API_ROLES is unset", async () => {
+    vi.stubEnv("E2E_AUTH_API", "/legacy-login");
+    vi.stubEnv("E2E_USERNAME", "legacy-user");
+    vi.stubEnv("E2E_PASSWORD", "legacy-pass");
+    const { request, calls } = makeRequest();
+
+    const api = createApiClient(request);
+    expect(api.auth).toBe("login");
+    expect(hasConfiguredAuth()).toBe(true);
+    await api.login();
+
+    expect(calls[0].path).toBe("/legacy-login");
+    expect(calls[0].options.data).toEqual({
+      username: "legacy-user",
+      password: "legacy-pass",
+    });
+  });
+
+  it("keeps the legacy Web login pair in CI for the API-only target", async () => {
+    vi.stubEnv("CI", "true");
     vi.stubEnv("E2E_AUTH_API", "/legacy-login");
     vi.stubEnv("E2E_USERNAME", "legacy-user");
     vi.stubEnv("E2E_PASSWORD", "legacy-pass");
