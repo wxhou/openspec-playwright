@@ -21,8 +21,12 @@ function cancelled(): Error {
 const CLEAN = { interactive: true, hasScaffold: false };
 
 describe("choiceToTargetMode", () => {
-  it("maps the four choices to target + mode", () => {
+  it("maps the five choices to target + mode", () => {
     expect(choiceToTargetMode("web")).toEqual({ target: "web", mode: "frontend" });
+    expect(choiceToTargetMode("web-api")).toEqual({
+      target: "web",
+      mode: "frontend",
+    });
     expect(choiceToTargetMode("api")).toEqual({ target: "api", mode: "frontend" });
     expect(choiceToTargetMode("miniprogram")).toEqual({
       target: "miniprogram",
@@ -65,9 +69,8 @@ describe("disabled options", () => {
     });
   });
 
-  it("disables API and the general option under --auto-pipeline", () => {
+  it("keeps API available and disables the general option under --auto-pipeline", () => {
     expect(reasons({ autoPipeline: true })).toEqual({
-      api: "--auto-pipeline does not support the API target",
       minimal: "--auto-pipeline runs Playwright tests",
     });
   });
@@ -86,6 +89,17 @@ describe("disabled options", () => {
 
   it("keeps API available under --ci", () => {
     expect(targetChoiceDisabled("api", { ci: true })).toBeNull();
+  });
+
+  it("keeps Web + API available under --agents, --ci and --auto-pipeline", () => {
+    expect(targetChoiceDisabled("web-api", { agents: true })).toBeNull();
+    expect(targetChoiceDisabled("web-api", { ci: true })).toBeNull();
+    expect(targetChoiceDisabled("web-api", { autoPipeline: true })).toBeNull();
+  });
+
+  it("offers five choices with Web + API before API", () => {
+    const values = buildTargetChoices({}).map((choice) => choice.value);
+    expect(values).toEqual(["web", "web-api", "api", "miniprogram", "minimal"]);
   });
 });
 
@@ -124,6 +138,10 @@ describe("shouldPromptTarget", () => {
 
   it("skips with --no-frontend", () => {
     expect(shouldPromptTarget({ ...CLEAN, options: { frontend: false } })).toBe(false);
+  });
+
+  it("skips with --with-api (five-choice menu is not shown)", () => {
+    expect(shouldPromptTarget({ ...CLEAN, options: { withApi: true } })).toBe(false);
   });
 
   it("skips when a target scaffold exists", () => {
@@ -272,8 +290,8 @@ describe("resolveTargetSelection", () => {
 });
 
 describe("isTargetChoice", () => {
-  it("accepts the four options and rejects everything else", () => {
-    for (const value of ["web", "api", "miniprogram", "minimal"]) {
+  it("accepts the five options and rejects everything else", () => {
+    for (const value of ["web", "web-api", "api", "miniprogram", "minimal"]) {
       expect(isTargetChoice(value)).toBe(true);
     }
     expect(isTargetChoice("bogus")).toBe(false);

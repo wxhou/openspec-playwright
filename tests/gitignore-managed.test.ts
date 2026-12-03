@@ -77,6 +77,7 @@ describe("findUncoveredManagedPaths", () => {
   it("is existence-independent: non-existent paths count as uncovered (review B1)", () => {
     const uncovered = findUncoveredManagedPaths(projectRoot);
     expect(uncovered).toContain("tests/playwright/test-results/"); // not on disk yet
+    expect(uncovered).toContain("tests/api/test-results/");
     expect(uncovered).toContain("tests/playwright/credentials.yaml.bak");
     expect(uncovered).toHaveLength(MANAGED_GITIGNORE_PATHS.length);
   });
@@ -91,6 +92,7 @@ describe("ensureGitignoreEntries", () => {
     const content = readFileSync(join(projectRoot, ".gitignore"), "utf-8");
     expect(content).toContain(GITIGNORE_BLOCK_BEGIN);
     expect(content).toContain("tests/playwright/test-results/");
+    expect(content).toContain("tests/api/test-results/");
     expect(content).toContain(GITIGNORE_BLOCK_END);
   });
 
@@ -553,7 +555,7 @@ describe("managed gitignore coverage for OpenCode JSONC config", () => {
   it("manages opencode.json and opencode.jsonc with the same standing", () => {
     expect(MANAGED_GITIGNORE_PATHS).toContain("opencode.json");
     expect(MANAGED_GITIGNORE_PATHS).toContain("opencode.jsonc");
-    expect(MANAGED_GITIGNORE_PATHS.length).toBe(40);
+    expect(MANAGED_GITIGNORE_PATHS.length).toBe(41);
     // Editor territories are ignored whole; Roo/Trae keep single-file entries
     // because their rule copies must stay committable under --no-rule-files.
     expect(MANAGED_GITIGNORE_PATHS).toEqual(

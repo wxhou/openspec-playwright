@@ -5,7 +5,7 @@
  */
 import type { TemplateTarget } from "../shared/index.js";
 
-export type TargetChoice = "web" | "api" | "miniprogram" | "minimal";
+export type TargetChoice = "web" | "web-api" | "api" | "miniprogram" | "minimal";
 export type InitMode = "frontend" | "minimal";
 
 export interface TargetMenuChoice {
@@ -22,6 +22,8 @@ export interface TargetMenuOptions {
   miniprogram?: boolean;
   /** `--frontend` / `--no-frontend` */
   frontend?: boolean;
+  /** `--with-api` (fresh Web + companion; no menu) */
+  withApi?: boolean;
   agents?: boolean;
   autoPipeline?: boolean;
   ci?: boolean;
@@ -47,6 +49,11 @@ const CHOICES: readonly {
     value: "web",
     label: "Web",
     description: "Full browser scaffold: seed, Page Objects, auth setup, config",
+  },
+  {
+    value: "web-api",
+    label: "Web + API",
+    description: "Web scaffold plus an additive browserless API companion suite",
   },
   {
     value: "api",
@@ -75,7 +82,6 @@ export function targetChoiceDisabled(
 ): string | null {
   if (choice === "api") {
     if (options.agents) return "--agents needs the browser MCP";
-    if (options.autoPipeline) return "--auto-pipeline does not support the API target";
   }
   if (choice === "minimal") {
     if (options.frontend) return "--frontend forces frontend mode";
@@ -99,6 +105,7 @@ export function choiceToTargetMode(choice: TargetChoice): {
   mode: InitMode;
 } {
   if (choice === "minimal") return { target: "web", mode: "minimal" };
+  if (choice === "web-api") return { target: "web", mode: "frontend" };
   return { target: choice, mode: "frontend" };
 }
 
@@ -133,6 +140,7 @@ export function shouldPromptTarget(args: {
 }): boolean {
   return (
     args.interactive &&
+    args.options.withApi !== true &&
     args.options.api !== true &&
     args.options.miniprogram === undefined &&
     args.options.frontend !== false &&

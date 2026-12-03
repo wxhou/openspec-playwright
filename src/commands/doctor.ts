@@ -39,6 +39,7 @@ import {
   openSpecCliStatus,
 } from "../shared/openspec-version.js";
 import { hasRuleFileMarkers, wrapperRulesFile, fullRulesFile, wrapperHasMarkers } from "./editors/project-rules.js";
+import { companionDoctorChecks, invalidShapeChecks } from "./doctor-api-suite.js";
 
 /** One line describing how the API target's server is provided. */
 function apiStartupMessage(startup: ApiStartup): string {
@@ -108,6 +109,11 @@ const OPTIONAL_NAMES = new Set([
   "lint-ruff-cli",
   "lint-pylint-cli",
   "vendored-agents-mcp",
+  "api-suite-client",
+  "api-suite-config",
+  "api-suite-origin",
+  "api-suite-origin-url",
+  "api-suite-web-origin-isolation",
 ]);
 
 // Per-editor optional checks can't be enumerated by exact name — match
@@ -1186,6 +1192,9 @@ export async function doctor(options: DoctorOptions = {}) {
         : `${reachable.message} (diagnostic only; Playwright webServer may start it)`,
     });
   }
+
+  // Web + API companion rows (informational; absent for plain Web projects).
+  checks.push(...companionDoctorChecks(projectRoot), ...invalidShapeChecks(projectRoot));
 
   // Lint — swallow-error checklist coverage (lint-guidelines capability).
   // Semantic-first: ESLint's own resolver (`--print-config`) and ruff's

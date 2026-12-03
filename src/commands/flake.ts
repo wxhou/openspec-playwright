@@ -1,7 +1,12 @@
 import { readFileSync, existsSync } from "fs";
-import { join, relative } from "path";
+import { join, relative, sep } from "path";
 import chalk from "chalk";
-import { SHARED_FILE_NAMES } from "../shared/index.js";
+import {
+  API_SUITE_ROOT,
+  SHARED_FILE_NAMES,
+  WEB_SUITE_ROOT,
+  diagnoseProjectShape,
+} from "../shared/index.js";
 import { spawnSync } from "../shared/exec.js";
 import { collectSpecFiles } from "./coverage.js";
 
@@ -28,9 +33,22 @@ export async function flake(
   options?: { json?: boolean; gate?: string },
 ) {
   const projectRoot = process.cwd();
-  const testsDir = join(projectRoot, "tests", "playwright");
+  const shapeReport = diagnoseProjectShape(projectRoot);
+  if (shapeReport.invalid) {
+    console.error(chalk.red(`\n  ✗ ${shapeReport.invalid.message}\n`));
+    process.exitCode = 2;
+    return;
+  }
+  const shape = shapeReport.shape;
+  const testsDir = join(projectRoot, WEB_SUITE_ROOT);
+  const apiDir = join(projectRoot, API_SUITE_ROOT);
+  const roots: Array<{ layer: "web" | "api"; dir: string }> = [];
+  if (existsSync(testsDir)) roots.push({ layer: "web", dir: testsDir });
+  if (shape.apiCompanion && existsSync(apiDir)) {
+    roots.push({ layer: "api", dir: apiDir });
+  }
 
-  if (!existsSync(testsDir)) {
+  if (roots.length === 0) {
     console.log(
       chalk.yellow("  tests/playwright/ not found. Run `openspec-pw init` first.\n"),
     );
@@ -40,16 +58,21 @@ export async function flake(
   console.log(chalk.blue("\n🔍 OpenSpec Playwright: Flake Detection\n"));
 
   // Scope filtering
-  let specFiles: string[];
+  let scanned: Array<{ file: string; root: { layer: "web" | "api"; dir: string } }>;
   if (changeName) {
-    const changeTestDir = join(testsDir, "changes", changeName);
-    if (!existsSync(changeTestDir)) {
+    scanned = roots.flatMap((root) => {
+      const changeTestDir = join(root.dir, "changes", changeName);
+      if (!existsSync(changeTestDir)) return [];
+      return collectSpecFiles(changeTestDir).map((file) => ({ file, root }));
+    });
+    if (scanned.length === 0) {
       console.log(chalk.yellow(`  No tests found for change "${changeName}".\n`));
       return;
     }
-    specFiles = collectSpecFiles(changeTestDir);
   } else {
-    specFiles = collectSpecFiles(testsDir);
+    scanned = roots.flatMap((root) =>
+      collectSpecFiles(root.dir).map((file) => ({ file, root })),
+    );
   }
 
   // Filter out shared files
@@ -59,12 +82,12 @@ export async function flake(
     "global.teardown.ts",
     "seed.spec.ts",
   ]);
-  specFiles = specFiles.filter((f) => {
-    const name = f.split("/").pop() ?? "";
+  scanned = scanned.filter(({ file }) => {
+    const name = file.split(sep).pop() ?? "";
     return !SHARED_FILES.has(name);
   });
 
-  if (specFiles.length === 0) {
+  if (scanned.length === 0) {
     console.log(chalk.yellow("  No spec files found to analyze.\n"));
     return;
   }
@@ -74,9 +97,11 @@ export async function flake(
 
   // Run all detectors
   const findings: FlakeFinding[] = [];
-  for (const file of specFiles) {
+  const multi = roots.length > 1;
+  for (const { file, root } of scanned) {
     const content = readFileSync(file, "utf-8");
-    const relPath = file.replace(testsDir + "/", "");
+    const rel = relative(root.dir, file).split(sep).join("/");
+    const relPath = multi ? `${root.layer}: ${rel}` : rel;
     findings.push(...detectNetworkIdle(content, relPath));
     findings.push(...detectRouteAfterGoto(content, relPath));
     findings.push(...detectStorageLeakage(content, relPath, configHasStorageState));
@@ -86,17 +111,26 @@ export async function flake(
   // Timeout increases need a baseline, so they come from the diff rather than
   // the file. Raising a timeout turns a failing test green without fixing the
   // race that failed it.
-  const diff = spawnSync("git", ["diff", "-U0", "HEAD", "--", "tests/playwright"], {
+  const diffScope = roots.map((root) =>
+    relative(projectRoot, root.dir).replace(/\\/g, "/"),
+  );
+  const diff = spawnSync("git", ["diff", "-U0", "HEAD", "--", ...diffScope], {
     cwd: projectRoot,
     encoding: "utf-8",
     timeout: 30_000,
   });
   if (diff.status === 0) {
-    const scope = specFiles.map((f) => relative(projectRoot, f).replace(/\\/g, "/"));
+    const scope = scanned.map(({ file }) => relative(projectRoot, file).replace(/\\/g, "/"));
     for (const t of parseTimeoutIncreases(String(diff.stdout ?? ""), scope)) {
+      const relFile = t.file.replace(/^tests\/(?:playwright|api)\//, "");
+      const layer = t.file.startsWith("tests/api/")
+        ? "api"
+        : t.file.startsWith("tests/playwright/")
+          ? "web"
+          : undefined;
       findings.push({
         pattern: "timeout-increase",
-        file: t.file.replace(/^tests\/playwright\//, ""),
+        file: multi && layer ? `${layer}: ${relFile}` : relFile,
         line: t.line,
         severity: "medium",
         message: `timeout ${t.from} → ${t.to}: a longer timeout hides the failure instead of fixing it`,

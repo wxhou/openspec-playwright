@@ -68,6 +68,10 @@ program
     "generate a browserless API-target scaffold (Playwright request fixture) instead of the web scaffold",
   )
   .option(
+    "--with-api",
+    "generate a fresh Web scaffold plus the additive browserless API companion suite",
+  )
+  .option(
     "--rule-files",
     "install per-editor rules copies (GEMINI.md, CLAUDE.md wrapper, …); default follows the recorded opt-out",
   )
@@ -109,15 +113,24 @@ program
         "--miniprogram",
         "--no-miniprogram",
         "--no-frontend",
-        "--auto-pipeline",
         "--agents",
       ].some((flag) => argv.includes(flag));
-    if (bothMini || miniNoFrontend || apiConflict) {
+    const withApiConflict =
+      argv.includes("--with-api") &&
+      [
+        "--api",
+        "--miniprogram",
+        "--no-miniprogram",
+        "--no-frontend",
+      ].some((flag) => argv.includes(flag));
+    if (bothMini || miniNoFrontend || apiConflict || withApiConflict) {
       console.error(
         chalk.red(
-          apiConflict
-            ? "\n  ✗ Conflicting flags: --api cannot be combined with --miniprogram, --no-miniprogram, --no-frontend, --auto-pipeline or --agents.\n"
-            : "\n  ✗ Conflicting flags: use either --miniprogram or --no-miniprogram, and do not combine --miniprogram with --no-frontend.\n",
+          withApiConflict
+            ? "\n  ✗ Conflicting flags: --with-api cannot be combined with --api, --miniprogram, --no-miniprogram or --no-frontend.\n"
+            : apiConflict
+              ? "\n  ✗ Conflicting flags: --api cannot be combined with --miniprogram, --no-miniprogram, --no-frontend or --agents.\n"
+              : "\n  ✗ Conflicting flags: use either --miniprogram or --no-miniprogram, and do not combine --miniprogram with --no-frontend.\n",
         ),
       );
       process.exit(2);
@@ -148,6 +161,25 @@ program
       console.error(chalk.red(`\n  ✗ ${(err as Error).message}\n`));
       process.exit(1);
     }
+    await checkForUpdate(pkg.version);
+  });
+
+program
+  .command("add")
+  .description("Add an optional test suite to an existing project")
+  .argument("<target>", "suite to add (currently: api)")
+  .action(async (target: string) => {
+    if (target !== "api") {
+      console.error(
+        chalk.red(
+          `\n  ✗ Unknown suite "${target}". Available suites: api (openspec-pw add api).\n`,
+        ),
+      );
+      process.exit(1);
+    }
+    const { addApiSuite } = await import("./commands/add-api-suite.js");
+    const { checkForUpdate } = await import("./shared/version-check.js");
+    process.exitCode = await addApiSuite();
     await checkForUpdate(pkg.version);
   });
 

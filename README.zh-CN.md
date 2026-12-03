@@ -170,7 +170,7 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 - **小程序** — wxa-runner 小程序自动化脚手架。
 - **通用（仅规范）** — 只生成 `tests/README.md` 与规范，不生成 Playwright 目标脚手架。
 
-非 TTY 运行、传入 `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`，或已存在 Web/API/小程序脚手架时跳过菜单。当前运行无法使用的选项会禁用并显示原因：`--agents` / `--auto-pipeline` 下禁用 API，`--frontend` / `--ci` / `--auto-pipeline` 下禁用通用（仅规范）。Ctrl+C 在写入任何文件前取消；菜单选择在 Summary 的依据行显示为 `selected`。
+非 TTY 运行、传入 `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`，或已存在 Web/API/小程序脚手架时跳过菜单。当前运行无法使用的选项会禁用并显示原因：`--agents` 下禁用 API，`--frontend` / `--ci` / `--auto-pipeline` 下禁用通用（仅规范）。Ctrl+C 在写入任何文件前取消；菜单选择在 Summary 的依据行显示为 `selected`。
 
 ### 小程序目标
 
@@ -188,9 +188,9 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 
 - **脚手架**：`playwright.config.ts`（无浏览器 project，读取 `BASE_URL`/`PORT`）、`seed.spec.ts`、`api-client.ts`（GET/POST/PUT/PATCH/DELETE 封装与 API 登录）、共享的 `test-data.ts`，以及 API 版 `tests/playwright/README.md`。不生成 `BasePage`、`auth.setup.ts`、`credentials.yaml`、test-plan 或 app-knowledge。仓库没有 `package.json` 时生成最小清单（`@playwright/test` + `npm run test:api`），已有清单不修改，缺少该脚本时后续步骤提示 `npx playwright test`。
 - **服务启动**：`BASE_URL` 非空 → 外部服务，不生成 `webServer`；否则在配置所在目录运行 `E2E_SERVER_COMMAND`（任意 shell 命令）；否则从配置所在目录向上查找最近一个带 `start`/`serve`/`dev` 脚本的 `package.json` 并在其目录运行；都没有则自行启动。生成的配置按自身目录解析路径，`--config` 在任意 cwd 下都有效。本地模式以端口接受连接为就绪条件（根路径 404 也算就绪）并传入 `PORT`——命令必须监听该端口。
-- **鉴权**：设置 `E2E_API_TOKEN` 时作为 bearer token 附加；也可设置 `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD`，通过 API 登录并在当前测试的 request context 内复用 cookie。凭据不落盘；都未设置时以未鉴权请求运行。
-- **生命周期**：`doctor` 豁免 Chromium、Playwright MCP、编辑器与 agents 检查，并按同一启动矩阵报告；生成的 CI 跳过 `playwright install`，`BASE_URL`（secret）只注入 doctor 与测试步骤、`E2E_SERVER_COMMAND`（仓库变量）在 job 级，两个步骤结论一致且 secret 不会进入安装脚本可读的环境，仓库无 lockfile 时用 `npm install`；`remove` 保留配置、客户端与测试，仅删除未被修改的 README。
-- **不包含**：OpenAPI schema/契约校验、多角色鉴权、Python/Go 测试模板，或同一项目同时生成 UI 与 API 两套脚手架。`--api` 不能与 `--miniprogram`、`--no-frontend`、`--auto-pipeline` 或 `--agents` 组合；已有 Web/小程序脚手架会停止并给出迁移提示。
+- **鉴权**：设置 `E2E_API_TOKEN` 时作为 bearer token 附加；也可设置 `E2E_AUTH_API` + `E2E_USERNAME` / `E2E_PASSWORD`，通过 API 登录并在当前测试的 request context 内复用 cookie。`E2E_API_ROLES` 是角色名到 `{ token }` 或 `{ username, password, endpoint? }` 的 JSON 映射；`createApiClient(request, { role })` 选择角色，未指定时使用 `default`，再回退单角色变量；`api.auth` 报告 `token` / `login` / `none`。每个角色使用独立的 `APIRequestContext`，避免 cookie 跨角色串用。凭据不落盘；都未设置时以未鉴权请求运行。
+- **生命周期**：`doctor` 豁免 Chromium、Playwright MCP、编辑器与 agents 检查，并按同一启动矩阵报告；生成的 CI 跳过 `playwright install`，`BASE_URL`（secret）只注入 doctor 与测试步骤、`E2E_SERVER_COMMAND`（仓库变量）在 job 级，两个步骤结论一致且 secret 不会进入安装脚本可读的环境，仓库无 lockfile 时用 `npm install`；`E2E_API_ROLES` 与 `E2E_API_TOKEN` 只留在测试步骤，不进入安装或 doctor 步骤。自动流水线变体按同一原则分作业处理：两个作业都不装浏览器，`E2E_SERVER_COMMAND` 在 agent 作业级，`BASE_URL` / `E2E_API_TOKEN` / `E2E_API_ROLES` 只在 E2E 步骤级，静态 gate 作业不含 E2E 凭据。`remove` 保留配置、客户端与测试，仅删除未被修改的 README。
+- **不包含**：OpenAPI schema/契约校验或 Python/Go 测试模板。`--api` 不能与 `--miniprogram`、`--no-frontend` 或 `--agents` 组合；已有 Web/小程序脚手架会停止并给出迁移提示；Web 项目需要 API 套件时用 `add api` / `init --with-api`。
 
 ```bash
 openspec-pw init --api
@@ -198,6 +198,28 @@ npm install                                   # 仅当脚手架新建了 package
 E2E_SERVER_COMMAND="uvicorn app.main:app --port 3000" npm run test:api
 BASE_URL=https://api.example.com npx playwright test   # 改为指向外部服务
 ```
+
+### Web + API 组合
+
+`openspec-pw add api` 为已有 Web 项目追加零浏览器 API 套件，不改
+`playwright.config.ts` 与 `tests/playwright/`。套件位于 `tests/api/`，由
+`playwright.api.config.ts` 驱动，`tests/api/api-client.ts`（权威）与配置文件都带
+`openspec-pw:api-suite` 标记。它只读取 `E2E_API_BASE_URL`、
+`E2E_API_SERVER_COMMAND` 与 `E2E_API_PORT`（默认 `3100`）；Web 的 `BASE_URL`、
+`E2E_SERVER_COMMAND`、`PORT` 与已监听服务一律不复用。两个 API origin 变量都未设置时，
+配置与 seed 以明确的缺少 origin 信息失败。`init --with-api` 在全新项目一次生成两套
+suite；交互菜单也提供 **Web + API** 选项。`add api` 拒绝 API-only、小程序、minimal
+与非 Web 项目，且不会覆盖没有标记的 `tests/api/` 目录或 `playwright.api.config.ts`。
+
+生命周期：`update` 跟随 client 标记，回填缺失的 `playwright.api.config.ts`，对漂移的
+companion 文件只告警不覆盖；`doctor` 报告两个标记与 API origin（信息项），明确不继承
+Web origin；`remove` 保留 `tests/api/**` 与 companion 配置，只删除未被修改的生成版
+`tests/api/README.md`。
+
+套件感知命令：`gate` 在两个 change 目录都存在时先跑 API 套件再跑 Web 套件，只输出
+一条合并的 `e2e` 结果（各套件独立保存重试证据）；`coverage` 扫描两个根目录，按并集
+匹配场景（不重复计数）、输出分层统计，`--fail-under` 使用合计覆盖率；`audit` 与
+`flake` 同时扫描两个根目录，API 测试不参与 Web 的 sitemap 与 `auth.setup.ts` 检查。
 
 ### 官方 Playwright Agents
 
@@ -220,7 +242,8 @@ openspec-pw init --tools claude --agents   # 额外安装官方 planner agent �
 
 ```bash
 openspec-pw -v            # 打印版本（也支持 -V / --version）
-openspec-pw init          # 初始化集成（--tools all|none|ids… 可选编辑器；--agents 加装官方 agents；--frontend/--no-frontend 强制安装模式；--miniprogram/--no-miniprogram 选择小程序目标；--api 生成零浏览器 API 脚手架；--rule-files/--no-rule-files 开关各编辑器的规则副本；--lint-config 生成/扩展吞错清单的 ESLint 与 ruff 配置；--hook[=static|full] 安装 Claude Code Stop hook；--auto-pipeline 生成无头 CI 工作流；--lang zh|en 选择员工规范语言；--standards general|ml 选择规范版本）
+openspec-pw init          # 初始化集成（--tools all|none|ids… 可选编辑器；--agents 加装官方 agents；--frontend/--no-frontend 强制安装模式；--miniprogram/--no-miniprogram 选择小程序目标；--api 生成零浏览器 API 脚手架；--with-api 在全新项目生成 Web 脚手架与 API companion 套件；--rule-files/--no-rule-files 开关各编辑器的规则副本；--lint-config 生成/扩展吞错清单的 ESLint 与 ruff 配置；--hook[=static|full] 安装 Claude Code Stop hook；--auto-pipeline 生成无头 CI 工作流；--lang zh|en 选择员工规范语言；--standards general|ml 选择规范版本）
+openspec-pw add api       # 为已有 Web 项目追加零浏览器 API companion（加法安装，不改 playwright.config.ts 与 tests/playwright/）
 openspec-pw update        # 更新 CLI 和命令到最新版本（--lang zh|en 与 --standards general|ml 切换已安装的规范块）
 openspec-pw doctor        # 检查前置条件 (Node, Playwright, OpenSpec, 配置, 测试) + 应用服务器诊断
 openspec-pw install --claude # 通过官方 native installer 安装或验证 Claude Code（默认只打印；--run 才执行；--verify 检查）
@@ -246,7 +269,7 @@ openspec-pw remove        # 移除集成（--all 扫描 home 与 Windows 盘根�
 
 **Stop hook。** `init --hook` 安装 Claude Code Stop hook 执行 `gate --hook`：`static`（默认）或 `full`（加 flake 与 e2e——只在该 change 的 E2E 测试已存在后再用）。门禁为红时以退出码 2 结束，agent 继续修而不是宣布完成。`--no-hook` 或 `remove` 可移除；你自己的钩子不受影响。
 
-**全自动流水线。** `init --auto-pipeline` 写一次 `.github/workflows/openspec-auto.yml`，之后不再覆盖。每个 PR 只跑 `gate`——把该 job 设为**必需状态检查**；`openspec:auto` 标签或手动触发才起无头 agent（apply → 静态门禁 → 生成 E2E → 全量门禁）并开 PR。必需 secret：`ANTHROPIC_API_KEY`；需要认证的应用还要 `E2E_USERNAME` / `E2E_PASSWORD` secrets 与 `E2E_AUTH_*` 变量。阶段按最便宜在前排列；apply 以 `openspec list --json` 的任务计数判定，末尾的 verify 只作 advisory。CI 是 checkout 仓库跑的，所以流水线项目里 `openspec/` 必须提交。
+**全自动流水线。** `init --auto-pipeline` 写一次 `.github/workflows/openspec-auto.yml`，之后不再覆盖。每个 PR 只跑 `gate`——把该 job 设为**必需状态检查**；`openspec:auto` 标签或手动触发才起无头 agent（apply → 静态门禁 → 生成 E2E → 全量门禁）并开 PR。必需 secret：`ANTHROPIC_API_KEY`；需要认证的应用还要 `E2E_USERNAME` / `E2E_PASSWORD` secrets 与 `E2E_AUTH_*` 变量。API 项目用 `--api --auto-pipeline` 生成同样的两个 job，但不安装浏览器：`E2E_SERVER_COMMAND` 在 agent 作业级，`BASE_URL`（secret）与可选的 `E2E_API_TOKEN` / `E2E_API_ROLES` 只在 E2E 步骤级，仓库没有 lockfile 时用 `npm install` 且不声明 npm 缓存。`--with-api` 生成组合变体：`init --with-api --ci` 在浏览器安装前插入 API 步骤，只带 API origin/auth 变量（不含 Web 的 `E2E_USERNAME` / `E2E_PASSWORD`），doctor 步骤保持信息性，两个结果目录都上传；`init --with-api --auto-pipeline` 在 agent 作业级加 `E2E_API_SERVER_COMMAND`，两个 E2E 步骤加 API 环境变量，静态 gate 作业不含凭据。阶段按最便宜在前排列；apply 以 `openspec list --json` 的任务计数判定，末尾的 verify 只作 advisory。CI 是 checkout 仓库跑的，所以流水线项目里 `openspec/` 必须提交。已有 workflow 不会被覆盖；要换成 API 变体需删除后重跑 init。
 
 ## 工作原理
 
@@ -327,6 +350,7 @@ OpenSpec 1.x 下步骤不变，只是命令名不同（见[命名说明](#支持
 | **测试数据** | — | `test-data.ts` 存在（Web） |
 | **Lint** | — | 吞错清单覆盖（linter 能解析配置时作语义检查，否则文本探测） |
 | **应用服务器** | — | 开发脚本、基础 URL、可达性 |
+| **API Companion** | — | client/config 标记、API origin（信息项）、Web origin 隔离 |
 | **CodeGraph** | — | CLI 可用性、索引存在、MCP 安装 |
 
 加 `--json` 参数输出机器可读格式。

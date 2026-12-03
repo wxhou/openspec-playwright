@@ -3,9 +3,16 @@ import {
   readdirSync,
   readFileSync,
 } from "fs";
-import { join, sep as pathSep } from "path";
+import { join, relative, sep, sep as pathSep } from "path";
 import chalk from "chalk";
-import { SHARED_FILE_NAMES, TIMEOUT, detectAppServer, resolveProjectTarget } from "../shared/index.js";
+import {
+  API_SUITE_ROOT,
+  SHARED_FILE_NAMES,
+  TIMEOUT,
+  detectAppServer,
+  diagnoseProjectShape,
+  resolveProjectTarget,
+} from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
 
 interface AuditResult {
@@ -16,10 +23,23 @@ interface AuditResult {
 
 export async function audit(opts?: { gate?: boolean }): Promise<number> {
   const projectRoot = process.cwd();
+  const shapeReport = diagnoseProjectShape(projectRoot);
+  if (shapeReport.invalid) {
+    console.error(chalk.red(`\n  ✗ ${shapeReport.invalid.message}\n`));
+    return 2;
+  }
+  const shape = shapeReport.shape;
   const testsDir = join(projectRoot, "tests", "playwright");
+  const apiDir = join(projectRoot, API_SUITE_ROOT);
   const target = resolveProjectTarget(projectRoot);
 
-  if (!existsSync(testsDir)) {
+  const roots: Array<{ layer: "web" | "api"; dir: string }> = [];
+  if (existsSync(testsDir)) roots.push({ layer: "web", dir: testsDir });
+  if (shape.apiCompanion && existsSync(apiDir)) {
+    roots.push({ layer: "api", dir: apiDir });
+  }
+
+  if (roots.length === 0) {
     console.log(
       chalk.yellow("  tests/playwright/ not found. Run `openspec-pw init` first.\n"),
     );
@@ -40,24 +60,26 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
   // 2. Get OpenSpec change names
   const changeNames = await getChangeNames(projectRoot);
 
-  // 3. Scan all spec files recursively
-  const specFiles = collectSpecFiles(testsDir);
+  // 3. Scan all spec files recursively across every suite root
+  const scanned = roots.flatMap((root) =>
+    collectSpecFiles(root.dir).map((file) => ({ file, root })),
+  );
 
   // 4. Audit each spec file
   const SHARED_FILES = SHARED_FILE_NAMES;
 
-  for (const file of specFiles) {
-    const relPath = file.replace(testsDir + "/", "");
+  for (const { file, root } of scanned) {
+    const relPath = relative(root.dir, file).split(sep).join("/");
     const content = readFileSync(file, "utf-8");
 
     // Skip shared files
     const fileName = relPath.split("/").pop() ?? "";
     if (SHARED_FILES.has(fileName)) continue;
 
-    // 4a. Orphaned spec file: no matching OpenSpec change
+    // 4a. Orphaned spec file: no matching OpenSpec change. Only root-level
+    // files are old-style; change-scoped files live under changes/<name>/.
     const changeName = fileName.replace(".spec.ts", "");
-    // Check if this is a root-level old-style file
-    if (!relPath.includes("/")) {
+    if (root.layer === "web" && !relPath.includes("/")) {
       if (changeNames.length > 0 && !changeNames.includes(changeName)) {
         results.push({
           fileName: relPath,
@@ -67,7 +89,9 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
       }
     }
 
-    // 4b. Check for hardcoded URLs not in sitemap
+    // 4b. Check for hardcoded URLs not in sitemap. The sitemap is a Web
+    // artifact; API specs legitimately call non-page endpoints.
+    if (root.layer !== "web") continue;
     const urlMatches = content.match(/https?:\/\/[^\s'"]+/g);
     if (urlMatches) {
       for (const url of urlMatches) {
@@ -90,25 +114,42 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
 
   // 4c. Spec-anchor retire check: tests anchored to requirements that no
   // longer exist in the main spec. Report-only — audit never deletes.
-  const anchorStats = auditSpecAnchors(projectRoot, testsDir, specFiles, results);
-
-  // 5. Check for missing auth.setup when tests reference protected routes
-  const needsAuth = specFiles.some((file) => {
-    const content = readFileSync(file, "utf-8");
-    const fileName = file.split("/").pop() ?? "";
-    return (
-      !SHARED_FILES.has(fileName) &&
-      (content.includes("storageState") ||
-        content.includes("auth.setup") ||
-        content.includes("authenticated") ||
-        content.includes("dashboard") ||
-        content.includes("profile"))
+  const anchorStats: string[] = [];
+  for (const root of roots) {
+    const rootFiles = scanned
+      .filter((entry) => entry.root.dir === root.dir)
+      .map((entry) => entry.file);
+    const lines = auditSpecAnchors(projectRoot, root.dir, rootFiles, results);
+    anchorStats.push(
+      ...lines.map((line) => (roots.length > 1 ? `${root.layer}: ${line}` : line)),
     );
-  });
+  }
+
+  // 5. Check for missing auth.setup when tests reference protected routes.
+  // Companion API specs authenticate through tests/api/api-client.ts, so UI
+  // auth assets are required only for Web specs.
+  const needsAuth = scanned
+    .filter((entry) => entry.root.layer === "web")
+    .some(({ file }) => {
+      const content = readFileSync(file, "utf-8");
+      const fileName = file.split("/").pop() ?? "";
+      return (
+        !SHARED_FILES.has(fileName) &&
+        (content.includes("storageState") ||
+          content.includes("auth.setup") ||
+          content.includes("authenticated") ||
+          content.includes("dashboard") ||
+          content.includes("profile"))
+      );
+    });
 
   // The API target authenticates through api-client.ts (token or API login),
   // so auth.setup.ts is not part of it.
-  if (target !== "api" && needsAuth && !existsSync(join(testsDir, "auth.setup.ts"))) {
+  if (
+    target !== "api" &&
+    needsAuth &&
+    !existsSync(join(testsDir, "auth.setup.ts"))
+  ) {
     results.push({
       fileName: "auth.setup.ts",
       issue: "Missing auth setup",
@@ -117,16 +158,18 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
     });
   }
 
-  // 6. Check for deprecated old-style file locations
-  const rootSpecFiles = readdirSync(testsDir).filter(
-    (f) => f.endsWith(".spec.ts") && !SHARED_FILES.has(f),
-  );
-  for (const f of rootSpecFiles) {
-    results.push({
-      fileName: f,
-      issue: "Old-style file location",
-      detail: `Run \`openspec-pw migrate\` to move to tests/playwright/changes/${f.replace(".spec.ts", "")}/`,
-    });
+  // 6. Check for deprecated old-style file locations (Web scaffold only)
+  if (existsSync(testsDir)) {
+    const rootSpecFiles = readdirSync(testsDir).filter(
+      (f) => f.endsWith(".spec.ts") && !SHARED_FILES.has(f),
+    );
+    for (const f of rootSpecFiles) {
+      results.push({
+        fileName: f,
+        issue: "Old-style file location",
+        detail: `Run \`openspec-pw migrate\` to move to tests/playwright/changes/${f.replace(".spec.ts", "")}/`,
+      });
+    }
   }
 
   // 7. Output results

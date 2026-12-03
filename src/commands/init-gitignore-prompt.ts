@@ -40,6 +40,7 @@ const GITIGNORE_GROUPS: readonly {
     paths: [
       "playwright/.auth/",
       "tests/playwright/test-results/",
+      "tests/api/test-results/",
       "tests/playwright/screenshots/",
       "tests/playwright/credentials.yaml",
       "tests/playwright/credentials.yaml.bak",

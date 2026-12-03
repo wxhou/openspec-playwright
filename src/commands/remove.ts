@@ -39,6 +39,8 @@ import {
   LINT_ESLINT_CONFIG_FILE,
   LINT_GUIDELINES_RELPATH,
   resolveProjectTarget,
+  hasApiCompanion,
+  diagnoseProjectShape,
   resolveBuildCommand,
   renderWorkflowTemplate,
   type TemplateTarget,
@@ -138,6 +140,12 @@ export async function removeInProject(
   };
 
   try {
+    // A write command must refuse an invalid shape before the first deletion:
+    // an orphaned companion means the project no longer matches any target
+    // (remove would otherwise treat it as a Web project and clean Web-only
+    // territory). The message preserves the shared shape diagnostics.
+    const shape = diagnoseProjectShape(projectRoot);
+    if (shape.invalid) throw new Error(shape.invalid.message);
     const detected = detectAdapters(projectRoot);
     const target = resolveProjectTarget(projectRoot);
     // Body unused — only need paths from commandFilePath / extraArtifacts
@@ -527,6 +535,29 @@ export async function removeInProject(
       console.log(
         chalk.gray(
           "  - API scaffold kept: playwright.config.*, tests/playwright/api-client.ts, tests/**",
+        ),
+      );
+    }
+    if (hasApiCompanion(projectRoot)) {
+      // Companion tests and config are the user's runnable suite; only the
+      // pristine generated README is tool-owned.
+      const companionReadmeRel = join("tests", "api", "README.md");
+      if (
+        isPristineCopy(projectRoot, companionReadmeRel, "api/companion-readme.md")
+      ) {
+        rmSync(join(projectRoot, companionReadmeRel));
+        track("tests/api/README.md");
+        console.log(chalk.green("  ✓ Removed tests/api/README.md"));
+      } else if (existsSync(join(projectRoot, companionReadmeRel))) {
+        console.log(
+          chalk.yellow(
+            "  ⚠ tests/api/README.md differs from the bundled template — kept (user-modified or user-owned)",
+          ),
+        );
+      }
+      console.log(
+        chalk.gray(
+          "  - API companion kept: tests/api/**, playwright.api.config.ts",
         ),
       );
     }
@@ -1013,6 +1044,18 @@ export function describePlan(projectRoot: string): string[] {
     // survive every removal mode.
     groups.push("kept: API config, api-client.ts, tests/");
   }
+  if (hasApiCompanion(projectRoot)) {
+    if (
+      isPristineCopy(
+        projectRoot,
+        join("tests", "api", "README.md"),
+        "api/companion-readme.md",
+      )
+    ) {
+      groups.push("tests/api/README.md");
+    }
+    groups.push("kept: API companion tests/, playwright.api.config.ts");
+  }
   if (hasCleanableRuleMarkers(projectRoot)) groups.push("rules markers");
   const checklistPath = join(projectRoot, LINT_GUIDELINES_RELPATH);
   if (
@@ -1130,15 +1173,20 @@ function isToolOwnedWorkflow(
   const actual = normalizeEol(read.content);
   // The API rendering depends on lockfile presence, which can change after
   // generation — accept either variant so a later `npm install` does not make
-  // the file look user-owned.
+  // the file look user-owned. A Web project may also have gained (or lost) the
+  // API companion after generation, so both renderings count as tool-owned.
   const lockVariants: (boolean | undefined)[] = target === "api" ? [true, false] : [undefined];
-  const candidates = lockVariants.flatMap((apiHasLockfile) =>
-    [buildCommand, null, BUILD_STEP_SENTINEL].map((command) =>
-      renderWorkflowTemplate(template.content, {
-        target,
-        buildCommand: command,
-        apiHasLockfile,
-      }),
+  const companionVariants = target === "api" ? [false] : [false, true];
+  const candidates = companionVariants.flatMap((apiCompanion) =>
+    lockVariants.flatMap((apiHasLockfile) =>
+      [buildCommand, null, BUILD_STEP_SENTINEL].map((command) =>
+        renderWorkflowTemplate(template.content, {
+          target,
+          buildCommand: command,
+          apiHasLockfile,
+          apiCompanion,
+        }),
+      ),
     ),
   );
   return candidates.some((expected) =>

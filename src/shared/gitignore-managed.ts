@@ -61,6 +61,7 @@ export const MANAGED_GITIGNORE_PATHS = [
   "playwright/.auth/",
   "tests/playwright/test-results/",
   "tests/playwright/screenshots/",
+  "tests/api/test-results/",
   "tests/playwright/credentials.yaml",
   "tests/playwright/credentials.yaml.bak",
 ] as const;

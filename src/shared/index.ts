@@ -1,4 +1,4 @@
-export { SHARED_FILE_NAMES, TIMEOUT } from "./constants.js";
+export { GITHUB_WORKFLOW_REL, SHARED_FILE_NAMES, TIMEOUT } from "./constants.js";
 export {
   removeMcp,
   removePlaywrightMcp,
@@ -61,11 +61,42 @@ export {
   resolveProjectTarget,
   resolveApiStartup,
   hasApiArtifacts,
+  hasApiCompanion,
+  hasApiCompanionConfigMarker,
   hasMiniProgramArtifacts,
   hasTargetScaffold,
   API_MARKER_REL,
+  API_COMPANION_MARKER_REL,
+  API_COMPANION_CONFIG,
 } from "./app-detect.js";
 export type { AppServerDetection, ApiStartup, MiniProgramSignal, TemplateTarget } from "./app-detect.js";
+export {
+  WEB_SUITE_ROOT,
+  API_SUITE_ROOT,
+  API_SUITE_CONFIG,
+  API_SUITE_CLIENT,
+  API_SUITE_MARKER,
+  API_SUITE_BASE_URL_ENV,
+  API_SUITE_SERVER_COMMAND_ENV,
+  API_SUITE_PORT_ENV,
+  API_SUITE_PORT_DEFAULT,
+  API_SUITE_TEST_RESULTS,
+  suiteResultsDir,
+  suiteChangeDir,
+} from "./suite-paths.js";
+export {
+  detectProjectShape,
+  diagnoseProjectShape,
+  detectCompanionState,
+  isMinimalProject,
+} from "./project-shape.js";
+export type {
+  ProjectShape,
+  ProjectShapeReport,
+  InvalidProjectShape,
+  InvalidProjectShapeKind,
+  CompanionState,
+} from "./project-shape.js";
 export {
   resolveWxaProject,
   resolvePageManifest,

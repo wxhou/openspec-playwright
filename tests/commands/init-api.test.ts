@@ -62,11 +62,33 @@ describe("API scaffold generation", () => {
     const seed = readFileSync(join(testsDir, "seed.spec.ts"), "utf-8");
     expect(seed).not.toContain("page");
     expect(seed).toContain("createApiClient");
+    expect(seed).toContain("api.auth === 'login'");
+    expect(seed).not.toContain("process.env.E2E_API_TOKEN");
     expect(seed).not.toMatch(/password\s*[:=]\s*['"]/i);
 
     const client = readFileSync(join(testsDir, "api-client.ts"), "utf-8");
     expect(client).toContain("E2E_API_TOKEN");
     expect(client).not.toMatch(/password\s*[:=]\s*['"]/i);
+  });
+
+  it("re-running init --api preserves edits and fills missing templates", async () => {
+    mkdirSync(join(tmpDir, "openspec"), { recursive: true });
+    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
+    try {
+      const { init } = await import("../../src/commands/init.js");
+      await init({ tools: "none", api: true });
+      const clientPath = join(testsDir, "api-client.ts");
+      const edited = `${readFileSync(clientPath, "utf-8")}// user edit\n`;
+      writeFileSync(clientPath, edited);
+      rmSync(join(testsDir, "seed.spec.ts"));
+
+      await init({ tools: "none", api: true });
+
+      expect(readFileSync(clientPath, "utf-8")).toBe(edited);
+      expect(existsSync(join(testsDir, "seed.spec.ts"))).toBe(true);
+    } finally {
+      cwdSpy.mockRestore();
+    }
   });
 
   it("update backfills API assets and preserves user edits", async () => {
@@ -125,14 +147,45 @@ describe("API scaffold conflicts", () => {
   });
 
   it("rejects conflicting --api flags before writing", () => {
+    for (const conflict of ["--agents", "--miniprogram", "--no-frontend"]) {
+      const result = spawnSync(
+        process.execPath,
+        [join(ROOT, "bin", "openspec-pw.js"), "init", "--api", conflict],
+        { cwd: tmpDir, encoding: "utf-8" },
+      );
+      expect(result.status, conflict).toBe(2);
+      expect(result.stderr, conflict).toContain("--api cannot be combined");
+      expect(existsSync(join(tmpDir, "playwright.config.ts")), conflict).toBe(false);
+    }
+  });
+
+  it("allows --api --auto-pipeline and generates both products", () => {
+    mkdirSync(join(tmpDir, "openspec"), { recursive: true });
     const result = spawnSync(
       process.execPath,
-      [join(ROOT, "bin", "openspec-pw.js"), "init", "--api", "--agents"],
+      [
+        join(ROOT, "bin", "openspec-pw.js"),
+        "init",
+        "--api",
+        "--auto-pipeline",
+        "--tools",
+        "none",
+      ],
       { cwd: tmpDir, encoding: "utf-8" },
     );
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("--api cannot be combined");
-    expect(existsSync(join(tmpDir, "playwright.config.ts"))).toBe(false);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("E2E_API_ROLES");
+    expect(existsSync(join(tmpDir, "tests", "playwright", "api-client.ts"))).toBe(true);
+    const workflow = readFileSync(
+      join(tmpDir, ".github", "workflows", "openspec-auto.yml"),
+      "utf-8",
+    );
+    expect(workflow).not.toContain("npx playwright install");
+    expect(workflow).toContain(
+      "E2E_SERVER_COMMAND: ${{ vars.E2E_SERVER_COMMAND }}",
+    );
+    expect(workflow.match(/E2E_API_TOKEN:/g)).toHaveLength(2);
+    expect(workflow.match(/E2E_API_ROLES:/g)).toHaveLength(2);
   });
 
   it("generates a minimal package.json when the repo has none", async () => {
