@@ -167,7 +167,7 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 
 - **Web** — 完整浏览器脚手架，无前端信号时也会生成。
 - **API** — 仅请求脚手架（`api-client.ts`，无需浏览器）。
-- **小程序** — wxa-runner 小程序自动化脚手架。
+- **小程序** — wxa-runner 小程序自动化脚手架（已弃用——上游已应腾讯公司要求下线）。
 - **通用（仅规范）** — 只生成 `tests/README.md` 与规范，不生成 Playwright 目标脚手架。
 
 非 TTY 运行、传入 `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`，或已存在 Web/API/小程序脚手架时跳过菜单。当前运行无法使用的选项会禁用并显示原因：`--agents` 下禁用 API，`--frontend` / `--ci` / `--auto-pipeline` 下禁用通用（仅规范）。Ctrl+C 在写入任何文件前取消；菜单选择在 Summary 的依据行显示为 `selected`。
@@ -178,7 +178,7 @@ openspec-pw init --no-frontend   # 有信号时强制 minimal
 
 检测依据 `project.config.json`、已构建的 `mp-weixin` 产物、`@tarojs/*` / `@dcloudio/*` 依赖，或真正的 `app.json`（含 `pages` 与伴生文件）；用 `--miniprogram` / `--no-miniprogram` 覆盖。生成之后，`update` / `remove` / `doctor` 按生成物（`wxa-test.ts` 或 `wxaProject`）判定目标而不再重新检测，对已有 Web 脚手架重跑 `init --miniprogram` 会停止并给出迁移指令，不留下半转换状态。
 
-脚手架使用官方 [`@open-wxa/wxa-runner-playwright`](https://open-wxa.github.io/wxa-runner/) fixture：`wxa-test.ts` wrapper、`wxa.setup.ts`（登录态放这里——不生成 `auth.setup.ts` 与 `credentials.yaml`）、Chrome channel 的 `playwright.config.ts`，以及 seed 测试。依赖：`@playwright/test@^1.65`、`@open-wxa/wxa-runner-{playwright,core}@^0.13`、`wxa-runner@^0.13`，以及 Chrome（`npx playwright install chrome`）。生成的 CI 会安装 Chrome，并在测试前执行应用构建（Taro `build:weapp`、uni-app `build:mp-weixin`）。
+脚手架使用官方 `@open-wxa/wxa-runner-playwright` fixture（上游项目已应腾讯公司要求下线，该目标已弃用并将在下一个主版本移除）：`wxa-test.ts` wrapper、`wxa.setup.ts`（登录态放这里——不生成 `auth.setup.ts` 与 `credentials.yaml`）、Chrome channel 的 `playwright.config.ts`，以及 seed 测试。依赖：`@playwright/test@^1.65`、`@open-wxa/wxa-runner-{playwright,core}@^0.13`、`wxa-runner@^0.13`，以及 Chrome（`npx playwright install chrome`）。生成的 CI 会安装 Chrome，并在测试前执行应用构建（Taro `build:weapp`、uni-app `build:mp-weixin`）。
 
 限制：测试运行在无头 Chrome 中，不是微信开发者工具。仅在开发者工具中可用的 API（真实登录、支付、原生组件）不在覆盖范围。CI 支持面向 x86-64 Linux；没有 WebKit 或 Firefox project。Taro 项目可以解析与构建，但 Taro 运行时可能在浏览器运行器里初始化失败（`没有找到页面实例`）；先跑 seed，seed 失败即视为该应用不受支持，不要转而写 spec。
 
@@ -242,7 +242,7 @@ openspec-pw init --tools claude --agents   # 额外安装官方 planner agent �
 
 ```bash
 openspec-pw -v            # 打印版本（也支持 -V / --version）
-openspec-pw init          # 初始化集成（--tools all|none|ids… 可选编辑器；--agents 加装官方 agents；--frontend/--no-frontend 强制安装模式；--miniprogram/--no-miniprogram 选择小程序目标；--api 生成零浏览器 API 脚手架；--with-api 在全新项目生成 Web 脚手架与 API companion 套件；--rule-files/--no-rule-files 开关各编辑器的规则副本；--lint-config 生成/扩展吞错清单的 ESLint 与 ruff 配置；--hook[=static|full] 安装 Claude Code Stop hook；--auto-pipeline 生成无头 CI 工作流；--lang zh|en 选择员工规范语言；--standards general|ml 选择规范版本）
+openspec-pw init          # 初始化集成（--tools all|none|ids… 可选编辑器；--agents 加装官方 agents；--frontend/--no-frontend 强制安装模式；--miniprogram/--no-miniprogram 选择小程序目标（已弃用）；--api 生成零浏览器 API 脚手架；--with-api 在全新项目生成 Web 脚手架与 API companion 套件；--rule-files/--no-rule-files 开关各编辑器的规则副本；--lint-config 生成/扩展吞错清单的 ESLint 与 ruff 配置；--hook[=static|full] 安装 Claude Code Stop hook；--auto-pipeline 生成无头 CI 工作流；--lang zh|en 选择员工规范语言；--standards general|ml 选择规范版本）
 openspec-pw add api       # 为已有 Web 项目追加零浏览器 API companion（加法安装，不改 playwright.config.ts 与 tests/playwright/）
 openspec-pw update        # 更新 CLI 和命令到最新版本（--lang zh|en 与 --standards general|ml 切换已安装的规范块）
 openspec-pw doctor        # 检查前置条件 (Node, Playwright, OpenSpec, 配置, 测试) + 应用服务器诊断
@@ -340,7 +340,7 @@ OpenSpec 1.x 下步骤不变，只是命令名不同（见[命名说明](#支持
 | **OpenSpec** | 目录已初始化、CLI 主版本为 1 或 2 | `.spec.md` 数量 |
 | **Playwright 浏览器** | CLI 版本、Chromium 二进制已下载 | — |
 | **Playwright 测试框架** | `@playwright/test` 已安装 | — |
-| **小程序** | Chrome、wxa fixture、`@playwright/test` >=1.64、`wxaProject` 产物 | — |
+| **小程序**（已弃用） | Chrome、wxa fixture、`@playwright/test` >=1.64、`wxaProject` 产物 | — |
 | **Playwright MCP** | 每个已配置编辑器的 server 配置 | PATH 上的 `playwright-cli` |
 | **Cursor E2E** | Cursor 已配置时，命令与技能文件存在 | 提示 `init --tools cursor` |
 | **Vendored Agents** | — | 快照的存在与归属 |

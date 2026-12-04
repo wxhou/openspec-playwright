@@ -267,11 +267,48 @@ describe("init summary for the mini-program target", () => {
     }
     const output = logs.join("\n");
     expect(output).toContain("target: miniprogram");
+    expect(output).toContain("Mini-program target is deprecated");
+    expect(output.indexOf("Mini-program target is deprecated")).toBeLessThan(
+      output.indexOf("Generated:"),
+    );
     expect(output).toContain("@open-wxa/wxa-runner-playwright");
     expect(output).toContain("wxa.setup.ts");
     expect(output).not.toContain("Customize tests/playwright/credentials.yaml");
     expect(output).not.toContain("export E2E_USERNAME");
     expect(output).not.toContain("npx playwright test --project=setup");
+  });
+
+  it("warns on an auto-detected mini-program target", async () => {
+    writeNativeProject();
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      const { init } = await import("../../src/commands/init.js");
+      await init({ tools: "none", mcp: false }, { isTTY: false });
+    } finally {
+      logSpy.mockRestore();
+    }
+    expect(logs.join("\n")).toContain("Mini-program target is deprecated");
+  });
+
+  it("stays silent in minimal mode, which writes no mini scaffold", async () => {
+    writeNativeProject();
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      const { init } = await import("../../src/commands/init.js");
+      await init(
+        { tools: "none", frontend: false, mcp: false },
+        { isTTY: false },
+      );
+    } finally {
+      logSpy.mockRestore();
+    }
+    expect(logs.join("\n")).not.toContain("Mini-program target is deprecated");
   });
 
   it("does not ask a native project to build the output", async () => {

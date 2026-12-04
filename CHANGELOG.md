@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- 小程序目标标记为弃用：`init` 在写入前警告上游已应腾讯公司要求下线，交互菜单与 `--miniprogram` 帮助标注 deprecated，文档移除失效链接；存量项目的生成、`update`、`remove`、`gate` 行为不变
+
 ### Fixed
 - `audit` 在 sitemap 不可达时清理探测定时器，不再在检查完成后额外挂起 30 秒
 - `coverage` 完整提取场景描述中的路由，`/api/health` 不再被截成 `/health`，深层路径不再被段数上限丢弃

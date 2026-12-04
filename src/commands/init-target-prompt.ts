@@ -3,6 +3,7 @@
  * the choice → target/mode mapping. Kept out of init.ts so that file stays
  * under the 1500-line cap; init owns the run, this module owns the selection.
  */
+import chalk from "chalk";
 import type { TemplateTarget } from "../shared/index.js";
 
 export type TargetChoice = "web" | "web-api" | "api" | "miniprogram" | "minimal";
@@ -63,7 +64,7 @@ const CHOICES: readonly {
   {
     value: "miniprogram",
     label: "小程序",
-    description: "wxa-runner scaffold for mini-program automation",
+    description: "wxa-runner scaffold for mini-program automation (deprecated — upstream taken offline at Tencent's request)",
   },
   {
     value: "minimal",
@@ -76,6 +77,20 @@ const CHOICES: readonly {
  * Why an option cannot be picked in this run. The same reasons gate the menu
  * and the pre-write guard, so a bypassing prompt stub cannot slip through.
  */
+/** Upstream shutdown notice; init calls this before writing a mini scaffold. */
+export function warnMiniprogramDeprecated(): void {
+  console.log(
+    chalk.yellow(
+      "\n  ⚠ Mini-program target is deprecated: upstream wxa-runner was taken offline at Tencent's request.",
+    ),
+  );
+  console.log(
+    chalk.gray(
+      "    Existing projects keep working; this target will be removed in the next major version.",
+    ),
+  );
+}
+
 export function targetChoiceDisabled(
   choice: TargetChoice,
   options: TargetMenuOptions,

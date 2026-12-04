@@ -218,6 +218,7 @@ const distExists = existsSync(distDir);
     expect(stdout).toContain("--no-mcp");
     expect(stdout).toContain("--ci");
     expect(stdout).toContain("--miniprogram");
+    expect(stdout).toContain("deprecated");
     expect(stdout).toContain("--no-miniprogram");
     expect(stdout).toContain("--rule-files");
     expect(stdout).toContain("--no-rule-files");

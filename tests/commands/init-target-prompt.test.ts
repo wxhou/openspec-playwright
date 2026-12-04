@@ -101,6 +101,11 @@ describe("disabled options", () => {
     const values = buildTargetChoices({}).map((choice) => choice.value);
     expect(values).toEqual(["web", "web-api", "api", "miniprogram", "minimal"]);
   });
+
+  it("marks the mini-program choice as deprecated", () => {
+    const mini = buildTargetChoices({}).find((c) => c.value === "miniprogram");
+    expect(mini?.description).toContain("deprecated");
+  });
 });
 
 describe("resolvePresetChoice", () => {
