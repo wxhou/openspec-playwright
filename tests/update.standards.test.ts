@@ -305,6 +305,20 @@ describe("syncEmployeeStandards", () => {
     expect(installClaudeWrapperMock).not.toHaveBeenCalled();
   });
 
+  it("points at the editor selection when no editor is configured", () => {
+    syncEmployeeStandards(tmpDir, root, false, false);
+
+    expect(logText()).toContain("openspec-pw init --tools <id>");
+    expect(logText()).not.toContain('run "openspec-pw init" to install employee standards');
+  });
+
+  it("keeps the plain init hint when an editor is configured", () => {
+    syncEmployeeStandards(tmpDir, root, false, true);
+
+    expect(logText()).toContain('run "openspec-pw init" to install employee standards');
+    expect(logText()).not.toContain("--tools <id>");
+  });
+
   it("rewrites the AGENTS.md block when the tool-owned block is stale", () => {
     existingPaths.add(agentsPath);
     contentsByPath.set(

@@ -76,8 +76,11 @@ describe("api companion scaffold", () => {
     writeApiSuiteScaffold(root);
     const config = readFileSync(join(root, "playwright.api.config.ts"), "utf-8");
     expect(config).toContain(MARKER);
-    expect(config).toContain("join(configDir, 'tests', 'api')");
-    expect(config).toContain("join(configDir, 'tests', 'api', 'test-results')");
+    expect(config).toContain("testDir: 'tests/api'");
+    expect(config).toContain("outputDir: 'tests/api/test-results'");
+    expect(config).not.toContain("configDir");
+    expect(config).not.toContain("__dirname");
+    expect(config).not.toContain("import.meta.url");
     expect(config).toContain("E2E_API_PORT");
     expect(config).toContain("3100");
     expect(config).toContain("reuseExistingServer: false");

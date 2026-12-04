@@ -8,7 +8,6 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import chalk from "chalk";
 import { normalizeEol } from "./editors.js";
-import { configIsEsm, renderApiPlaywrightConfig } from "./api-scaffold.js";
 import {
   GITHUB_WORKFLOW_REL,
   ensureGitignoreEntries,
@@ -310,14 +309,7 @@ export function writeApiSuiteScaffold(
     join(API_SUITE_ROOT, "README.md"),
     readFileSync(README_TEMPLATE, "utf-8"),
   );
-  const config = readFileSync(CONFIG_TEMPLATE, "utf-8");
-  write(
-    API_SUITE_CONFIG,
-    renderApiPlaywrightConfig(
-      config,
-      configIsEsm(join(projectRoot, API_SUITE_CONFIG)),
-    ),
-  );
+  write(API_SUITE_CONFIG, readFileSync(CONFIG_TEMPLATE, "utf-8"));
 
   ensureCompanionPackageScript(projectRoot);
   ensureCompanionGitignore(projectRoot);
@@ -385,12 +377,7 @@ export function syncApiSuiteTemplates(
     join("api", "companion-readme.md"),
     (template) => template,
   );
-  sync(API_SUITE_CONFIG, join("api", "playwright.api.config.ts"), (template) =>
-    renderApiPlaywrightConfig(
-      template,
-      configIsEsm(join(projectRoot, API_SUITE_CONFIG)),
-    ),
-  );
+  sync(API_SUITE_CONFIG, join("api", "playwright.api.config.ts"), (template) => template);
   ensureCompanionPackageScript(projectRoot);
 }
 
@@ -403,11 +390,6 @@ export function printApiSuiteNextSteps(): void {
   console.log(
     chalk.gray(
       `  API origin: export ${API_SUITE_BASE_URL_ENV}=... (external) or ${API_SUITE_SERVER_COMMAND_ENV}=... (Playwright starts it on ${API_SUITE_PORT_ENV}, default ${API_SUITE_PORT_DEFAULT})`,
-    ),
-  );
-  console.log(
-    chalk.gray(
-      `  Existing CI workflow? Add an API step (see tests/api/README.md): npx playwright test --config ${API_SUITE_CONFIG}`,
     ),
   );
 }

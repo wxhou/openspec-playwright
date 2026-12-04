@@ -906,7 +906,7 @@ export async function doctor(options: DoctorOptions = {}) {
         authorized: territory,
         message: territory
           ? 'AGENTS.md missing (standards block removed) — restore via "openspec-pw init"'
-          : "not initialized (run openspec-pw init first)",
+          : "employee standards not installed — select an editor: openspec-pw init --tools <id>",
       });
     } else {
       const fileContent = readFileSync(agentsPath, "utf-8");
@@ -935,7 +935,7 @@ export async function doctor(options: DoctorOptions = {}) {
         message: missing
           ? territory
             ? 'AGENTS.md has no OPENSPEC-PW block (removed — possibly by the official `openspec update` legacy cleanup) — restore via "openspec-pw init"'
-            : "not initialized (run openspec-pw init first)"
+            : "employee standards not installed — select an editor: openspec-pw init --tools <id>"
           : noMarkers
             ? "AGENTS.md carries a legacy OPENSPEC block — run openspec-pw update to migrate markers"
             : drift.stale

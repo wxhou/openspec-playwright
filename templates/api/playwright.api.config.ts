@@ -1,15 +1,14 @@
 // openspec-pw:api-suite
 import { defineConfig } from '@playwright/test';
-import { join } from 'path';
-// @config-dir-import
 
 // API companion config: browserless and isolated from the Web suite. It reads
 // only E2E_API_BASE_URL / E2E_API_SERVER_COMMAND / E2E_API_PORT — never the
 // Web BASE_URL, E2E_SERVER_COMMAND or PORT.
 //
-// @config-dir: the scaffolder replaces this line with __dirname (CJS) or
-// import.meta.url (ESM) so --config works from any cwd.
-const configDir = process.cwd();
+// Playwright resolves testDir, outputDir and webServer.cwd relative to this
+// file, so --config works from any cwd and the config loads under both CJS and
+// ESM without module-type-specific globals.
+
 
 const trimmed = (value: string | undefined) => (value ?? '').trim();
 const baseUrl = trimmed(process.env.E2E_API_BASE_URL);
@@ -27,8 +26,8 @@ if (!baseUrl && !serverCommand) {
 }
 
 export default defineConfig({
-  testDir: join(configDir, 'tests', 'api'),
-  outputDir: join(configDir, 'tests', 'api', 'test-results'),
+  testDir: 'tests/api',
+  outputDir: 'tests/api/test-results',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -47,7 +46,6 @@ export default defineConfig({
     ? undefined
     : {
         command: serverCommand ?? '',
-        cwd: configDir,
         port,
         timeout: 120000,
         reuseExistingServer: false,

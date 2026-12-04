@@ -78,7 +78,7 @@ describe("add api", () => {
     expect(client).not.toContain(API_ONLY_MARKER);
     const config = readFileSync(join(root, "playwright.api.config.ts"), "utf-8");
     expect(config).toContain(COMPANION_MARKER);
-    expect(config).toContain("tests', 'api'");
+    expect(config).toContain("testDir: 'tests/api'");
     expect(config).not.toContain("process.env.BASE_URL");
     expect(config).not.toContain("process.env.E2E_SERVER_COMMAND");
   });
@@ -100,14 +100,20 @@ describe("add api", () => {
     );
   });
 
-  it("renders an ESM config for a type:module project", async () => {
+  it("writes a config independent of the project module type", async () => {
     addWebScaffold(root);
     write(root, "package.json", JSON.stringify({ type: "module" }));
     expect(await add()).toBe(0);
-    const config = readFileSync(join(root, "playwright.api.config.ts"), "utf-8");
-    expect(config).toContain('import { fileURLToPath } from \'url\';');
-    expect(config).toContain("fileURLToPath(new URL('.', import.meta.url))");
-    expect(config).not.toContain("const configDir = __dirname;");
+    const esm = readFileSync(join(root, "playwright.api.config.ts"), "utf-8");
+
+    rmSync(join(root, "playwright.api.config.ts"));
+    write(root, "package.json", JSON.stringify({ type: "commonjs" }));
+    expect(await add()).toBe(0);
+    const cjs = readFileSync(join(root, "playwright.api.config.ts"), "utf-8");
+
+    expect(cjs).toBe(esm);
+    expect(cjs).not.toContain("import.meta.url");
+    expect(cjs).not.toContain("__dirname");
   });
 
   it("backfills a missing config and keeps modified files", async () => {

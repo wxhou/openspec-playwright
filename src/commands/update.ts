@@ -60,7 +60,7 @@ import { compareBlock, OPENSPEC_START, hasLegacyTerritoryStart } from "../shared
 import { readInstalledStandards } from "./standards-source.js";
 import { readTextFileCapped } from "../shared/file-read.js";
 import { pipelineGitignoreOmit } from "./pipeline.js";
-import { syncApiProjectTemplates } from "./api-scaffold.js";
+import { syncApiPlaywrightConfig, syncApiProjectTemplates } from "./api-scaffold.js";
 import {
   printWorkflowMigrationHint,
   syncApiSuiteTemplates,
@@ -895,6 +895,11 @@ export function syncEmployeeStandards(
   // install). Wrapper files are gated on their editor's command-artifact
   // authorization, not their own markers.
   const installed = readInstalledStandards(projectRoot);
+  // init installs standards only for a selected editor; without one, plain
+  // `init` would be a no-op and the hint must name the selection flag.
+  const standardsInstallHint = hasPwArtifacts
+    ? 'run "openspec-pw init"'
+    : "select an editor: openspec-pw init --tools <id>";
   const hasStandardsBlock =
     installed.raw !== null &&
     (installed.raw.includes(OPENSPEC_START) ||
@@ -943,7 +948,7 @@ export function syncEmployeeStandards(
   if (lang && !hasStandardsBlock) {
     console.log(
       chalk.gray(
-        '  - --lang has no effect without an installed standards block — run "openspec-pw init"',
+        `  - --lang has no effect without an installed standards block — ${standardsInstallHint}`,
       ),
     );
   } else if (
@@ -959,7 +964,7 @@ export function syncEmployeeStandards(
   if (standardsProfile && !hasStandardsBlock) {
     console.log(
       chalk.gray(
-        '  - --standards has no effect without an installed standards block — run "openspec-pw init"',
+        `  - --standards has no effect without an installed standards block — ${standardsInstallHint}`,
       ),
     );
   } else if (
@@ -993,7 +998,11 @@ export function syncEmployeeStandards(
   if (agentsContent === null) {
     console.log(
       chalk.gray(
-        '  - AGENTS.md not found — run "openspec-pw init" to install employee standards',
+        `  - AGENTS.md not found — ${
+          hasPwArtifacts
+            ? 'run "openspec-pw init" to install employee standards'
+            : "employee standards install with an editor: openspec-pw init --tools <id>"
+        }`,
       ),
     );
   } else {
@@ -1028,7 +1037,11 @@ export function syncEmployeeStandards(
       } else {
         console.log(
           chalk.gray(
-            '  - AGENTS.md has no OPENSPEC block — run "openspec-pw init" to install employee standards',
+            `  - AGENTS.md has no OPENSPEC block — ${
+              hasPwArtifacts
+                ? 'run "openspec-pw init" to install employee standards'
+                : "employee standards install with an editor: openspec-pw init --tools <id>"
+            }`,
           ),
         );
       }
@@ -1238,9 +1251,15 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
       skip: managedSkips,
     });
     if (result.changed) {
+      const delta = [
+        result.added.length ? `+${result.added.length} paths` : "",
+        result.pruned.length ? `-${result.pruned.length} pruned` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
       console.log(
         chalk.green(
-          `  ✓ .gitignore: managed block updated (+${result.added.length} paths)`,
+          `  ✓ .gitignore: managed block updated${delta ? ` (${delta})` : ""}`,
         ),
       );
     }
@@ -1265,6 +1284,10 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
   // The API target has no BasePage/test-plan/app-knowledge/credentials; only
   // its own browserless assets are content-owned.
   if (api) {
+    syncApiPlaywrightConfig(
+      join(tmpDir, "templates", "api", "playwright.config.ts"),
+      join(projectRoot, "playwright.config.ts"),
+    );
     syncApiProjectTemplates(tmpDir, testsDir);
     return;
   }

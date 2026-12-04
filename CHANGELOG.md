@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `audit` 在 sitemap 不可达时清理探测定时器，不再在检查完成后额外挂起 30 秒
 - `coverage` 完整提取场景描述中的路由，`/api/health` 不再被截成 `/health`，深层路径不再被段数上限丢弃
 - Web + API companion 生成的标准 workflow 中，API 步骤作为一个连续块插入，不再在每行之间产生空行
+- companion `playwright.api.config.ts` 改用配置目录相对路径，项目模块类型变化或从其他 cwd 运行 `--config` 时不再加载失败
+- `update` 仅当 API-only 配置仍是另一模块类型的已知渲染时按当前类型重建，用户修改过的配置保持不变
+- `add api` 不再无条件提示添加 API CI 步骤；`printWorkflowMigrationHint` 只在现有 workflow 缺少该步骤时输出
+- `update` / `doctor` 在没有编辑器的项目里把员工规范提示指向 `openspec-pw init --tools <id>`，不再指向无效的普通 init
+- 受管 `.gitignore` 增量输出只报新增与裁剪，不再出现 `(-1)` 或 `(+0 paths)`
 
 ## [0.3.128] - 2026-12-03
 

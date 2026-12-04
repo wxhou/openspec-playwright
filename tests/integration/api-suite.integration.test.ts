@@ -183,6 +183,29 @@ describe("API companion: real Playwright run", () => {
     expect(result.status, result.output).toBe(0);
     expect(result.output).toContain("1 passed");
 
+    // Paths resolve against the config file, not the caller's cwd. The
+    // manifest added after generation pins CJS explicitly.
+    write(
+      root,
+      "package.json",
+      JSON.stringify({ name: "companion-app", private: true, type: "commonjs" }),
+    );
+    const fromElsewhere = await runPlaywright(
+      ["--config", "../playwright.api.config.ts", "--retries=0"],
+      {
+        cwd: join(root, "tests"),
+        timeoutMs: 90_000,
+        env: {
+          ...process.env,
+          CI: "1",
+          E2E_API_BASE_URL: `http://127.0.0.1:${port}`,
+          E2E_API_PORT: String(port),
+        },
+      },
+    );
+    expect(fromElsewhere.status, fromElsewhere.output).toBe(0);
+    expect(fromElsewhere.output).toContain("smoke.spec.ts");
+
     // The Web scaffold is untouched byte for byte.
     expect(readFileSync(join(root, "playwright.config.ts"), "utf-8")).toBe(webConfig);
     expect(

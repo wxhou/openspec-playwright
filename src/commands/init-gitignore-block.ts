@@ -57,16 +57,18 @@ export function maintainManagedGitignore(options: {
       skip: skippedPaths,
     });
     if (result.changed) {
+      // Kept-committable paths print on their own line below; counting them
+      // as a negative delta reads as data loss.
       const delta = [
         result.added.length ? `+${result.added.length}` : "",
-        result.removed.length + result.pruned.length
-          ? `-${result.removed.length + result.pruned.length}`
-          : "",
+        result.pruned.length ? `-${result.pruned.length} pruned` : "",
       ]
         .filter(Boolean)
         .join(" ");
       console.log(
-        chalk.green(`  ✓ .gitignore: managed block updated (${delta})`),
+        chalk.green(
+          `  ✓ .gitignore: managed block updated${delta ? ` (${delta})` : ""}`,
+        ),
       );
     }
     if (result.removed.length > 0) {

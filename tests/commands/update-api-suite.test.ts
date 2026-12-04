@@ -60,7 +60,7 @@ describe("update: API companion", () => {
     expect(existsSync(join(root, "playwright.api.config.ts"))).toBe(true);
     const config = readFileSync(join(root, "playwright.api.config.ts"), "utf-8");
     expect(config).toContain(MARKER);
-    expect(config).toContain("tests', 'api'");
+    expect(config).toContain("testDir: 'tests/api'");
   });
 
   it("preserves modified companion files and warns on drift", async () => {

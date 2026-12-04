@@ -172,6 +172,30 @@ export function generateApiPlaywrightConfig(
   console.log(chalk.gray("  Set BASE_URL (or PORT) for your API; no browser install is needed."));
 }
 
+/**
+ * Update: re-render an API-only config that still carries the other module
+ * type's rendering — the nearest manifest changed after generation. Anything
+ * else is user-owned: a config that matches neither rendering stays untouched.
+ */
+export function syncApiPlaywrightConfig(
+  configSrc: string,
+  configDest: string,
+): void {
+  if (!existsSync(configSrc) || !existsSync(configDest)) return;
+  const template = readFileSync(configSrc, "utf-8");
+  const existing = normalizeEol(readFileSync(configDest, "utf-8"));
+  const esm = configIsEsm(configDest);
+  const expected = renderApiPlaywrightConfig(template, esm);
+  if (existing === normalizeEol(expected)) return;
+  if (existing !== normalizeEol(renderApiPlaywrightConfig(template, !esm))) {
+    return;
+  }
+  writeFileSync(configDest, expected);
+  console.log(
+    chalk.green(`  ✓ Regenerated: playwright.config.ts (${esm ? "ESM" : "CJS"})`),
+  );
+}
+
 /** Update: backfill missing API templates, warn on drift, never overwrite. */
 export function syncApiProjectTemplates(tmpDir: string, testsDir: string): void {
   for (const asset of API_ASSETS) {

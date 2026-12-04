@@ -79,7 +79,7 @@ describe("init target menu", () => {
       "utf-8",
     );
     expect(companionConfig).toContain("openspec-pw:api-suite");
-    expect(companionConfig).toContain("tests', 'api'");
+    expect(companionConfig).toContain("testDir: 'tests/api'");
     expect(companionConfig).toContain("E2E_API_PORT");
     expect(companionConfig).toContain("reuseExistingServer: false");
   });
