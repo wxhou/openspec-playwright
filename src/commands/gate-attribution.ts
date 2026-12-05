@@ -16,12 +16,14 @@ export type FailureCause =
 
 export interface FailureAttribution {
   cause: FailureCause;
-  /** First line of the original error, ANSI-stripped and truncated. */
+  /** First non-empty line of the original error, escapes stripped and truncated. */
   evidence: string;
   advice: string;
 }
 
-const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
+const ANSI_ESCAPE =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u009b[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g;
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const EVIDENCE_MAX = 200;
 
 const ADVICE: Record<FailureCause, string> = {
@@ -42,7 +44,11 @@ const RULES: Array<{ cause: FailureCause; pattern: RegExp }> = [
     pattern:
       /(Executable doesn't exist|browserType\.launch|EACCES|EPERM|ENOSPC|Cannot find module|is not installed)/i,
   },
-  { cause: "timing", pattern: /(TimeoutError|Timeout \d+ms exceeded|waiting for .* to (be|become))/i },
+  {
+    cause: "timing",
+    pattern:
+      /(TimeoutError|Timeout(?: of)? \d+ms exceeded|timeout of \d+ms\b|waiting for .* to (be|become))/i,
+  },
   {
     cause: "network",
     pattern: /(net::ERR_|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up)/i,
@@ -63,7 +69,17 @@ const RULES: Array<{ cause: FailureCause; pattern: RegExp }> = [
 ];
 
 function firstLine(text: string): string {
-  const line = text.replace(ANSI_ESCAPE, "").split(/\r?\n/)[0].trim();
+  // Blank leading lines must not hide the error; a bare `\r` rewrites the
+  // line on a terminal, so keep the text after the last one.
+  const line =
+    text
+      .replace(ANSI_ESCAPE, "")
+      .split(/\r\n|\n/)
+      .map((part) => {
+        const visible = part.slice(part.lastIndexOf("\r") + 1);
+        return visible.replace(CONTROL_CHARS, "").trim();
+      })
+      .find((part) => part.length > 0) ?? "";
   return line.length > EVIDENCE_MAX ? `${line.slice(0, EVIDENCE_MAX - 3)}...` : line;
 }
 

@@ -14,6 +14,16 @@ describe("classifyFailure", () => {
     expect(result.advice).toContain("web-first assertion");
   });
 
+  it("attributes test-level and hook timeouts to timing", () => {
+    for (const text of [
+      "Test timeout of 30000ms exceeded.",
+      "'beforeEach' hook timeout of 30000ms exceeded.",
+      "Tearing down \"after each\" exceeded the test timeout of 30000ms.",
+    ]) {
+      expect(classifyFailure(text, fallback).cause).toBe("timing");
+    }
+  });
+
   it("attributes connection failures to network", () => {
     const result = classifyFailure(
       "Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:3000",
@@ -109,6 +119,21 @@ describe("classifyFailure", () => {
     const result = classifyFailure(undefined, "unexpected pass");
     expect(result.cause).toBe("unknown");
     expect(result.evidence).toBe("unexpected pass");
+  });
+
+  it("skips blank leading lines in the evidence", () => {
+    const result = classifyFailure("\n \nError: API returned garbage", fallback);
+    expect(result.evidence).toBe("Error: API returned garbage");
+  });
+
+  it("strips non-SGR escapes and keeps the rewritten last line", () => {
+    const result = classifyFailure(
+      "\u001b[2Jprogress 10%\r\u001b[31mError\u001b[0m: boom",
+      fallback,
+    );
+    expect(result.evidence).toBe("Error: boom");
+    expect(result.evidence).not.toContain("\u001b");
+    expect(result.evidence).not.toContain("\r");
   });
 
   it("strips ANSI, keeps one line and truncates long evidence", () => {
