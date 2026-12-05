@@ -195,6 +195,9 @@ describe("gate --ledger wiring", () => {
     );
     expect(code).toBe(0);
     expect(callsOf(exec).some((c) => c.includes("--add-reporter=json"))).toBe(true);
+    // A ledger-only run keeps its failure artifacts in the configured outputDir.
+    const first = callsOf(exec).find((c) => c.startsWith("npx playwright test"));
+    expect(first).not.toContain("--output");
 
     const ledger = readLedger();
     expect(ledger.status).toBe("ok");

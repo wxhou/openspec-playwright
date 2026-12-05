@@ -237,6 +237,39 @@ describe("parsePlaywrightReport attribution", () => {
     ]);
   });
 
+  it("keeps the describe path and project on same-titled causes", () => {
+    const failing = {
+      specs: [
+        {
+          title: "saves",
+          file: "a.spec.ts",
+          tests: [
+            {
+              projectName: "chromium",
+              results: [{ status: "failed", error: { message: "boom" } }],
+            },
+          ],
+        },
+      ],
+    };
+    const summary = parsePlaywrightReport(
+      JSON.stringify({
+        suites: [
+          { title: "create", ...failing },
+          { title: "update", ...failing },
+        ],
+      }),
+    );
+    expect("error" in summary).toBe(false);
+    if ("error" in summary) return;
+    expect(
+      summary.failureCauses.map((cause) => [cause.titlePath, cause.project]),
+    ).toEqual([
+      ["create › saves", "chromium"],
+      ["update › saves", "chromium"],
+    ]);
+  });
+
   it("attributes a real failure as not recovered", () => {
     const summary = parsePlaywrightReport(
       JSON.stringify({

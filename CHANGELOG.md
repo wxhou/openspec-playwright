@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The generated auto-pipeline writes the scenario ledger when E2E is enabled and the installed Playwright supports `--add-reporter`: the PR body gains a per-scenario section and the JSON/Markdown upload as a separate `openspec-ledger-<run_id>` artifact, while older Playwright installs log a warning and keep the existing gate
 
 ### Fixed
+- `gate --ledger` keeps Playwright failure artifacts: a ledger-only run no longer redirects traces and screenshots into the temporary report directory that it then deletes
+- The ledger no longer merges static tags across same-named tests in different describes, and keys failure attribution by project plus full title path, omitting a cause when the tests cannot be told apart
+- Ledger Markdown collapses newlines in table cells so a multi-line title cannot break the table
 - Tags keep hyphens and CJK characters (`@auth-fail`, `@登录失败`) instead of collapsing to a shared `@auth` prefix, and scenario tags no longer leak from the next requirement's prose
 - `gate --repeat` stays red when a rerun skips a first-run failure instead of counting the skip as covered evidence; the scenario ledger likewise keeps that test `failed`
 
