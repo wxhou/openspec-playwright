@@ -29,6 +29,7 @@ import {
   rejectHookRequireMapped,
   shouldRunCoverage,
 } from "./gate-coverage.js";
+import { parsePlaywrightReport, type FailureCauseEntry, type FlakyEntry } from "./gate-report.js";
 import { isPathIgnored } from "../shared/ignore-check.js";
 import { spawnSync } from "../shared/exec.js";
 import {
@@ -72,18 +73,6 @@ export interface GateFlag {
   reason?: string;
 }
 
-/** An E2E test that failed on the first run but passed at least once on rerun. */
-export interface FlakyEntry {
-  title: string;
-  file: string;
-  /** Passing attempts observed during the rerun. */
-  passed: number;
-  /** Failing attempts observed during the rerun. */
-  failed: number;
-  /** Trace of a failed rerun attempt, when one was recorded. */
-  trace?: string;
-}
-
 export interface GateReport {
   verdict: Verdict;
   change: string | null;
@@ -92,6 +81,8 @@ export interface GateReport {
   flags: GateFlag[];
   /** Present only when `--repeat` found flaky tests. */
   flaky?: FlakyEntry[];
+  /** Suspected causes from the rerun; additive and optional. */
+  failureCauses?: FailureCauseEntry[];
   /** Directory holding the first/retry Playwright artifacts, when `--repeat` ran. */
   flakeRunDir?: string;
 }
@@ -518,169 +509,6 @@ function runOne(
 /** Refuse to pull a multi-megabyte report into memory (see §7 resource bounds). */
 const MAX_REPORT_BYTES = 32 * 1024 * 1024;
 
-interface PlaywrightAttachment {
-  name?: string;
-  path?: string;
-}
-
-interface PlaywrightTestResult {
-  status?: string;
-  attachments?: PlaywrightAttachment[];
-}
-
-interface PlaywrightTest {
-  expectedStatus?: string;
-  results?: PlaywrightTestResult[];
-}
-
-interface PlaywrightSpec {
-  title?: string;
-  file?: string;
-  tests?: PlaywrightTest[];
-}
-
-interface PlaywrightSuite {
-  file?: string;
-  specs?: PlaywrightSpec[];
-  suites?: PlaywrightSuite[];
-}
-
-interface PlaywrightReport {
-  suites?: PlaywrightSuite[];
-  errors?: unknown[];
-}
-
-export interface PlaywrightReportSummary {
-  flaky: FlakyEntry[];
-  realFailures: string[];
-  total: number;
-  /** Tests Playwright skipped in this run (conditional skips, did-not-run). */
-  skipped: number;
-  fatalErrors: number;
-}
-
-function traceFromResults(results: PlaywrightTestResult[]): string | undefined {
-  let trace: string | undefined;
-  for (const result of results) {
-    if (result.status === "passed" || result.status === "skipped") continue;
-    for (const attachment of result.attachments ?? []) {
-      if (attachment.name === "trace" && attachment.path) trace = attachment.path;
-    }
-  }
-  return trace;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Validate the nested report shape before the typed walk runs. A malformed
- * or version-drifted report must surface as "evidence unavailable", not as
- * a TypeError escaping the gate (design: 不崩溃也不放行).
- */
-function malformedReportPart(suites: unknown[]): string | null {
-  for (const suite of suites) {
-    if (!isRecord(suite)) return "a malformed suite entry";
-    if (suite.specs !== undefined && !Array.isArray(suite.specs)) {
-      return "malformed suite.specs";
-    }
-    if (suite.suites !== undefined && !Array.isArray(suite.suites)) {
-      return "malformed suite.suites";
-    }
-    for (const spec of (suite.specs ?? []) as unknown[]) {
-      if (!isRecord(spec)) return "a malformed spec entry";
-      if (spec.tests !== undefined && !Array.isArray(spec.tests)) {
-        return "malformed spec.tests";
-      }
-      for (const test of (spec.tests ?? []) as unknown[]) {
-        if (!isRecord(test)) return "a malformed test entry";
-        if (test.results !== undefined && !Array.isArray(test.results)) {
-          return "malformed test.results";
-        }
-        for (const result of (test.results ?? []) as unknown[]) {
-          if (!isRecord(result)) return "a malformed result entry";
-          if (
-            result.attachments !== undefined &&
-            !Array.isArray(result.attachments)
-          ) {
-            return "malformed result.attachments";
-          }
-        }
-      }
-    }
-    const nested = malformedReportPart((suite.suites ?? []) as unknown[]);
-    if (nested !== null) return nested;
-  }
-  return null;
-}
-
-/**
- * Classify a rerun report by attempt records. A rerun is a fresh process, so
- * a recovered test is `expected` when it passes on the first attempt; only
- * `status === "flaky"` would miss it. Any `passed` attempt therefore means
- * flaky, and an all-failure attempt list means a real failure.
- */
-export function parsePlaywrightReport(
-  raw: string,
-): PlaywrightReportSummary | { error: string } {
-  let report: PlaywrightReport;
-  try {
-    report = JSON.parse(raw) as PlaywrightReport;
-  } catch {
-    return { error: "report is not valid JSON" };
-  }
-  if (!Array.isArray(report.suites)) return { error: "report has no suites" };
-  const malformed = malformedReportPart(report.suites);
-  if (malformed !== null) return { error: `report has ${malformed}` };
-
-  const flaky: FlakyEntry[] = [];
-  const realFailures: string[] = [];
-  let total = 0;
-  let skippedTests = 0;
-
-  const walk = (suite: PlaywrightSuite): void => {
-    for (const spec of suite.specs ?? []) {
-      const file = spec.file ?? suite.file ?? "";
-      const title = spec.title ?? "";
-      for (const test of spec.tests ?? []) {
-        const results = test.results ?? [];
-        // test.fail()/test.fixme(): a failed attempt is the expected outcome,
-        // and an unexpected pass is a failure in its own right.
-        const expectsFailure =
-          test.expectedStatus !== undefined && test.expectedStatus !== "passed";
-        const isFailureStatus = (status: string | undefined) =>
-          status === "failed" || status === "timedOut" || status === "interrupted";
-        const passed = results.filter((r) => r.status === "passed").length;
-        const failed = results.filter((r) => isFailureStatus(r.status)).length;
-        const unexpectedPasses = expectsFailure ? passed : 0;
-        const ok = expectsFailure ? failed : passed;
-        if (passed + failed === 0) {
-          // Counted so callers can tell "did not run" from "not covered".
-          if (results.some((r) => r.status === "skipped")) skippedTests++;
-          continue;
-        }
-        total++;
-        if (ok === 0 || unexpectedPasses > 0) {
-          realFailures.push(title || file);
-        } else {
-          flaky.push({ title, file, passed, failed, trace: traceFromResults(results) });
-        }
-      }
-    }
-    for (const child of suite.suites ?? []) walk(child);
-  };
-  for (const suite of report.suites) walk(suite);
-
-  return {
-    flaky,
-    realFailures,
-    total,
-    skipped: skippedTests,
-    fatalErrors: Array.isArray(report.errors) ? report.errors.length : 0,
-  };
-}
-
 function readLastFailedIds(file: string): string[] | null {
   try {
     const parsed = JSON.parse(readFileSync(file, "utf-8")) as { failedTests?: unknown };
@@ -718,7 +546,7 @@ function runE2eWithRepeat(
   strictFlake: boolean,
   deps: Required<Pick<GateDeps, "cwd" | "exec">>,
   runDirOverride?: string,
-): { result: CheckResult; flaky?: FlakyEntry[]; runDir?: string } {
+): { result: CheckResult; flaky?: FlakyEntry[]; failureCauses?: FailureCauseEntry[]; runDir?: string } {
   const started = Date.now();
   if (plan.skip) {
     return {
@@ -851,6 +679,8 @@ function runE2eWithRepeat(
         reason: `${summary.realFailures.length} real failure(s) after rerun, ${summary.flaky.length} flaky`,
       },
       flaky,
+      failureCauses:
+        summary.failureCauses.length > 0 ? summary.failureCauses : undefined,
       runDir,
     };
   }
@@ -864,6 +694,8 @@ function runE2eWithRepeat(
       reason: `${summary.flaky.length} flaky test(s)${strictFlake ? " (--strict-flake)" : ""}`,
     },
     flaky,
+    failureCauses:
+      summary.failureCauses.length > 0 ? summary.failureCauses : undefined,
     runDir,
   };
 }
@@ -873,17 +705,19 @@ interface SuiteRunPart {
   label: string;
   result: CheckResult;
   flaky?: FlakyEntry[];
+  failureCauses?: FailureCauseEntry[];
   runDir?: string;
 }
 
 function combineE2eParts(
   parts: SuiteRunPart[],
   parentRunDir?: string,
-): { result: CheckResult; flaky?: FlakyEntry[]; runDir?: string } {
+): { result: CheckResult; flaky?: FlakyEntry[]; failureCauses?: FailureCauseEntry[]; runDir?: string } {
   if (parts.length === 1) {
     return {
       result: parts[0].result,
       flaky: parts[0].flaky,
+      failureCauses: parts[0].failureCauses,
       runDir: parts[0].runDir ?? parentRunDir,
     };
   }
@@ -900,6 +734,7 @@ function combineE2eParts(
     )
     .join("; ");
   const flaky = parts.flatMap((part) => part.flaky ?? []);
+  const failureCauses = parts.flatMap((part) => part.failureCauses ?? []);
   return {
     result: {
       name: "e2e",
@@ -914,6 +749,7 @@ function combineE2eParts(
       reason: status === "pass" ? `${parts.length} suites passed` : detail,
     },
     flaky: flaky.length > 0 ? flaky : undefined,
+    failureCauses: failureCauses.length > 0 ? failureCauses : undefined,
     runDir: parentRunDir,
   };
 }
@@ -927,6 +763,7 @@ function runE2eSuites(
 ): {
   result: CheckResult;
   flaky?: FlakyEntry[];
+  failureCauses?: FailureCauseEntry[];
   runDir?: string;
   deadlineReached?: boolean;
 } {
@@ -1007,6 +844,7 @@ function runE2eSuites(
         label: suite.label,
         result: { ...repeated.result, name: "e2e" },
         flaky: repeated.flaky,
+        failureCauses: repeated.failureCauses,
         runDir: repeated.runDir,
       });
       continue;
@@ -1146,9 +984,22 @@ function renderHuman(report: GateReport, out: (line: string) => void): void {
     out("  Flaky E2E tests (failed on the first run, passed on rerun):");
     for (const f of report.flaky) {
       const label = f.title && f.title !== f.file ? `${f.title} — ${f.file}` : f.file;
+      // Expected failures keep their existing flaky classification but are
+      // not recoveries, so they carry neither a cause nor this label.
+      const recovered = f.failed === 0 || f.cause !== undefined;
+      const recovery = recovered ? "; recovered on rerun; cause unproven" : "";
       out(
-        `    ${label} (${f.passed} pass / ${f.failed} fail)${f.trace ? `; trace: ${f.trace}` : ""}`,
+        `    ${label} (${f.passed} pass / ${f.failed} fail${recovery})${f.trace ? `; trace: ${f.trace}` : ""}`,
       );
+    }
+    out("");
+  }
+  if (report.failureCauses && report.failureCauses.length > 0) {
+    out("  Failure attribution (suspected):");
+    for (const f of report.failureCauses) {
+      const label = f.title && f.title !== f.file ? `${f.title} — ${f.file}` : f.file;
+      out(`    ${label} — ${f.cause} — ${f.evidence}`);
+      out(`      advice: ${f.advice}`);
     }
     out("");
   }
@@ -1333,6 +1184,7 @@ export async function gate(
   const companion = hasApiCompanion(cwd);
   const results: CheckResult[] = [];
   let flakyEntries: FlakyEntry[] = [];
+  let failureCauseEntries: FailureCauseEntry[] = [];
   let flakeRunDir: string | undefined;
 
   // The hook's own timeout is a safety valve: a gate that never returns would
@@ -1361,6 +1213,7 @@ export async function gate(
       }
       result = ran.result;
       flakyEntries = ran.flaky ?? [];
+      failureCauseEntries = ran.failureCauses ?? [];
       flakeRunDir = ran.runDir;
     } else {
       const plan = planFor(name, {
@@ -1424,6 +1277,7 @@ export async function gate(
           // The check never ran for this change — flake evidence from an earlier
           // run would describe a check the report now says was skipped.
           flakyEntries = [];
+          failureCauseEntries = [];
           flakeRunDir = undefined;
         }
       }
@@ -1480,6 +1334,9 @@ export async function gate(
     totals: summarize(results),
     flags,
     ...(flakyEntries.length > 0 ? { flaky: flakyEntries } : {}),
+    ...(failureCauseEntries.length > 0
+      ? { failureCauses: failureCauseEntries }
+      : {}),
     ...(flakeRunDir ? { flakeRunDir } : {}),
   };
 

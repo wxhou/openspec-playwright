@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `coverage --require-mapped` requires every delta-spec scenario to have a deterministic test mapping: a shared `@tag` or an identical normalized test title; keyword and substring near-misses stay advisory and never pass
 - `gate --require-mapped` runs that check through the coverage gate without needing `--coverage-min`, and is rejected without the coverage check, with `--plan`, or with `--hook`
+- `gate --repeat` attributes each failing E2E test to a suspected cause (`timing`, `network`, `environment`, `test-data`, `product`, `test-code`, `unknown`) with one evidence line and a fix hint; `--json` adds optional `cause` / `evidence` and `failureCauses[]` entries carrying the advice and a recovered flag, without changing the verdict
 
 ### Fixed
 - Tags keep hyphens and CJK characters (`@auth-fail`, `@登录失败`) instead of collapsing to a shared `@auth` prefix, and scenario tags no longer leak from the next requirement's prose
