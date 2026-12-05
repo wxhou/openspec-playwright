@@ -5,9 +5,9 @@ import { join } from "path";
 import {
   coverageExitCode,
   extractScenarioTitles,
-  normalizeTitle,
   planCoverage,
 } from "../src/commands/coverage.js";
+import { normalizeTitle } from "../src/commands/scenario-map.js";
 import { auditExitCode } from "../src/commands/audit.js";
 
 // Both commands default to report-only; `--fail-under` and `--gate` are the

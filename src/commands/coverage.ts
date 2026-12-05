@@ -8,6 +8,14 @@ import {
   diagnoseProjectShape,
 } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
+import {
+  extractKeywords,
+  extractTags,
+  mapScenarios,
+  normalizeTitle,
+  stripTags,
+  type UnmappedScenario,
+} from "./scenario-map.js";
 
 // ─── Types ────────────────────────────────────────────────────────────
 
@@ -20,6 +28,8 @@ interface CoverageChange {
   uncoveredScenarios: string[];
   coveredRoutes: string[];
   uncoveredRoutes: string[];
+  /** Present only under `--require-mapped`; deterministic misses with reasons. */
+  unmapped?: UnmappedScenario[];
   /** Present when more than one suite root was scanned. */
   layers?: CoverageLayer[];
 }
@@ -59,9 +69,24 @@ interface TestCase {
 
 export async function coverage(
   changeName?: string,
-  opts?: { json?: boolean; failUnder?: string; plan?: string },
+  opts?: { json?: boolean; failUnder?: string; plan?: string; requireMapped?: boolean },
 ): Promise<number> {
   const projectRoot = process.cwd();
+
+  if (opts?.requireMapped) {
+    const reject = (message: string): number => {
+      if (opts.json) console.log(JSON.stringify({ error: message }));
+      else console.error(`  coverage: ${message}\n`);
+      return 2;
+    };
+    if (opts.plan !== undefined) {
+      return reject("--require-mapped cannot be combined with --plan");
+    }
+    if (!changeName) {
+      return reject("--require-mapped requires a change name");
+    }
+    return strictCoverage(changeName, projectRoot, opts);
+  }
 
   // `--plan` swaps the analysis entirely: it checks a test plan against the
   // delta spec's scenarios and needs neither tests/playwright nor a test run.
@@ -171,15 +196,123 @@ export function coverageExitCode(overallPct: number, failUnder?: string): number
   return overallPct < min ? 1 : 0;
 }
 
-// ─── Plan coverage (the deterministic gate behind `e2e --auto`) ────────
+// ─── Strict mapping (`coverage --require-mapped`) ─────────────────────
 
 /**
- * Collapse case, whitespace and punctuation so a scenario title matches the
- * way it was written into a plan — Chinese and English alike.
+ * Per-scenario deterministic check. It deliberately does not reuse the report
+ * path's "no suites" / "no changes" early returns: those turn a broken
+ * environment into a green gate.
  */
-export function normalizeTitle(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function strictCoverage(
+  changeName: string,
+  projectRoot: string,
+  opts: { json?: boolean; failUnder?: string },
+): number {
+  const fail = (message: string): number => {
+    if (opts.json) console.log(JSON.stringify({ change: changeName, error: message }));
+    else console.error(`  ${message}`);
+    return 2;
+  };
+
+  const shapeReport = diagnoseProjectShape(projectRoot);
+  if (shapeReport.invalid) return fail(shapeReport.invalid.message);
+  const { shape } = shapeReport;
+
+  const changeDir = join(projectRoot, "openspec", "changes", changeName);
+  if (!existsSync(changeDir)) return fail(`change "${changeName}" not found`);
+
+  const specsDir = join(changeDir, "specs");
+  if (!existsSync(specsDir)) {
+    return fail(
+      `change "${changeName}" has no delta specs — write them first or drop --require-mapped`,
+    );
+  }
+
+  const scenarios = collectMarkdownFiles(specsDir).flatMap((file) => parseScenarios(file));
+
+  const roots: Array<{ layer: "web" | "api"; dir: string }> = [];
+  const webRoot = join(projectRoot, WEB_SUITE_ROOT);
+  if (existsSync(webRoot)) roots.push({ layer: "web", dir: webRoot });
+  if (shape.apiCompanion) {
+    const apiRoot = join(projectRoot, API_SUITE_ROOT);
+    if (existsSync(apiRoot)) roots.push({ layer: "api", dir: apiRoot });
+  }
+
+  const tests = roots.flatMap((root) =>
+    collectSpecFiles(join(root.dir, "changes", changeName)).flatMap((file) =>
+      parseTestCases(file),
+    ),
+  );
+
+  if (scenarios.length === 0) {
+    if (opts.json) {
+      console.log(
+        JSON.stringify({
+          change: changeName,
+          scenarioCount: 0,
+          mappedCount: 0,
+          unmapped: [],
+          advisory: [],
+        }),
+      );
+    } else {
+      console.log(`  ${changeName}: no scenarios to check.\n`);
+    }
+    return 0;
+  }
+
+  const mapping = mapScenarios(scenarios, tests);
+  // The threshold must measure the same number the strict report shows;
+  // matching it to the fuzzy percentage would fail fully mapped changes.
+  const pct = Math.round((mapping.mapped.length / scenarios.length) * 100);
+
+  if (opts.json) {
+    console.log(
+      JSON.stringify(
+        {
+          change: changeName,
+          scenarioCount: scenarios.length,
+          mappedCount: mapping.mapped.length,
+          unmapped: mapping.unmapped,
+          advisory: mapping.advisory,
+          coveragePct: pct,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    renderStrictReport(changeName, scenarios.length, mapping, roots.length > 0);
+  }
+
+  if (mapping.unmapped.length > 0) return 1;
+  return coverageExitCode(pct, opts.failUnder);
 }
+
+function renderStrictReport(
+  changeName: string,
+  total: number,
+  mapping: ReturnType<typeof mapScenarios>,
+  hasSuite: boolean,
+): void {
+  console.log(chalk.blue("\n📊 OpenSpec Playwright: Scenario Mapping\n"));
+  console.log(`  ${changeName}: scenario-mapped ${mapping.mapped.length}/${total}`);
+  if (mapping.unmapped.length === 0) {
+    console.log(chalk.green("  ✓ Every scenario has a deterministic mapping"));
+  } else {
+    console.log(chalk.red(`\n  Unmapped (${mapping.unmapped.length}):`));
+    for (const entry of mapping.unmapped) {
+      console.log(chalk.red(`    ✗ ${entry.scenario} — ${entry.reason}`));
+    }
+    console.log("  Add a shared @tag, or make the test title exactly match the scenario title.");
+    if (!hasSuite) {
+      console.log("  No suite root contains tests for this change yet.");
+    }
+  }
+  console.log();
+}
+
+// ─── Plan coverage (the deterministic gate behind `e2e --auto`) ────────
 
 export function planCoverage(
   scenarios: string[],
@@ -282,6 +415,7 @@ export function analyzeChange(
   testsDir: string,
   changesDir: string,
   _allTestFiles: string[],
+  opts?: { strict?: boolean },
 ): CoverageChange {
   // Spec dir: openspec/changes/<name>/specs/
   const specDir = join(changesDir, name, "specs");
@@ -332,6 +466,7 @@ export function analyzeChange(
     uncoveredScenarios,
     coveredRoutes,
     uncoveredRoutes,
+    ...(opts?.strict ? { unmapped: mapScenarios(scenarios, tests).unmapped } : {}),
   };
 }
 
@@ -344,6 +479,7 @@ export function analyzeChangeAcrossSuites(
   name: string,
   roots: Array<{ layer: "web" | "api"; dir: string }>,
   changesDir: string,
+  opts?: { strict?: boolean },
 ): CoverageChange {
   const specDir = join(changesDir, name, "specs");
   const scenarios: Scenario[] = [];
@@ -395,6 +531,7 @@ export function analyzeChangeAcrossSuites(
     uncoveredScenarios,
     coveredRoutes,
     uncoveredRoutes,
+    ...(opts?.strict ? { unmapped: mapScenarios(scenarios, allTests).unmapped } : {}),
     layers,
   };
 }
@@ -466,16 +603,26 @@ export function parseScenarios(filePath: string): Scenario[] {
   for (const line of lines) {
     const scenarioMatch = line.match(/^#### Scenario:\s*(.+)/);
     if (scenarioMatch) {
-      if (currentScenario?.name) {
+      if (currentScenario) {
         scenarios.push(buildScenario(currentScenario, descriptionLines));
       }
-      // Capture inline tags, then strip from name
+      // Capture inline tags, then strip from name. A heading that is only a tag
+      // keeps the raw text, so the scenario stays visible instead of vanishing.
       const rawName = scenarioMatch[1].trim();
-      const inlineTags = [...new Set(
-        (rawName.match(/@\w+/g) ?? []).map((t) => t.toLowerCase()),
-      )];
-      const cleanName = rawName.replace(/@\w+/g, "").replace(/\s{2,}/g, " ").trim();
-      currentScenario = { name: cleanName, tags: inlineTags, routes: [] };
+      currentScenario = {
+        name: stripTags(rawName) || rawName,
+        tags: extractTags(rawName),
+        routes: [],
+      };
+      descriptionLines = [];
+      continue;
+    }
+
+    // A requirement heading ends this scenario; without it, tags in the next
+    // requirement's prose would leak into the previous scenario.
+    if (currentScenario && /^#{1,3}\s/.test(line)) {
+      scenarios.push(buildScenario(currentScenario, descriptionLines));
+      currentScenario = null;
       descriptionLines = [];
       continue;
     }
@@ -485,19 +632,32 @@ export function parseScenarios(filePath: string): Scenario[] {
     }
   }
 
-  if (currentScenario?.name) {
+  if (currentScenario) {
     scenarios.push(buildScenario(currentScenario, descriptionLines));
   }
 
   return scenarios;
 }
 
+/** Tags in fenced or inline code examples are documentation, not contract. */
+function stripFencedText(text: string): string {
+  let inFence = false;
+  const kept = text.split("\n").filter((line) => {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      return false;
+    }
+    return !inFence;
+  });
+  return kept.join("\n").replace(/`[^`\n]*`/g, " ");
+}
+
 function buildScenario(sc: Partial<Scenario>, descLines: string[]): Scenario {
   const fullText = descLines.join(" ");
+  const proseText = stripFencedText(descLines.join("\n"));
 
   // Merge inline tags (already parsed) with description tags
-  const descTags = (fullText.match(/@\w+/g) ?? []).map((t) => t.toLowerCase());
-  const tags = [...new Set([...(sc.tags ?? []), ...descTags])];
+  const tags = [...new Set([...(sc.tags ?? []), ...extractTags(proseText)])];
 
   // Extract routes
   const routes = extractRoutesFromText(fullText);
@@ -776,7 +936,7 @@ function matchingClose(source: string, openIndex: number): number {
 function collectTags(name: string, options: string | undefined): string[] {
   const tags = new Set<string>();
   const add = (text: string) => {
-    for (const match of text.matchAll(/@\w+/g)) tags.add(match[0].toLowerCase());
+    for (const tag of extractTags(text)) tags.add(tag);
   };
   add(name);
   const trimmed = options?.trim() ?? "";
@@ -957,18 +1117,6 @@ function extractRoutesFromText(text: string): string[] {
 
 function extractRoutes(routeList: string[]): string[] {
   return [...new Set(routeList)];
-}
-
-export function extractKeywords(name: string): string[] {
-  // Extract meaningful words (≥3 chars, not common stop words)
-  const stopWords = new Set([
-    "the", "and", "for", "with", "from", "that", "this", "when",
-    "then", "user", "page", "test", "should", "can", "not",
-  ]);
-  return name
-    .toLowerCase()
-    .split(/[\s\-_/]+/)
-    .filter((w) => w.length >= 3 && !stopWords.has(w));
 }
 
 // ─── File Collection ──────────────────────────────────────────────────

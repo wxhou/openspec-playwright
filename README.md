@@ -312,10 +312,10 @@ openspec-pw update        # Update CLI and commands to latest version (--lang zh
 openspec-pw doctor        # Check prerequisites (Node, Playwright, OpenSpec, config, tests) + app server diagnostics
 openspec-pw install --claude # Install or verify Claude Code via the official native installer (default: print only; --run executes; --verify checks)
 openspec-pw audit         # Audit tests for orphaned specs and issues (--gate exits 1 when any issue is found)
-openspec-pw coverage      # Analyze spec–test coverage for changes (--fail-under <pct> exits 1 below it; --plan <file> exits 1 unless every delta-spec scenario appears in that plan)
+openspec-pw coverage      # Analyze spec–test coverage for changes (--fail-under <pct> exits 1 below it; --plan <file> exits 1 unless every delta-spec scenario appears in that plan; --require-mapped exits 1 unless every scenario has a shared @tag or an identical test title)
                           # Route lists include only visible static request calls; skipped/commented calls are excluded, and --fail-under still uses scenario matching
 openspec-pw flake         # Detect flake patterns in test files (static patterns + raised timeouts)
-openspec-pw gate [change] # Run every quality check and exit 0 / 1 / 2 (pass / fail / cannot decide; --repeat N reruns failed E2E tests to classify flaky vs real)
+openspec-pw gate [change] # Run every quality check and exit 0 / 1 / 2 (pass / fail / cannot decide; --repeat N reruns failed E2E tests to classify flaky vs real and attribute the suspected cause)
 openspec-pw migrate       # Migrate old test files to new structure
 openspec-pw explore       # Explore app routes with Playwright (--file <path> selects app-exploration.md)
 openspec-pw remove        # Remove integration (--all scans home + Windows drives; asks before removing on a TTY, --yes skips)
@@ -329,7 +329,9 @@ openspec-pw remove        # Remove integration (--all scans home + Windows drive
 
 `openspec-pw gate` runs `validate → lint → typecheck → test → flake → e2e`, stops at the first failure unless `--keep-going`, and exits `0` / `1` / `2` (pass / fail / cannot decide). It also fails a change that declares scenarios but has no E2E tests, and any newly added `test.fixme(`; edits to lint/TS/Playwright configs and raised timeouts are reported under `flags`, not failed.
 
-**Runtime flake evidence.** `gate --repeat <N>` reruns only the E2E tests that failed on the first run (`--retries=N`). Tests that pass at least once are listed as flaky and do not fail the gate unless `--strict-flake` is given. Playwright artifacts land in `tmp/gate-flake-*`. `--hook` cannot be combined with `--repeat`.
+**Scenario mapping.** `coverage <change> --require-mapped` is a deterministic gate: a scenario counts only when it shares an `@tag` with a test, or the two titles are identical after normalizing case, whitespace and punctuation. Tags may contain letters (including CJK), digits, `_` and `-`, so `@auth-fail` and `@auth-success` stay distinct; a tag must be on the test title or its options, not on `test.describe`. Keyword overlap and substring containment appear in the report but never pass. `gate --only coverage --require-mapped` runs the same check and needs no `--coverage-min`; it cannot be combined with `--plan` or `--hook`.
+
+**Runtime flake evidence.** `gate --repeat <N>` reruns only the E2E tests that failed on the first run (`--retries=N`). Tests that pass at least once are listed as flaky and do not fail the gate unless `--strict-flake` is given. Every failing test with a readable error gets a deterministic suspected cause — `timing`, `network`, `environment`, `test-data`, `product`, `test-code`, or `unknown` — with one evidence line and one fix hint (`advice`); expected failures and error-free recoveries are excluded. `--json` adds optional `cause` / `evidence` on flaky entries and a top-level `failureCauses[]` whose entries carry the cause, evidence, advice and a `recovered` flag; attribution never changes the verdict. Playwright artifacts land in `tmp/gate-flake-*`. `--hook` cannot be combined with `--repeat`.
 
 **Stop hook.** `init --hook` installs a Claude Code Stop hook that runs `gate --hook`: `static` (default) or `full` (adds flake and e2e — use it only once the change's E2E tests exist). A red gate exits 2, so the agent keeps working instead of claiming done. `--no-hook` or `remove` takes it out; your own hooks are untouched.
 

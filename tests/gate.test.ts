@@ -11,7 +11,6 @@ import {
   exitCodeForVerdict,
   gate,
   isCheckConfigFile,
-  parsePlaywrightReport,
   selectChecks,
   type ExecResult,
   type Executor,
@@ -622,6 +621,7 @@ describe("runtime flake evidence", () => {
     results: Array<{
       status: string;
       attachments?: Array<{ name: string; path: string }>;
+      error?: { message?: string; value?: string };
     }>,
     errors: unknown[] = [],
   ) {
@@ -846,6 +846,7 @@ describe("runtime flake evidence", () => {
     expect(callsOf(exec).some((c) => c.includes("--last-failed"))).toBe(false);
     const report = JSON.parse(lines.lines.join("\n"));
     expect(report.checks[0].reason).toContain("evidence unavailable");
+    expect(report.failureCauses).toBeUndefined();
   });
 
   it("treats a rerun that covers fewer tests than the failed list as evidence unavailable", async () => {
@@ -916,6 +917,7 @@ describe("runtime flake evidence", () => {
     expect(callsOf(exec).some((c) => c.includes("--output"))).toBe(false);
     const report = JSON.parse(lines.lines.join("\n"));
     expect(report.flakeRunDir).toBeUndefined();
+    expect(report.failureCauses).toBeUndefined();
   });
 
   it("falls back to the OS temp dir when tmp/ is not ignored", async () => {
@@ -932,142 +934,190 @@ describe("runtime flake evidence", () => {
     expect(report.flakeRunDir.startsWith(tmpdir())).toBe(true);
     rmSync(report.flakeRunDir, { recursive: true, force: true });
   });
-});
 
-describe("parsePlaywrightReport", () => {
-  it("classifies a first-attempt pass on rerun as flaky", () => {
-    const summary = parsePlaywrightReport(
-      JSON.stringify({
-        suites: [
-          {
-            specs: [
-              {
-                title: "one",
-                file: "a.spec.ts",
-                tests: [{ status: "expected", results: [{ status: "passed" }] }],
-              },
-            ],
-          },
-        ],
-      }),
+  it("emits suspected causes in JSON without changing the verdict", async () => {
+    const exec = flakeExec({
+      report: reportWith([
+        {
+          status: "failed",
+          error: { message: "TimeoutError: locator.click: Timeout 30000ms exceeded" },
+        },
+        { status: "passed" },
+      ]),
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", repeat: "2", json: true },
+      { cwd: root, exec, out: lines.out },
     );
-    expect("error" in summary).toBe(false);
-    if ("error" in summary) return;
-    expect(summary.flaky).toEqual([
-      { title: "one", file: "a.spec.ts", passed: 1, failed: 0, trace: undefined },
-    ]);
-    expect(summary.realFailures).toHaveLength(0);
+    expect(code).toBe(0);
+    const report = JSON.parse(lines.lines.join("\n"));
+    expect(report.checks[0].status).toBe("pass");
+    expect(report.flaky[0]).toMatchObject({ cause: "timing" });
+    expect(report.failureCauses[0]).toMatchObject({
+      cause: "timing",
+      recovered: true,
+    });
   });
 
-  it("classifies all-failed attempts as real failures", () => {
-    const summary = parsePlaywrightReport(
-      JSON.stringify({
-        suites: [
-          {
-            specs: [
-              {
-                title: "one",
-                tests: [
-                  { results: [{ status: "failed" }, { status: "timedOut" }] },
-                ],
-              },
-            ],
+  it("attributes a real failure and keeps the red", async () => {
+    const exec = flakeExec({
+      report: reportWith([
+        {
+          status: "failed",
+          error: {
+            message:
+              "Error: strict mode violation: locator('button') resolved to 2 elements",
           },
-        ],
-      }),
+        },
+      ]),
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", repeat: "2", json: true },
+      { cwd: root, exec, out: lines.out },
     );
-    expect("error" in summary).toBe(false);
-    if ("error" in summary) return;
-    expect(summary.flaky).toHaveLength(0);
-    expect(summary.realFailures).toEqual(["one"]);
+    expect(code).toBe(1);
+    const report = JSON.parse(lines.lines.join("\n"));
+    expect(report.flaky).toBeUndefined();
+    expect(report.failureCauses[0]).toMatchObject({
+      cause: "test-code",
+      recovered: false,
+    });
   });
 
-  it("treats an unexpected pass of a test.fail() as a real failure", () => {
-    const summary = parsePlaywrightReport(
-      JSON.stringify({
-        suites: [
-          {
-            specs: [
-              {
-                title: "one",
-                tests: [
-                  { expectedStatus: "failed", results: [{ status: "passed" }] },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
+  it("shows the attribution section in the human verdict", async () => {
+    const exec = flakeExec({
+      report: reportWith([
+        {
+          status: "failed",
+          error: { message: "TimeoutError: locator.click: Timeout 30000ms exceeded" },
+        },
+        { status: "passed" },
+      ]),
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", repeat: "2" },
+      { cwd: root, exec, out: lines.out },
     );
-    expect("error" in summary).toBe(false);
-    if ("error" in summary) return;
-    expect(summary.flaky).toHaveLength(0);
-    expect(summary.realFailures).toEqual(["one"]);
+    expect(code).toBe(0);
+    const text = lines.lines.join("\n");
+    expect(text).toContain("Failure attribution (suspected)");
+    expect(text).toContain("timing");
+    expect(text).toContain("advice: use a web-first assertion");
+    expect(text).toContain("recovered on rerun; cause unproven");
   });
 
-  it("treats an expected failure on rerun as recovered, not a real failure", () => {
-    const summary = parsePlaywrightReport(
-      JSON.stringify({
-        suites: [
-          {
-            specs: [
-              {
-                title: "one",
-                tests: [
-                  { expectedStatus: "failed", results: [{ status: "failed" }] },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
+  it("labels an error-free recovery without an attribution section", async () => {
+    const exec = flakeExec({ report: reportWith([{ status: "passed" }]) });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", repeat: "2" },
+      { cwd: root, exec, out: lines.out },
     );
-    expect("error" in summary).toBe(false);
-    if ("error" in summary) return;
-    expect(summary.flaky).toHaveLength(1);
-    expect(summary.realFailures).toHaveLength(0);
+    expect(code).toBe(0);
+    const text = lines.lines.join("\n");
+    expect(text).toContain("recovered on rerun; cause unproven");
+    expect(text).not.toContain("Failure attribution (suspected)");
   });
 
-  it("counts skipped tests separately from executed ones", () => {
-    const summary = parsePlaywrightReport(
-      JSON.stringify({
-        suites: [
-          {
-            specs: [
-              { title: "skipped", tests: [{ results: [{ status: "skipped" }] }] },
-              { title: "ran", tests: [{ results: [{ status: "passed" }] }] },
-            ],
-          },
-        ],
-      }),
-    );
-    expect("error" in summary).toBe(false);
-    if ("error" in summary) return;
-    expect(summary.skipped).toBe(1);
-    expect(summary.total).toBe(1);
-  });
-
-  it("rejects reports without suites", () => {
-    expect(parsePlaywrightReport("{}")).toEqual({ error: "report has no suites" });
-  });
-
-  it("reports malformed nested shapes as errors instead of throwing", () => {
-    const malformed = [
-      { suites: [null] },
-      { suites: [{ specs: {} }] },
-      { suites: [{ specs: [{ tests: {} }] }] },
-      { suites: [{ specs: [{ tests: [{ results: {} }] }] }] },
-      { suites: [{ specs: [{ tests: [{ results: [null] }] }] }] },
-      { suites: [{ specs: [{ tests: [{ results: [{ attachments: {} }] }] }] }] },
-      { suites: [{ suites: {} }] },
-    ];
-    for (const report of malformed) {
-      const summary = parsePlaywrightReport(JSON.stringify(report));
-      if (!("error" in summary)) {
-        throw new Error(`expected an error for ${JSON.stringify(report)}`);
+  it("merges attribution from both suites", async () => {
+    write("tests/api/api-client.ts", "// openspec-pw:api-suite\n");
+    write("playwright.api.config.ts", "export default {};\n");
+    write("tests/api/changes/demo/api.spec.ts", "test('one', async () => {});\n");
+    const apiReport = {
+      suites: [
+        {
+          specs: [
+            {
+              title: "api one",
+              file: "tests/api/changes/demo/api.spec.ts",
+              tests: [
+                {
+                  expectedStatus: "passed",
+                  results: [
+                    {
+                      status: "failed",
+                      error: { message: "TimeoutError: Timeout 1000ms exceeded" },
+                    },
+                    { status: "passed" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const webReport = {
+      suites: [
+        {
+          specs: [
+            {
+              title: "web one",
+              file: "tests/playwright/changes/demo/demo.spec.ts",
+              tests: [
+                {
+                  results: [
+                    {
+                      status: "failed",
+                      error: {
+                        message:
+                          "Error: strict mode violation: locator('button') resolved to 2 elements",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const exec: Executor = (cmd, args, opts) => {
+      if (cmd === "npx" && args.includes("--last-failed")) {
+        const isApi = args.includes("playwright.api.config.ts");
+        const reportPath = opts.env?.PLAYWRIGHT_JSON_OUTPUT_FILE;
+        if (reportPath) {
+          writeFileSync(reportPath, JSON.stringify(isApi ? apiReport : webReport));
+        }
+        return isApi
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: 1, stdout: "", stderr: "still failing" };
       }
-      expect(summary.error).toMatch(/^report has /);
-    }
+      if (cmd === "npx" && args[0] === "playwright") {
+        const at = args.indexOf("--output");
+        if (at >= 0) {
+          const dir = args[at + 1];
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            join(dir, ".last-run.json"),
+            JSON.stringify({ failedTests: ["t1"] }),
+          );
+        }
+        return { exitCode: 1, stdout: "", stderr: "boom" };
+      }
+      if (cmd === "openspec" && args[0] === "list") return CHANGES(["demo"]);
+      return OK;
+    };
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", repeat: "2", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(1);
+    const report = JSON.parse(lines.lines.join("\n"));
+    expect(report.checks[0].status).toBe("fail");
+    expect(report.failureCauses).toEqual([
+      expect.objectContaining({ cause: "timing", recovered: true }),
+      expect.objectContaining({ cause: "test-code", recovered: false }),
+    ]);
   });
 });
 
