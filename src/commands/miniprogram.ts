@@ -13,7 +13,7 @@ import {
   resolveWxaProject,
   type TemplateTarget,
 } from "../shared/index.js";
-import { syncRunner } from "./miniprogram-runner.js";
+import { legacyRunnerImports, syncRunner } from "./miniprogram-runner.js";
 
 const TEMPLATE_DIR = fileURLToPath(new URL("../../templates", import.meta.url));
 
@@ -178,23 +178,7 @@ export async function generateMiniProgramScaffold(projectRoot: string, testsDir:
     console.log(chalk.green(`  ✓ Generated: ${label}`));
   }
 
-  const synced = syncRunner(testsDir, projectRoot);
-  const touched = synced.written.length + synced.refreshed.length;
-  if (touched > 0) {
-    console.log(chalk.green(`  ✓ Generated: tests/playwright/runner (${touched} files)`));
-  } else {
-    console.log(chalk.gray("  - tests/playwright/runner already up to date, skipping"));
-  }
-  if (synced.removed.length > 0) {
-    console.log(chalk.gray(`  - Removed ${synced.removed.length} stale runner file(s)`));
-  }
-  if (synced.kept.length > 0) {
-    console.log(
-      chalk.yellow(
-        `  ⚠ tests/playwright/runner: ${synced.kept.length} file(s) differ from the bundled runner and were kept: ${synced.kept.join(", ")}`,
-      ),
-    );
-  }
+  syncAndPrintRunner(testsDir, projectRoot, "init");
 
   console.log(
     chalk.gray(
@@ -206,6 +190,61 @@ export async function generateMiniProgramScaffold(projectRoot: string, testsDir:
       "  (Browser runs use base library 3.7.0 — passing here is not proof of real-device behavior)",
     ),
   );
+}
+
+/**
+ * Copy the bundled runner and report what changed. `init` and `update` share
+ * the ownership rules; only the wording differs.
+ */
+export function syncAndPrintRunner(
+  testsDir: string,
+  projectRoot: string,
+  mode: "init" | "update",
+) {
+  const synced = syncRunner(testsDir, projectRoot);
+  const touched = synced.written.length + synced.refreshed.length;
+  if (mode === "init") {
+    console.log(
+      touched > 0
+        ? chalk.green(`  ✓ Generated: tests/playwright/runner (${touched} files)`)
+        : chalk.gray("  - tests/playwright/runner already up to date, skipping"),
+    );
+    if (synced.removed.length > 0) {
+      console.log(chalk.gray(`  - Removed ${synced.removed.length} stale runner file(s)`));
+    }
+  } else {
+    if (touched > 0) {
+      console.log(chalk.green(`  ✓ tests/playwright/runner: ${touched} file(s) synced`));
+    }
+    if (synced.removed.length > 0) {
+      console.log(
+        chalk.gray(`  - tests/playwright/runner: ${synced.removed.length} stale file(s) removed`),
+      );
+    }
+  }
+  if (synced.kept.length > 0) {
+    console.log(
+      chalk.yellow(
+        `  ⚠ tests/playwright/runner: ${synced.kept.length} modified file(s) kept: ${synced.kept.join(", ")}`,
+      ),
+    );
+  }
+  if (synced.downgradeFrom) {
+    console.log(
+      chalk.yellow(
+        `  ⚠ tests/playwright/runner was written by openspec-playwright ${synced.downgradeFrom} — left untouched; upgrade this CLI to refresh it`,
+      ),
+    );
+  }
+  const legacy = legacyRunnerImports(testsDir, projectRoot);
+  if (legacy.length > 0) {
+    console.log(
+      chalk.yellow(
+        `  ⚠ ${legacy.join(", ")} still import @open-wxa/wxa-runner-*; point them at the runner/ paths (see tests/playwright/README.md)`,
+      ),
+    );
+  }
+  return synced;
 }
 
 /** Explains what the generated CI does about building, for the mini target. */

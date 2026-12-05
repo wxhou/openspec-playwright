@@ -236,6 +236,26 @@ describe("update mini-program templates", () => {
     expect(readFileSync(target, "utf-8")).toBe("// mine\n");
     expect(logs.join("\n")).toContain("modified file(s) kept: setup.cjs");
   });
+
+  it("warns about files that still import the retired runner packages", async () => {
+    writeFileSync(
+      join(testsDir, "wxa.setup.ts"),
+      "import { defineSetup } from '@open-wxa/wxa-runner-core/setup';\n",
+    );
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      const { syncProjectTemplates } = await import("../../src/commands/update.js");
+      syncProjectTemplates(ROOT, tmpDir);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logs.join("\n")).toContain(
+      "tests/playwright/wxa.setup.ts still import @open-wxa/wxa-runner-*",
+    );
+  });
 });
 
 describe("mini-program CI generation", () => {
@@ -478,6 +498,44 @@ describe("bundled mini-program runner copy", () => {
     expect(result.kept).toContain("setup.cjs");
     expect(result.refreshed).not.toContain("setup.cjs");
     expect(readFileSync(target, "utf-8")).toBe(edited);
+  });
+
+  it("removes files that a previous manifest listed but the bundle no longer ships", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const legacy = join(runner, "legacy.js");
+    writeFileSync(legacy, "// old\n");
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["legacy.js"] = createHash("sha256").update(readFileSync(legacy)).digest("hex");
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const result = syncRunner(testsDir, tmpDir);
+
+    expect(result.removed).toContain("legacy.js");
+    expect(existsSync(legacy)).toBe(false);
+  });
+
+  it("leaves a copy written by a newer CLI untouched", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const target = join(runner, "setup.cjs");
+    const newer = Buffer.from("// newer build output\n");
+    writeFileSync(target, newer);
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["setup.cjs"] = createHash("sha256").update(newer).digest("hex");
+    manifest.toolVersion = "99.0.0";
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const result = syncRunner(testsDir, tmpDir);
+
+    expect(result.downgradeFrom).toBe("99.0.0");
+    expect(result.refreshed).toEqual([]);
+    expect(result.written).toEqual([]);
+    expect(readFileSync(target, "utf-8")).toBe(newer.toString());
   });
 
   it("copies no base library", async () => {

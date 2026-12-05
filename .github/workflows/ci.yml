@@ -42,8 +42,20 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22'
         run: npm run typecheck:templates
 
+      - name: Type check runner
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22'
+        run: npm run typecheck:runner
+
+      - name: Type check mini-program templates
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22'
+        run: npm run typecheck:templates:miniprogram
+
       - name: Build
         run: npm run build
+
+      - name: Verify runner install
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22'
+        run: node scripts/verify-runner-install.mjs
 
       - name: Windows update smoke
         if: matrix.os == 'windows-latest'

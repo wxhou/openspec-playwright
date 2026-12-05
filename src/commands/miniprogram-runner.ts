@@ -1,13 +1,15 @@
 import { createHash } from "node:crypto";
 import {
-  cpSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   rmdirSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
@@ -30,6 +32,50 @@ export interface RunnerSyncResult {
   refreshed: string[];
   kept: string[];
   removed: string[];
+  /** Set when the project copy came from a newer CLI; nothing was touched. */
+  downgradeFrom?: string;
+}
+
+/** Numeric dotted comparison; enough for the CLI's `x.y.z` versions. */
+function compareVersions(a: string, b: string): number {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/** Copy through a sibling temp file so a crash cannot leave a truncated file. */
+function copyFileAtomic(src: string, dest: string): void {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  try {
+    copyFileSync(src, tmp);
+    renameSync(tmp, dest);
+  } catch (error) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // temp file never created
+    }
+    throw error;
+  }
+}
+
+function writeFileAtomic(dest: string, contents: string): void {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, contents);
+    renameSync(tmp, dest);
+  } catch (error) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // temp file never created
+    }
+    throw error;
+  }
 }
 
 function sha256(path: string): string {
@@ -106,6 +152,11 @@ export function syncRunner(testsDir: string, projectRoot: string): RunnerSyncRes
   const previous = readInstalledManifest(dest);
   const result: RunnerSyncResult = { written: [], refreshed: [], kept: [], removed: [] };
 
+  // An older CLI must not silently downgrade a copy written by a newer one.
+  if (previous && compareVersions(bundled.toolVersion, previous.toolVersion) < 0) {
+    return { ...result, downgradeFrom: previous.toolVersion };
+  }
+
   for (const [rel, hash] of Object.entries(bundled.files)) {
     if (!isSafeRelative(rel)) continue;
     const target = join(dest, rel);
@@ -116,14 +167,14 @@ export function syncRunner(testsDir: string, projectRoot: string): RunnerSyncRes
     }
     if (!existsSync(target)) {
       mkdirSync(dirname(target), { recursive: true });
-      cpSync(join(RUNNER_DIST, rel), target);
+      copyFileAtomic(join(RUNNER_DIST, rel), target);
       result.written.push(rel);
       continue;
     }
     const current = sha256(target);
     if (current === hash) continue;
     if (previous && previous.files[rel] === current) {
-      cpSync(join(RUNNER_DIST, rel), target);
+      copyFileAtomic(join(RUNNER_DIST, rel), target);
       result.refreshed.push(rel);
       continue;
     }
@@ -147,24 +198,77 @@ export function syncRunner(testsDir: string, projectRoot: string): RunnerSyncRes
   }
 
   mkdirSync(dest, { recursive: true });
-  writeFileSync(join(dest, MANIFEST_NAME), `${JSON.stringify(bundled, null, 2)}\n`);
+  writeFileAtomic(join(dest, MANIFEST_NAME), `${JSON.stringify(bundled, null, 2)}\n`);
   return result;
 }
 
-/** Files in the installed copy that no longer match the bundled manifest. */
-export function verifyRunner(testsDir: string): string[] {
+export interface RunnerProblem {
+  rel: string;
+  /** missing: file gone; outdated: untouched copy from an older CLI; modified: user edit. */
+  kind: "missing" | "outdated" | "modified";
+}
+
+/**
+ * Files in the installed copy that no longer match the bundled manifest. The
+ * project's own manifest distinguishes an untouched older copy (update fixes
+ * it) from a local edit (update deliberately keeps it).
+ */
+export function verifyRunner(testsDir: string): RunnerProblem[] {
   const bundled = readBundledManifest();
   const dest = runnerDir(testsDir);
-  const problems: string[] = [];
+  const installed = readInstalledManifest(dest);
+  const problems: RunnerProblem[] = [];
   for (const [rel, hash] of Object.entries(bundled.files)) {
     const target = join(dest, rel);
     if (!existsSync(target) || !statSync(target).isFile()) {
-      problems.push(`${rel} (missing)`);
+      problems.push({ rel, kind: "missing" });
       continue;
     }
-    if (sha256(target) !== hash) problems.push(`${rel} (modified)`);
+    const current = sha256(target);
+    if (current === hash) continue;
+    problems.push({
+      rel,
+      kind: installed?.files[rel] === current ? "outdated" : "modified",
+    });
+  }
+  // Files dropped from the bundled manifest: an untouched copy is stale.
+  for (const [rel, hash] of Object.entries(installed?.files ?? {})) {
+    if (rel in bundled.files) continue;
+    const target = join(dest, rel);
+    if (!existsSync(target)) continue;
+    problems.push({
+      rel,
+      kind: sha256(target) === hash ? "outdated" : "modified",
+    });
   }
   return problems;
+}
+
+const LEGACY_RUNNER_IMPORT = "@open-wxa/wxa-runner";
+
+/**
+ * Generated files that still import the retired registry packages. Migration
+ * is manual (the user may have edited them), so callers report the list.
+ */
+export function legacyRunnerImports(testsDir: string, projectRoot: string): string[] {
+  const candidates = [
+    join(projectRoot, "playwright.config.ts"),
+    join(testsDir, "wxa-test.ts"),
+    join(testsDir, "wxa.setup.ts"),
+    join(testsDir, "pages", "BasePage.ts"),
+  ];
+  const found: string[] = [];
+  for (const file of candidates) {
+    if (!existsSync(file)) continue;
+    try {
+      if (readFileSync(file, "utf-8").includes(LEGACY_RUNNER_IMPORT)) {
+        found.push(relative(projectRoot, file).split(sep).join("/"));
+      }
+    } catch {
+      // unreadable → not evidence
+    }
+  }
+  return found;
 }
 
 /**

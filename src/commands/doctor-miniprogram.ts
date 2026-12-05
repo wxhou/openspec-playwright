@@ -28,12 +28,23 @@ export function miniProgramRunnerCheck(projectRoot: string): RunnerDoctorCheck {
     }
     const problems = verifyRunner(testsDir);
     if (problems.length === 0) return check(true, "installed");
-    const shown = problems.slice(0, 3).join(", ");
-    const more = problems.length > 3 ? `, +${problems.length - 3} more` : "";
-    return check(
-      false,
-      `${problems.length} file(s) differ from the bundled runner: ${shown}${more} (re-run: openspec-pw update)`,
-    );
+    const groups = { missing: [] as string[], outdated: [] as string[], modified: [] as string[] };
+    for (const problem of problems) groups[problem.kind].push(problem.rel);
+    const show = (rels: string[]) =>
+      `${rels.slice(0, 3).join(", ")}${rels.length > 3 ? `, +${rels.length - 3} more` : ""}`;
+    const parts: string[] = [];
+    if (groups.missing.length > 0) {
+      parts.push(`${groups.missing.length} missing: ${show(groups.missing)} (re-run: openspec-pw update)`);
+    }
+    if (groups.outdated.length > 0) {
+      parts.push(`${groups.outdated.length} outdated: ${show(groups.outdated)} (re-run: openspec-pw update)`);
+    }
+    if (groups.modified.length > 0) {
+      parts.push(
+        `${groups.modified.length} modified: ${show(groups.modified)} (restore it with git checkout, or delete it and re-run openspec-pw init --miniprogram)`,
+      );
+    }
+    return check(false, parts.join("; "));
   } catch (error) {
     // A broken install (missing build output) must fail the check, not crash doctor.
     return check(false, (error as Error).message);

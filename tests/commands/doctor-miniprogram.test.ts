@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -88,7 +89,7 @@ describe("doctor mini-program checks", () => {
     expect(check?.message).toContain("openspec-pw init --miniprogram");
   });
 
-  it("reports a runner file that no longer matches the manifest", () => {
+  it("reports a locally modified runner file without pointing at update", () => {
     const testsDir = join(tmpDir, "tests", "playwright");
     syncRunner(testsDir, tmpDir);
     const target = join(runnerDir(testsDir), "setup.cjs");
@@ -96,8 +97,28 @@ describe("doctor mini-program checks", () => {
 
     const check = miniProgramChecks(tmpDir).find((c) => c.name === "wxa-runner");
     expect(check?.ok).toBe(false);
+    expect(check?.message).toContain("modified");
     expect(check?.message).toContain("setup.cjs");
-    expect(check?.message).toContain("differ from the bundled runner");
+    expect(check?.message).toContain("git checkout");
+    expect(check?.message).not.toContain("openspec-pw update");
+  });
+
+  it("reports an untouched older copy as outdated and recommends update", () => {
+    const testsDir = join(tmpDir, "tests", "playwright");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const target = join(runner, "setup.cjs");
+    const older = Buffer.from("// older build output\n");
+    writeFileSync(target, older);
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["setup.cjs"] = createHash("sha256").update(older).digest("hex");
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const check = miniProgramChecks(tmpDir).find((c) => c.name === "wxa-runner");
+    expect(check?.ok).toBe(false);
+    expect(check?.message).toContain("outdated");
+    expect(check?.message).toContain("openspec-pw update");
   });
 
   it("fails the output check when the build output is missing", () => {

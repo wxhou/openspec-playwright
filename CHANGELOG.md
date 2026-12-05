@@ -27,9 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tags keep hyphens and CJK characters (`@auth-fail`, `@登录失败`) instead of collapsing to a shared `@auth` prefix, and scenario tags no longer leak from the next requirement's prose
 - `gate --repeat` stays red when a rerun skips a first-run failure instead of counting the skip as covered evidence; the scenario ledger likewise keeps that test `failed`
 - `init` / `update` 同步 runner 时对每个文件校验目标仍在项目内，不再经过项目外的符号链接写入或删除
+- `doctor` 区分 runner 副本的「缺失」「旧版本遗留」「本地修改」；本地修改不再建议执行无法生效的 `update`
+- 旧版本 CLI 不再覆盖更高版本写入的 runner 副本，避免多机/CI 混用时的静默降级
+- `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并指向 `tests/playwright/runner/` 的相对路径
+- runner 副本随构建带上上游 `LICENSE` 与 `SOURCE.md`（MIT 声明随产物分发）；runner 文件与清单改为临时文件 + rename 写入
 
 ### Internal
 - runner 的运行时依赖（`chokidar@^3`、`express@^4`、`esbuild`、`less`、`sass`、`ws`）加入 devDependencies，供本地类型检查与构建使用
+- CI 增加 `typecheck:runner`、`typecheck:templates:miniprogram` 与 `scripts/verify-runner-install.mjs`
 
 ## [0.3.129] - 2026-12-05
 

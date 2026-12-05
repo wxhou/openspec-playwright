@@ -203,7 +203,8 @@ Chrome and runs the app build (`build:weapp` for Taro, `build:mp-weixin` for
 uni-app) before the tests. Existing projects scaffolded with the npm runner
 packages keep working; re-run `init --miniprogram` to add
 `tests/playwright/runner/`, then point the imports in those four files at the
-relative paths.
+relative paths — `init` and `update` report any file that still imports the old
+packages.
 
 Limitations: tests run in headless Chrome, not WeChat DevTools. DevTools-only
 APIs (real login, payment, native components) are outside the harness. CI

@@ -4,11 +4,12 @@
  * init 用它复制与升级，doctor 用它校验，remove 用它判定归属。
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const ROOT = "dist/miniprogram-runner";
 const MANIFEST = "COPY-MANIFEST";
+const NOTICES = ["LICENSE", "SOURCE.md"];
 
 function walk(dir, files) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -22,6 +23,12 @@ function walk(dir, files) {
     if (rel === MANIFEST) continue;
     files.push(rel);
   }
+}
+
+// Ship the upstream notice and provenance with the copied tree (MIT requires
+// the notice); the manifest then distributes them into user projects.
+for (const name of NOTICES) {
+  copyFileSync(join("src/miniprogram-runner", name), join(ROOT, name));
 }
 
 const files = [];
