@@ -4,7 +4,22 @@
  * Kept out of gate.ts (1500-line cap). The parser owns the report shape, the
  * flaky/real-failure classification and the failure-attribution hand-off.
  */
+import { existsSync, readFileSync, statSync } from "fs";
 import { classifyFailure, type FailureCause } from "./gate-attribution.js";
+import { extractTags } from "./scenario-map.js";
+
+/** Refuse to pull a multi-megabyte report into memory (see §7 resource bounds). */
+export const MAX_REPORT_BYTES = 32 * 1024 * 1024;
+
+export function readReportFile(file: string): string | { error: string } {
+  try {
+    if (!existsSync(file)) return { error: "report file missing" };
+    if (statSync(file).size > MAX_REPORT_BYTES) return { error: "report file too large" };
+    return readFileSync(file, "utf-8");
+  } catch {
+    return { error: "report file unreadable" };
+  }
+}
 
 /** An E2E test that failed on the first run but passed at least once on rerun. */
 export interface FlakyEntry {
@@ -37,6 +52,23 @@ interface PlaywrightAttachment {
   path?: string;
 }
 
+export type LedgerTestStatus = "passed" | "failed" | "flaky" | "expected" | "skipped";
+
+/** One executed test as the scenario ledger sees it. */
+export interface LedgerTest {
+  title: string;
+  /** Describe-block path plus leaf title; absent for top-level tests. */
+  titlePath?: string;
+  /** Path as reported by Playwright (relative to the report's rootDir). */
+  file: string;
+  project?: string;
+  status: LedgerTestStatus;
+  attempts: number;
+  durationMs: number;
+  /** Tags from the report plus any tags written in the title, with `@`. */
+  tags: string[];
+}
+
 interface PlaywrightError {
   message?: string;
   stack?: string;
@@ -45,6 +77,7 @@ interface PlaywrightError {
 
 interface PlaywrightTestResult {
   status?: string;
+  duration?: number;
   attachments?: PlaywrightAttachment[];
   error?: PlaywrightError;
   /** Version-tolerant: newer Playwright versions may add an errors[] array. */
@@ -53,16 +86,20 @@ interface PlaywrightTestResult {
 
 interface PlaywrightTest {
   expectedStatus?: string;
+  status?: string;
+  projectName?: string;
   results?: PlaywrightTestResult[];
 }
 
 interface PlaywrightSpec {
   title?: string;
   file?: string;
+  tags?: string[];
   tests?: PlaywrightTest[];
 }
 
 interface PlaywrightSuite {
+  title?: string;
   file?: string;
   specs?: PlaywrightSpec[];
   suites?: PlaywrightSuite[];
@@ -71,6 +108,7 @@ interface PlaywrightSuite {
 interface PlaywrightReport {
   suites?: PlaywrightSuite[];
   errors?: unknown[];
+  config?: unknown;
 }
 
 export interface PlaywrightReportSummary {
@@ -78,10 +116,20 @@ export interface PlaywrightReportSummary {
   realFailures: string[];
   /** Suspected causes for attributable flaky tests and real failures. */
   failureCauses: FailureCauseEntry[];
+  /** Every executed test, for the scenario ledger. */
+  tests: LedgerTest[];
+  /** Playwright's config.rootDir, the base for report-relative test files. */
+  rootDir?: string;
   total: number;
   /** Tests Playwright skipped in this run (conditional skips, did-not-run). */
   skipped: number;
   fatalErrors: number;
+}
+
+/** Playwright reports spec tags with the `@`; tolerate both shapes. */
+function reportTag(tag: string): string {
+  const lower = tag.toLowerCase();
+  return lower.startsWith("@") ? lower : `@${lower}`;
 }
 
 function traceFromResults(results: PlaywrightTestResult[]): string | undefined {
@@ -136,6 +184,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function malformedReportPart(suites: unknown[]): string | null {
   for (const suite of suites) {
     if (!isRecord(suite)) return "a malformed suite entry";
+    for (const key of ["title", "file"] as const) {
+      if (suite[key] !== undefined && typeof suite[key] !== "string") {
+        return `malformed suite.${key}`;
+      }
+    }
     if (suite.specs !== undefined && !Array.isArray(suite.specs)) {
       return "malformed suite.specs";
     }
@@ -144,11 +197,28 @@ function malformedReportPart(suites: unknown[]): string | null {
     }
     for (const spec of (suite.specs ?? []) as unknown[]) {
       if (!isRecord(spec)) return "a malformed spec entry";
+      for (const key of ["title", "file"] as const) {
+        if (spec[key] !== undefined && typeof spec[key] !== "string") {
+          return `malformed spec.${key}`;
+        }
+      }
+      if (
+        spec.tags !== undefined &&
+        (!Array.isArray(spec.tags) || spec.tags.some((tag) => typeof tag !== "string"))
+      ) {
+        return "malformed spec.tags";
+      }
       if (spec.tests !== undefined && !Array.isArray(spec.tests)) {
         return "malformed spec.tests";
       }
       for (const test of (spec.tests ?? []) as unknown[]) {
         if (!isRecord(test)) return "a malformed test entry";
+        if (
+          test.projectName !== undefined &&
+          typeof test.projectName !== "string"
+        ) {
+          return "malformed test.projectName";
+        }
         if (test.results !== undefined && !Array.isArray(test.results)) {
           return "malformed test.results";
         }
@@ -170,6 +240,39 @@ function malformedReportPart(suites: unknown[]): string | null {
     if (nested !== null) return nested;
   }
   return null;
+}
+
+const FAILURE_STATUSES = new Set(["failed", "timedOut", "interrupted"]);
+
+/** Map Playwright's per-test outcome to the ledger's state model. */
+function ledgerStatus(
+  test: PlaywrightTest,
+  results: PlaywrightTestResult[],
+): LedgerTestStatus {
+  const expected = test.expectedStatus;
+  switch (test.status) {
+    case "skipped":
+      return "skipped";
+    case "flaky":
+      return "flaky";
+    case "expected":
+      return expected !== undefined && expected !== "passed" ? "expected" : "passed";
+    case "unexpected":
+      return "failed";
+  }
+  const passed = results.filter((r) => r.status === "passed").length;
+  const failed = results.filter(
+    (r) => r.status !== undefined && FAILURE_STATUSES.has(r.status),
+  ).length;
+  if (passed > 0 && failed > 0) return "flaky";
+  if (failed > 0) {
+    return expected !== undefined && expected !== "passed" ? "expected" : "failed";
+  }
+  if (passed > 0) return "passed";
+  if (results.length > 0 && results.every((r) => r.status === "skipped")) {
+    return "skipped";
+  }
+  return "failed";
 }
 
 /**
@@ -194,15 +297,42 @@ export function parsePlaywrightReport(
   const flaky: FlakyEntry[] = [];
   const realFailures: string[] = [];
   const failureCauses: FailureCauseEntry[] = [];
+  const ledgerTests: LedgerTest[] = [];
   let total = 0;
   let skippedTests = 0;
 
-  const walk = (suite: PlaywrightSuite): void => {
+  const walk = (suite: PlaywrightSuite, path: string[]): void => {
+    // The top-level suite is named after the spec file; it is not a describe.
+    const suiteTitle = suite.title ?? "";
+    const isFileSuite =
+      (suite.file !== undefined && suiteTitle === suite.file) ||
+      (path.length === 0 && /\.(spec|test)\.[cm]?[jt]sx?$/.test(suiteTitle));
+    const suitePath =
+      isFileSuite || suiteTitle === "" ? path : [...path, suiteTitle];
     for (const spec of suite.specs ?? []) {
       const file = spec.file ?? suite.file ?? "";
       const title = spec.title ?? "";
       for (const test of spec.tests ?? []) {
         const results = test.results ?? [];
+        if (results.length > 0) {
+          const tags = [
+            ...(spec.tags ?? []).map(reportTag),
+            ...extractTags(title),
+          ];
+          const titlePathParts = [...suitePath, title].filter(Boolean);
+          ledgerTests.push({
+            title,
+            ...(titlePathParts.length > 1
+              ? { titlePath: titlePathParts.join(" › ") }
+              : {}),
+            file,
+            ...(test.projectName ? { project: test.projectName } : {}),
+            status: ledgerStatus(test, results),
+            attempts: results.length,
+            durationMs: results.reduce((sum, r) => sum + (r.duration ?? 0), 0),
+            tags: [...new Set(tags)],
+          });
+        }
         // test.fail()/test.fixme(): a failed attempt is the expected outcome,
         // and an unexpected pass is a failure in its own right.
         const expectsFailure =
@@ -270,14 +400,20 @@ export function parsePlaywrightReport(
         }
       }
     }
-    for (const child of suite.suites ?? []) walk(child);
+    for (const child of suite.suites ?? []) walk(child, suitePath);
   };
-  for (const suite of report.suites) walk(suite);
+  for (const suite of report.suites) walk(suite, []);
+
+  const config = isRecord(report.config) ? report.config : undefined;
+  const rootDir =
+    typeof config?.rootDir === "string" ? config.rootDir : undefined;
 
   return {
     flaky,
     realFailures,
     failureCauses,
+    tests: ledgerTests,
+    ...(rootDir ? { rootDir } : {}),
     total,
     skipped: skippedTests,
     fatalErrors: Array.isArray(report.errors) ? report.errors.length : 0,

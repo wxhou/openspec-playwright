@@ -901,6 +901,43 @@ describe("runtime flake evidence", () => {
     }
   });
 
+  it("stays red when a rerun skips a first-run failure", async () => {
+    const exec = flakeExec({
+      report: {
+        suites: [
+          {
+            specs: [
+              {
+                title: "passed",
+                file: "a.spec.ts",
+                tests: [
+                  { status: "expected", results: [{ status: "passed" }] },
+                ],
+              },
+              {
+                title: "skipped",
+                file: "a.spec.ts",
+                tests: [
+                  { status: "skipped", results: [{ status: "skipped" }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      failedIds: ["t1", "t2"],
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", repeat: "2", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(1);
+    const report = JSON.parse(lines.lines.join("\n"));
+    expect(report.checks[0].reason).toContain("covered 1 of 2");
+  });
+
   it("leaves the plain E2E command untouched without --repeat", async () => {
     const exec = makeExec();
     const lines = capture();

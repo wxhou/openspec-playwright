@@ -45,6 +45,16 @@ export interface MappingResult {
   advisory: UnmappedScenario[];
 }
 
+/** Whether one test satisfies the deterministic mapping contract. */
+export function matchesScenario(
+  scenario: MappableScenario,
+  test: MappableTest,
+): boolean {
+  if (scenario.tags.some((tag) => test.tags.includes(tag))) return true;
+  const title = normalizeTitle(scenario.name);
+  return title.length > 0 && normalizeTitle(stripTags(test.name)) === title;
+}
+
 /**
  * A scenario is mapped only by an explicit contract: a shared tag, or an
  * identical normalized title. Keyword overlap and substring containment are
@@ -54,7 +64,6 @@ export function mapScenarios(
   scenarios: MappableScenario[],
   tests: MappableTest[],
 ): MappingResult {
-  const testTags = new Set(tests.flatMap((test) => test.tags));
   // A test title may end with its tags (`Login fails @smoke`); strip them so an
   // identical scenario title still matches by name.
   const normalizedTests = tests
@@ -66,14 +75,12 @@ export function mapScenarios(
   const advisory: UnmappedScenario[] = [];
 
   for (const scenario of scenarios) {
-    const tagMatched = scenario.tags.some((tag) => testTags.has(tag));
-    const title = normalizeTitle(scenario.name);
-    const titleMatched = title.length > 0 && normalizedTests.includes(title);
-    if (tagMatched || titleMatched) {
+    if (tests.some((test) => matchesScenario(scenario, test))) {
       mapped.push(scenario.name);
       continue;
     }
 
+    const title = normalizeTitle(scenario.name);
     const reason = classifyMiss(scenario.name, title, tests, normalizedTests);
     const entry = { scenario: scenario.name, reason };
     unmapped.push(entry);

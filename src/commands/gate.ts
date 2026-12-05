@@ -17,6 +17,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "fs";
@@ -29,7 +30,19 @@ import {
   rejectHookRequireMapped,
   shouldRunCoverage,
 } from "./gate-coverage.js";
-import { parsePlaywrightReport, type FailureCauseEntry, type FlakyEntry } from "./gate-report.js";
+import {
+  parsePlaywrightReport,
+  readReportFile,
+  type FailureCauseEntry,
+  type FlakyEntry,
+  type PlaywrightReportSummary,
+} from "./gate-report.js";
+import {
+  validateLedgerOption,
+  writeRunLedger,
+  type LedgerRunInput,
+  type LedgerSuite,
+} from "./gate-ledger.js";
 import { isPathIgnored } from "../shared/ignore-check.js";
 import { spawnSync } from "../shared/exec.js";
 import {
@@ -85,6 +98,8 @@ export interface GateReport {
   failureCauses?: FailureCauseEntry[];
   /** Directory holding the first/retry Playwright artifacts, when `--repeat` ran. */
   flakeRunDir?: string;
+  /** Written ledger JSON path, only when `--ledger` succeeded. */
+  ledgerPath?: string;
 }
 
 export interface GateOptions {
@@ -98,6 +113,8 @@ export interface GateOptions {
   repeat?: string;
   /** Fail the gate when flaky tests are found. Requires `repeat`. */
   strictFlake?: boolean;
+  /** Write a scenario ledger (JSON + Markdown) for the E2E run. */
+  ledger?: string;
   /**
    * Stop-hook mode: read the Claude Code payload from stdin, block with exit
    * 2 instead of 1, cache by working-tree fingerprint and never trap the turn.
@@ -506,9 +523,6 @@ function runOne(
 
 // ─── E2E rerun (runtime flake evidence) ──────────────────────────────────
 
-/** Refuse to pull a multi-megabyte report into memory (see §7 resource bounds). */
-const MAX_REPORT_BYTES = 32 * 1024 * 1024;
-
 function readLastFailedIds(file: string): string[] | null {
   try {
     const parsed = JSON.parse(readFileSync(file, "utf-8")) as { failedTests?: unknown };
@@ -519,20 +533,32 @@ function readLastFailedIds(file: string): string[] | null {
   }
 }
 
-function readReportFile(file: string): string | { error: string } {
-  try {
-    if (!existsSync(file)) return { error: "report file missing" };
-    if (statSync(file).size > MAX_REPORT_BYTES) return { error: "report file too large" };
-    return readFileSync(file, "utf-8");
-  } catch {
-    return { error: "report file unreadable" };
-  }
-}
-
 function createFlakeRunDir(cwd: string): string {
   const base = isPathIgnored(cwd, "tmp") ? join(cwd, "tmp") : tmpdir();
   mkdirSync(base, { recursive: true });
   return mkdtempSync(join(base, `gate-flake-${process.pid}-${Date.now()}-`));
+}
+
+interface E2eRunResult {
+  result: CheckResult;
+  flaky?: FlakyEntry[];
+  failureCauses?: FailureCauseEntry[];
+  runDir?: string;
+  firstReport?: PlaywrightReportSummary;
+  firstReportError?: string;
+  retryReport?: PlaywrightReportSummary;
+  retryReportError?: string;
+}
+
+function readLedgerReport(file: string): {
+  report?: PlaywrightReportSummary;
+  error?: string;
+} {
+  const raw = readReportFile(file);
+  if (typeof raw !== "string") return { error: raw.error };
+  const summary = parsePlaywrightReport(raw);
+  if ("error" in summary) return { error: summary.error };
+  return { report: summary };
 }
 
 /**
@@ -546,7 +572,8 @@ function runE2eWithRepeat(
   strictFlake: boolean,
   deps: Required<Pick<GateDeps, "cwd" | "exec">>,
   runDirOverride?: string,
-): { result: CheckResult; flaky?: FlakyEntry[]; failureCauses?: FailureCauseEntry[]; runDir?: string } {
+  ledger = false,
+): E2eRunResult {
   const started = Date.now();
   if (plan.skip) {
     return {
@@ -578,10 +605,19 @@ function runE2eWithRepeat(
     };
   }
 
-  const first = deps.exec(plan.cmd, [...plan.args, "--output", firstDir], {
+  const firstReportFile = join(firstDir, "report.json");
+  const firstArgs = [...plan.args, "--output", firstDir];
+  if (ledger) firstArgs.push("--add-reporter=json");
+  const first = deps.exec(plan.cmd, firstArgs, {
     cwd: deps.cwd,
     timeoutMs: TIMEOUTS.e2e,
+    ...(ledger ? { env: { PLAYWRIGHT_JSON_OUTPUT_FILE: firstReportFile } } : {}),
   });
+  const firstLedger = ledger ? readLedgerReport(firstReportFile) : {};
+  const firstFields = {
+    firstReport: firstLedger.report,
+    firstReportError: firstLedger.error,
+  };
   if (first.failure) {
     return {
       result: {
@@ -592,16 +628,34 @@ function runE2eWithRepeat(
         reason: first.failure.message,
       },
       runDir,
+      ...firstFields,
     };
   }
   if (first.exitCode === 0) {
     return {
       result: { name: "e2e", status: "pass", exitCode: 0, durationMs: Date.now() - started },
       runDir,
+      ...firstFields,
+    };
+  }
+  if (repeatCount === 0) {
+    return {
+      result: {
+        name: "e2e",
+        status: "fail",
+        exitCode: first.exitCode,
+        durationMs: Date.now() - started,
+        reason: firstReasonLine(first.stderr) || `exit code ${first.exitCode}`,
+      },
+      runDir,
+      ...firstFields,
     };
   }
 
-  const unavailable = (why: string): { result: CheckResult; runDir: string } => ({
+  const unavailable = (
+    why: string,
+    retryReport?: PlaywrightReportSummary,
+  ): E2eRunResult => ({
     result: {
       name: "e2e",
       status: "fail",
@@ -610,6 +664,9 @@ function runE2eWithRepeat(
       reason: `E2E failed; flake evidence unavailable (${why})`,
     },
     runDir,
+    ...firstFields,
+    ...(retryReport ? { retryReport } : {}),
+    retryReportError: why,
   });
 
   const lastRunFile = join(firstDir, ".last-run.json");
@@ -653,6 +710,8 @@ function runE2eWithRepeat(
         reason: retry.failure.message,
       },
       runDir,
+      ...firstFields,
+      retryReportError: `rerun did not run: ${retry.failure.message}`,
     };
   }
 
@@ -660,11 +719,16 @@ function runE2eWithRepeat(
   if (typeof raw !== "string") return unavailable(raw.error);
   const summary = parsePlaywrightReport(raw);
   if ("error" in summary) return unavailable(summary.error);
-  if (summary.fatalErrors > 0) return unavailable(`${summary.fatalErrors} fatal error(s) in rerun`);
-  if (summary.total === 0) return unavailable("rerun executed no tests");
-  if (summary.total + summary.skipped < failedIds.length) {
+  if (summary.fatalErrors > 0) {
+    return unavailable(`${summary.fatalErrors} fatal error(s) in rerun`, summary);
+  }
+  if (summary.total === 0) {
+    return unavailable("rerun executed no tests", summary);
+  }
+  if (summary.total < failedIds.length) {
     return unavailable(
       `rerun covered ${summary.total} of ${failedIds.length} failed test(s)`,
+      summary,
     );
   }
 
@@ -682,6 +746,8 @@ function runE2eWithRepeat(
       failureCauses:
         summary.failureCauses.length > 0 ? summary.failureCauses : undefined,
       runDir,
+      ...firstFields,
+      retryReport: summary,
     };
   }
 
@@ -697,16 +763,23 @@ function runE2eWithRepeat(
     failureCauses:
       summary.failureCauses.length > 0 ? summary.failureCauses : undefined,
     runDir,
+    ...firstFields,
+    retryReport: summary,
   };
 }
 
 /** One `e2e` check result assembled from its applicable suites. */
 interface SuiteRunPart {
   label: string;
+  suite: LedgerSuite;
   result: CheckResult;
   flaky?: FlakyEntry[];
   failureCauses?: FailureCauseEntry[];
   runDir?: string;
+  firstReport?: PlaywrightReportSummary;
+  firstReportError?: string;
+  retryReport?: PlaywrightReportSummary;
+  retryReportError?: string;
 }
 
 function combineE2eParts(
@@ -754,18 +827,30 @@ function combineE2eParts(
   };
 }
 
+function toLedgerRuns(parts: SuiteRunPart[]): LedgerRunInput[] {
+  return parts.map((part) => ({
+    suite: part.suite,
+    first: part.firstReport,
+    firstError: part.firstReportError,
+    retry: part.retryReport,
+    retryError: part.retryReportError,
+  }));
+}
+
 function runE2eSuites(
   planSet: E2ePlanSet,
   repeatCount: number,
   strictFlake: boolean,
   deps: Required<Pick<GateDeps, "cwd" | "exec">>,
   deadlineAt: number | null = null,
+  ledger = false,
 ): {
   result: CheckResult;
   flaky?: FlakyEntry[];
   failureCauses?: FailureCauseEntry[];
   runDir?: string;
   deadlineReached?: boolean;
+  runs?: LedgerRunInput[];
 } {
   if (planSet.error) {
     return {
@@ -793,7 +878,7 @@ function runE2eSuites(
   const multi = planSet.suites.length > 1;
   let parentDir: string | undefined;
   const suiteRunDirs = new Map<string, string>();
-  if (multi && repeatCount > 0) {
+  if (multi && (repeatCount > 0 || ledger)) {
     try {
       parentDir = createFlakeRunDir(deps.cwd);
       for (const suite of planSet.suites) {
@@ -829,9 +914,10 @@ function runE2eSuites(
           reason: "hook deadline reached",
         },
         runDir: parentDir,
+        runs: toLedgerRuns(parts),
       };
     }
-    if (repeatCount > 0) {
+    if (repeatCount > 0 || ledger) {
       const suiteRunDir = suiteRunDirs.get(suite.id);
       const repeated = runE2eWithRepeat(
         suite.plan,
@@ -839,19 +925,30 @@ function runE2eSuites(
         strictFlake,
         deps,
         suiteRunDir,
+        ledger,
       );
+      // A ledger-only run has no repeat artifacts to keep; the report is in memory.
+      if (ledger && repeatCount === 0 && repeated.runDir) {
+        rmSync(repeated.runDir, { recursive: true, force: true });
+      }
       parts.push({
         label: suite.label,
+        suite: suite.id,
         result: { ...repeated.result, name: "e2e" },
         flaky: repeated.flaky,
         failureCauses: repeated.failureCauses,
-        runDir: repeated.runDir,
+        runDir: repeatCount === 0 ? undefined : repeated.runDir,
+        firstReport: repeated.firstReport,
+        firstReportError: repeated.firstReportError,
+        retryReport: repeated.retryReport,
+        retryReportError: repeated.retryReportError,
       });
       continue;
     }
     const result = runOne("e2e", suite.plan, deps);
     parts.push({
       label: suite.label,
+      suite: suite.id,
       result: {
         ...result,
         name: "e2e",
@@ -860,7 +957,8 @@ function runE2eSuites(
       },
     });
   }
-  return combineE2eParts(parts, parentDir);
+  const combined = combineE2eParts(parts, parentDir);
+  return { ...combined, runs: toLedgerRuns(parts) };
 }
 
 /** Changed files under `HEAD`, with numstat. Untracked files count as all-added. */
@@ -1117,6 +1215,32 @@ export async function gate(
 
   if (hookMode) {
     if (rejectHookRequireMapped(hookMode, options.requireMapped, err)) return 2;
+  }
+
+  // Runs before the Stop-hook escapes so `--hook --ledger` exits 2, not cached.
+  const selected = selectChecks(options.only, options.skip, options);
+  if ("error" in selected) {
+    err(`  gate: ${selected.error}`);
+    return 2;
+  }
+
+  const ledgerTarget = options.ledger;
+  const ledgerOptionError = validateLedgerOption(ledgerTarget, hookMode, selected.checks);
+  if (ledgerOptionError) {
+    err(`  gate: ${ledgerOptionError}`);
+    return 2;
+  }
+  let ledgerChange: string | null = null;
+  if (ledgerTarget !== undefined) {
+    const resolved = resolveChange(exec, cwd, changeName);
+    if ("error" in resolved) {
+      err(`  gate: ${resolved.error}`);
+      return 2;
+    }
+    ledgerChange = resolved.change;
+  }
+
+  if (hookMode) {
     const payload = deps.hookPayload ?? readHookPayload();
     if (payload.stop_hook_active) {
       out("  gate(hook): already blocked once this turn — letting it stop");
@@ -1138,12 +1262,6 @@ export async function gate(
       out(`  gate(hook): ${cached.verdict} (cached — working tree unchanged)`);
       return 2;
     }
-  }
-
-  const selected = selectChecks(options.only, options.skip, options);
-  if ("error" in selected) {
-    err(`  gate: ${selected.error}`);
-    return 2;
   }
 
   const repeatRaw = options.repeat;
@@ -1170,8 +1288,8 @@ export async function gate(
   // `--only lint,typecheck,test` run fail with "multiple active changes" the
   // moment a repo had two changes open at once.
   const needsChange = selected.checks.some((name) => CHECK_NEEDS_CHANGE.has(name));
-  let change = "";
-  if (needsChange) {
+  let change = ledgerChange ?? "";
+  if (needsChange && ledgerChange === null) {
     const resolved = resolveChange(exec, cwd, changeName);
     if ("error" in resolved) {
       err(`  gate: ${resolved.error}`);
@@ -1186,6 +1304,7 @@ export async function gate(
   let flakyEntries: FlakyEntry[] = [];
   let failureCauseEntries: FailureCauseEntry[] = [];
   let flakeRunDir: string | undefined;
+  let ledgerRuns: LedgerRunInput[] | undefined;
 
   // The hook's own timeout is a safety valve: a gate that never returns would
   // make the turn impossible to end, which is worse than skipping a check.
@@ -1206,6 +1325,7 @@ export async function gate(
         options.strictFlake === true,
         { cwd, exec },
         deadlineAt,
+        ledgerTarget !== undefined,
       );
       if (ran.deadlineReached) {
         out("  gate(hook): deadline reached — not blocking the turn");
@@ -1214,7 +1334,9 @@ export async function gate(
       result = ran.result;
       flakyEntries = ran.flaky ?? [];
       failureCauseEntries = ran.failureCauses ?? [];
-      flakeRunDir = ran.runDir;
+      // Ledger-only runs must not add a flake artifact path the report never had.
+      flakeRunDir = repeatCount > 0 ? ran.runDir : undefined;
+      ledgerRuns = ran.runs;
     } else {
       const plan = planFor(name, {
         projectRoot: cwd,
@@ -1279,6 +1401,7 @@ export async function gate(
           flakyEntries = [];
           failureCauseEntries = [];
           flakeRunDir = undefined;
+          ledgerRuns = undefined;
         }
       }
     }
@@ -1327,6 +1450,25 @@ export async function gate(
     ...timeoutFlags,
   ];
 
+  // Written after verdict adjustments so it describes the same run; never feeds back.
+  let ledgerPath: string | undefined;
+  if (ledgerTarget !== undefined) {
+    const e2e = results.find((result) => result.name === "e2e");
+    const written = writeRunLedger({
+      cwd,
+      change,
+      companion,
+      target: ledgerTarget,
+      runs: ledgerRuns ?? [],
+      ...(e2e ? { e2e: { status: e2e.status, reason: e2e.reason } } : {}),
+    });
+    if ("error" in written) {
+      err(`  gate: ledger write failed: ${written.error}`);
+      return 2;
+    }
+    ledgerPath = written.jsonPath;
+  }
+
   const report: GateReport = {
     verdict: computeVerdict(results),
     change: change || null,
@@ -1338,6 +1480,7 @@ export async function gate(
       ? { failureCauses: failureCauseEntries }
       : {}),
     ...(flakeRunDir ? { flakeRunDir } : {}),
+    ...(ledgerPath ? { ledgerPath } : {}),
   };
 
   if (asJson) {

@@ -1,0 +1,348 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import {
+  gate,
+  worktreeFingerprint,
+  writeHookCache,
+  type ExecResult,
+  type Executor,
+} from "../../src/commands/gate.js";
+import type { Ledger } from "../../src/commands/gate-ledger.js";
+
+let root: string;
+
+function write(rel: string, content: string) {
+  const full = join(root, rel);
+  mkdirSync(join(full, ".."), { recursive: true });
+  writeFileSync(full, content);
+}
+
+const CHANGES = (names: string[]): ExecResult => ({
+  exitCode: 0,
+  stdout: JSON.stringify({
+    root: { path: root },
+    changes: names.map((name) => ({ name })),
+  }),
+  stderr: "",
+});
+
+const OK: ExecResult = { exitCode: 0, stdout: "", stderr: "" };
+
+function capture() {
+  const lines: string[] = [];
+  return { lines, out: (line: string) => lines.push(line) };
+}
+
+function report(tests: Array<Record<string, unknown>>, file = "tests/playwright/changes/demo/demo.spec.ts") {
+  return JSON.stringify({
+    suites: [{ specs: [{ title: "one", file, tests }] }],
+    errors: [],
+  });
+}
+
+function passedTest(duration = 5) {
+  return { status: "expected", results: [{ status: "passed", duration }] };
+}
+
+function failedTest(duration = 10) {
+  return { status: "unexpected", results: [{ status: "failed", duration }] };
+}
+
+/**
+ * Playwright stand-in: the first run writes its JSON report only when the
+ * ledger turned on the extra reporter; the rerun writes its own report.
+ */
+function ledgerExec(options: {
+  first?: ExecResult;
+  retry?: ExecResult;
+  firstReport?: string;
+  retryReport?: string;
+  writeFirstReport?: boolean;
+  reportFor?: (args: string[]) => string;
+} = {}): Executor {
+  const calls: string[] = [];
+  const exec: Executor = (cmd, args, opts) => {
+    calls.push([cmd, ...args].join(" "));
+    if (cmd === "npx" && args.includes("--last-failed")) {
+      const reportPath = opts.env?.PLAYWRIGHT_JSON_OUTPUT_FILE;
+      if (reportPath) {
+        writeFileSync(reportPath, options.retryReport ?? report([passedTest()]));
+      }
+      return options.retry ?? { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (cmd === "npx" && args[0] === "playwright") {
+      const at = args.indexOf("--output");
+      if (at >= 0) {
+        const dir = args[at + 1];
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, ".last-run.json"),
+          JSON.stringify({ failedTests: ["t1"] }),
+        );
+      }
+      const reportPath = opts.env?.PLAYWRIGHT_JSON_OUTPUT_FILE;
+      if (reportPath && options.writeFirstReport !== false) {
+        writeFileSync(
+          reportPath,
+          options.reportFor?.(args) ?? options.firstReport ?? report([passedTest()]),
+        );
+      }
+      return options.first ?? OK;
+    }
+    if (cmd === "openspec" && args[0] === "list") return CHANGES(["demo"]);
+    if (cmd.startsWith("git ")) return OK;
+    return OK;
+  };
+  (exec as unknown as { calls: string[] }).calls = calls;
+  return exec;
+}
+
+function callsOf(exec: Executor): string[] {
+  return (exec as unknown as { calls: string[] }).calls;
+}
+
+function readLedger(rel = "out/ledger.json"): Ledger {
+  return JSON.parse(readFileSync(join(root, rel), "utf-8")) as Ledger;
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "gate-ledger-wiring-"));
+  write(
+    "package.json",
+    JSON.stringify({ scripts: { lint: "eslint .", "test:run": "vitest run" } }),
+  );
+  write(
+    "openspec/changes/demo/specs/demo/spec.md",
+    "# Demo\n\n## ADDED Requirements\n\n### Requirement: x\n\n#### Scenario: one\n- **WHEN** a\n- **THEN** b\n",
+  );
+  write("tests/playwright/changes/demo/demo.spec.ts", "test('one', async () => {});\n");
+  write("playwright.config.ts", "export default {};\n");
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("gate --ledger wiring", () => {
+  it("rejects --ledger with --hook before running anything", async () => {
+    const exec = ledgerExec();
+    const code = await gate(
+      "demo",
+      { hook: true, only: "e2e", ledger: "out/ledger" },
+      { cwd: root, exec, err: () => {}, hookPayload: {} },
+    );
+    expect(code).toBe(2);
+    expect(callsOf(exec)).toHaveLength(0);
+  });
+
+  it("rejects --ledger with --hook even on a hook cache hit", async () => {
+    const fingerprint = worktreeFingerprint(ledgerExec(), root);
+    writeHookCache(root, { fingerprint, verdict: "pass" });
+    const exec = ledgerExec();
+    const code = await gate(
+      "demo",
+      { hook: true, only: "e2e", ledger: "out/ledger" },
+      { cwd: root, exec, err: () => {}, hookPayload: {} },
+    );
+    expect(code).toBe(2);
+    expect(callsOf(exec)).toHaveLength(0);
+    expect(existsSync(join(root, "out/ledger.json"))).toBe(false);
+  });
+
+  it("rejects --ledger when e2e is not selected", async () => {
+    const exec = ledgerExec();
+    const code = await gate(
+      "demo",
+      { only: "lint", ledger: "out/ledger" },
+      { cwd: root, exec, out: () => {} },
+    );
+    expect(code).toBe(2);
+    expect(callsOf(exec)).toHaveLength(0);
+  });
+
+  it("rejects --ledger when no active change can be resolved", async () => {
+    const exec: Executor = (cmd, args) => {
+      if (cmd === "openspec" && args[0] === "list") return CHANGES(["a", "b"]);
+      return OK;
+    };
+    const errs: string[] = [];
+    const code = await gate(
+      undefined,
+      { only: "e2e", ledger: "out/ledger" },
+      { cwd: root, exec, out: () => {}, err: (line) => errs.push(line) },
+    );
+    expect(code).toBe(2);
+    expect(errs.join("\n")).toContain("multiple active changes");
+    expect(existsSync(join(root, "out/ledger.json"))).toBe(false);
+  });
+
+  it("writes an ok ledger from a single passing run and adds ledgerPath", async () => {
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    expect(callsOf(exec).some((c) => c.includes("--add-reporter=json"))).toBe(true);
+
+    const ledger = readLedger();
+    expect(ledger.status).toBe("ok");
+    expect(ledger.tests).toEqual([
+      {
+        title: "one",
+        file: "tests/playwright/changes/demo/demo.spec.ts",
+        suite: "web",
+        status: "passed",
+        attempts: 1,
+        durationMs: 5,
+      },
+    ]);
+    expect(existsSync(join(root, "out/ledger.md"))).toBe(true);
+
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.ledgerPath).toBe(join(root, "out/ledger.json"));
+  });
+
+  it("leaves reporters and files untouched when --ledger is absent", async () => {
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    expect(callsOf(exec).some((c) => c.includes("--add-reporter"))).toBe(false);
+    expect(existsSync(join(root, "out/ledger.json"))).toBe(false);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output).not.toHaveProperty("ledgerPath");
+  });
+
+  it("does not change the verdict or check details", async () => {
+    const withLedger = capture();
+    const without = capture();
+    const ledgerCode = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", json: true },
+      { cwd: root, exec: ledgerExec(), out: withLedger.out },
+    );
+    const plainCode = await gate(
+      "demo",
+      { only: "e2e", json: true },
+      { cwd: root, exec: ledgerExec(), out: without.out },
+    );
+    expect(ledgerCode).toBe(plainCode);
+    const a = JSON.parse(withLedger.lines.join("\n"));
+    const b = JSON.parse(without.lines.join("\n"));
+    delete a.ledgerPath;
+    // Wall-clock duration is the only expected difference.
+    for (const report of [a, b]) {
+      for (const check of report.checks) check.durationMs = 0;
+    }
+    expect(a).toEqual(b);
+  });
+
+  it("keeps the verdict and marks the ledger unavailable when the report is missing", async () => {
+    const exec = ledgerExec({ writeFirstReport: false });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    const ledger = readLedger();
+    expect(ledger.status).toBe("unavailable");
+    expect(ledger.reason).toContain("first-run report report file missing");
+  });
+
+  it("merges the first run with a flaky rerun", async () => {
+    const exec = ledgerExec({
+      first: { exitCode: 1, stdout: "", stderr: "boom" },
+      firstReport: report([failedTest(100)]),
+      // A fresh rerun process reports a first-attempt pass as `expected`.
+      retryReport: report([passedTest(200)]),
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", repeat: "2", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    const ledger = readLedger();
+    expect(ledger.status).toBe("ok");
+    expect(ledger.tests).toHaveLength(1);
+    expect(ledger.tests[0]).toMatchObject({
+      status: "flaky",
+      attempts: 2,
+      durationMs: 300,
+    });
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.flaky).toHaveLength(1);
+  });
+
+  it("keeps both suites' results in a web + api ledger", async () => {
+    write("tests/api/api-client.ts", "// openspec-pw:api-suite\n");
+    write("playwright.api.config.ts", "// openspec-pw:api-suite\n");
+    write("tests/api/changes/demo/api.spec.ts", "test('one', async () => {});\n");
+    const exec = ledgerExec({
+      reportFor: (args) =>
+        args.some((arg) => arg.replace(/\\/g, "/").includes("tests/api"))
+          ? report([passedTest(7)], "tests/api/changes/demo/api.spec.ts")
+          : report([passedTest(5)]),
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    const ledger = readLedger();
+    expect(ledger.suites).toEqual(["api", "web"]);
+    expect(ledger.tests).toEqual([
+      {
+        title: "one",
+        file: "tests/api/changes/demo/api.spec.ts",
+        suite: "api",
+        status: "passed",
+        attempts: 1,
+        durationMs: 7,
+      },
+      {
+        title: "one",
+        file: "tests/playwright/changes/demo/demo.spec.ts",
+        suite: "web",
+        status: "passed",
+        attempts: 1,
+        durationMs: 5,
+      },
+    ]);
+    expect(ledger.scenarios[0].tests).toHaveLength(2);
+  });
+
+  it("exits 2 when the ledger cannot be written", async () => {
+    write("out", "not a directory");
+    const exec = ledgerExec();
+    const errs: string[] = [];
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", json: true },
+      { cwd: root, exec, out: () => {}, err: (line) => errs.push(line) },
+    );
+    expect(code).toBe(2);
+    expect(errs.join("\n")).toContain("ledger write failed");
+  });
+});

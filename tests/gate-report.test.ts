@@ -1,5 +1,12 @@
-import { describe, it, expect } from "vitest";
-import { parsePlaywrightReport } from "../src/commands/gate-report.js";
+import { afterEach, describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join, resolve } from "path";
+import {
+  MAX_REPORT_BYTES,
+  parsePlaywrightReport,
+  readReportFile,
+} from "../src/commands/gate-report.js";
 
 describe("parsePlaywrightReport", () => {
   it("classifies a first-attempt pass on rerun as flaky", () => {
@@ -113,6 +120,57 @@ describe("parsePlaywrightReport", () => {
     if ("error" in summary) return;
     expect(summary.skipped).toBe(1);
     expect(summary.total).toBe(1);
+  });
+
+  it("rejects malformed spec metadata instead of throwing", () => {
+    for (const spec of [
+      { title: 123 },
+      { title: "x", tags: "@smoke" },
+      { title: "x", tags: [1] },
+      { title: "x", file: 3 },
+    ]) {
+      const summary = parsePlaywrightReport(
+        JSON.stringify({ suites: [{ specs: [spec] }] }),
+      );
+      expect("error" in summary).toBe(true);
+    }
+  });
+
+  it("records the describe path and the report rootDir", () => {
+    const rootDir = resolve("tests/playwright");
+    const summary = parsePlaywrightReport(
+      JSON.stringify({
+        config: { rootDir },
+        suites: [
+          {
+            title: "changes/demo/demo.spec.ts",
+            file: "changes/demo/demo.spec.ts",
+            suites: [
+              {
+                title: "group",
+                specs: [
+                  {
+                    title: "saves",
+                    file: "changes/demo/demo.spec.ts",
+                    tests: [
+                      {
+                        status: "expected",
+                        results: [{ status: "passed" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect("error" in summary).toBe(false);
+    if ("error" in summary) return;
+    expect(summary.rootDir).toBe(rootDir);
+    expect(summary.tests[0].title).toBe("saves");
+    expect(summary.tests[0].titlePath).toBe("group › saves");
   });
 
   it("rejects reports without suites", () => {
@@ -386,5 +444,119 @@ describe("parsePlaywrightReport attribution", () => {
       }),
     );
     expect(summary).toEqual({ error: "report has malformed result.error" });
+  });
+});
+
+describe("readReportFile", () => {
+  let dir: string;
+
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("returns the file contents and named errors otherwise", () => {
+    dir = mkdtempSync(join(tmpdir(), "report-read-"));
+    const ok = join(dir, "ok.json");
+    writeFileSync(ok, '{"suites":[]}');
+    expect(readReportFile(ok)).toBe('{"suites":[]}');
+
+    expect(readReportFile(join(dir, "missing.json"))).toEqual({
+      error: "report file missing",
+    });
+
+    const huge = join(dir, "huge.json");
+    writeFileSync(huge, "");
+    truncateSync(huge, MAX_REPORT_BYTES + 1);
+    expect(readReportFile(huge)).toEqual({ error: "report file too large" });
+  });
+});
+
+describe("per-test ledger summaries", () => {
+  it("records the five states with attempts, duration, project and tags", () => {
+    const summary = parsePlaywrightReport(
+      JSON.stringify({
+        suites: [
+          {
+            specs: [
+              {
+                title: "passed @smoke",
+                file: "a.spec.ts",
+                tests: [
+                  {
+                    status: "expected",
+                    projectName: "chromium",
+                    results: [{ status: "passed", duration: 5 }],
+                  },
+                ],
+              },
+              {
+                title: "failed",
+                file: "a.spec.ts",
+                tests: [
+                  {
+                    status: "unexpected",
+                    results: [{ status: "failed", duration: 7 }],
+                  },
+                ],
+              },
+              {
+                title: "retried",
+                file: "a.spec.ts",
+                tags: ["@flaky"],
+                tests: [
+                  {
+                    status: "flaky",
+                    results: [
+                      { status: "failed", duration: 1 },
+                      { status: "passed", duration: 2 },
+                    ],
+                  },
+                ],
+              },
+              {
+                title: "expected failure",
+                file: "a.spec.ts",
+                tests: [
+                  {
+                    status: "expected",
+                    expectedStatus: "failed",
+                    results: [{ status: "failed", duration: 3 }],
+                  },
+                ],
+              },
+              {
+                title: "unexpected pass",
+                file: "a.spec.ts",
+                tests: [
+                  {
+                    status: "unexpected",
+                    expectedStatus: "failed",
+                    results: [{ status: "passed", duration: 4 }],
+                  },
+                ],
+              },
+              {
+                title: "skipped",
+                file: "a.spec.ts",
+                tests: [{ status: "skipped", results: [{ status: "skipped" }] }],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect("error" in summary).toBe(false);
+    if ("error" in summary) return;
+    expect(summary.tests.map((t) => [t.title, t.status, t.attempts, t.durationMs])).toEqual([
+      ["passed @smoke", "passed", 1, 5],
+      ["failed", "failed", 1, 7],
+      ["retried", "flaky", 2, 3],
+      ["expected failure", "expected", 1, 3],
+      ["unexpected pass", "failed", 1, 4],
+      ["skipped", "skipped", 1, 0],
+    ]);
+    expect(summary.tests[0].project).toBe("chromium");
+    expect(summary.tests[0].tags).toEqual(["@smoke"]);
+    expect(summary.tests[2].tags).toEqual(["@flaky"]);
   });
 });
