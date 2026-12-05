@@ -57,7 +57,9 @@ export type LedgerTestStatus = "passed" | "failed" | "flaky" | "expected" | "ski
 /** One executed test as the scenario ledger sees it. */
 export interface LedgerTest {
   title: string;
-  /** Path as reported by Playwright (relative to its config root). */
+  /** Describe-block path plus leaf title; absent for top-level tests. */
+  titlePath?: string;
+  /** Path as reported by Playwright (relative to the report's rootDir). */
   file: string;
   project?: string;
   status: LedgerTestStatus;
@@ -97,6 +99,7 @@ interface PlaywrightSpec {
 }
 
 interface PlaywrightSuite {
+  title?: string;
   file?: string;
   specs?: PlaywrightSpec[];
   suites?: PlaywrightSuite[];
@@ -105,6 +108,7 @@ interface PlaywrightSuite {
 interface PlaywrightReport {
   suites?: PlaywrightSuite[];
   errors?: unknown[];
+  config?: unknown;
 }
 
 export interface PlaywrightReportSummary {
@@ -114,6 +118,8 @@ export interface PlaywrightReportSummary {
   failureCauses: FailureCauseEntry[];
   /** Every executed test, for the scenario ledger. */
   tests: LedgerTest[];
+  /** Playwright's config.rootDir, the base for report-relative test files. */
+  rootDir?: string;
   total: number;
   /** Tests Playwright skipped in this run (conditional skips, did-not-run). */
   skipped: number;
@@ -178,6 +184,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function malformedReportPart(suites: unknown[]): string | null {
   for (const suite of suites) {
     if (!isRecord(suite)) return "a malformed suite entry";
+    for (const key of ["title", "file"] as const) {
+      if (suite[key] !== undefined && typeof suite[key] !== "string") {
+        return `malformed suite.${key}`;
+      }
+    }
     if (suite.specs !== undefined && !Array.isArray(suite.specs)) {
       return "malformed suite.specs";
     }
@@ -186,11 +197,28 @@ function malformedReportPart(suites: unknown[]): string | null {
     }
     for (const spec of (suite.specs ?? []) as unknown[]) {
       if (!isRecord(spec)) return "a malformed spec entry";
+      for (const key of ["title", "file"] as const) {
+        if (spec[key] !== undefined && typeof spec[key] !== "string") {
+          return `malformed spec.${key}`;
+        }
+      }
+      if (
+        spec.tags !== undefined &&
+        (!Array.isArray(spec.tags) || spec.tags.some((tag) => typeof tag !== "string"))
+      ) {
+        return "malformed spec.tags";
+      }
       if (spec.tests !== undefined && !Array.isArray(spec.tests)) {
         return "malformed spec.tests";
       }
       for (const test of (spec.tests ?? []) as unknown[]) {
         if (!isRecord(test)) return "a malformed test entry";
+        if (
+          test.projectName !== undefined &&
+          typeof test.projectName !== "string"
+        ) {
+          return "malformed test.projectName";
+        }
         if (test.results !== undefined && !Array.isArray(test.results)) {
           return "malformed test.results";
         }
@@ -273,7 +301,14 @@ export function parsePlaywrightReport(
   let total = 0;
   let skippedTests = 0;
 
-  const walk = (suite: PlaywrightSuite): void => {
+  const walk = (suite: PlaywrightSuite, path: string[]): void => {
+    // The top-level suite is named after the spec file; it is not a describe.
+    const suiteTitle = suite.title ?? "";
+    const isFileSuite =
+      (suite.file !== undefined && suiteTitle === suite.file) ||
+      (path.length === 0 && /\.(spec|test)\.[cm]?[jt]sx?$/.test(suiteTitle));
+    const suitePath =
+      isFileSuite || suiteTitle === "" ? path : [...path, suiteTitle];
     for (const spec of suite.specs ?? []) {
       const file = spec.file ?? suite.file ?? "";
       const title = spec.title ?? "";
@@ -284,8 +319,12 @@ export function parsePlaywrightReport(
             ...(spec.tags ?? []).map(reportTag),
             ...extractTags(title),
           ];
+          const titlePathParts = [...suitePath, title].filter(Boolean);
           ledgerTests.push({
             title,
+            ...(titlePathParts.length > 1
+              ? { titlePath: titlePathParts.join(" › ") }
+              : {}),
             file,
             ...(test.projectName ? { project: test.projectName } : {}),
             status: ledgerStatus(test, results),
@@ -361,15 +400,20 @@ export function parsePlaywrightReport(
         }
       }
     }
-    for (const child of suite.suites ?? []) walk(child);
+    for (const child of suite.suites ?? []) walk(child, suitePath);
   };
-  for (const suite of report.suites) walk(suite);
+  for (const suite of report.suites) walk(suite, []);
+
+  const config = isRecord(report.config) ? report.config : undefined;
+  const rootDir =
+    typeof config?.rootDir === "string" ? config.rootDir : undefined;
 
   return {
     flaky,
     realFailures,
     failureCauses,
     tests: ledgerTests,
+    ...(rootDir ? { rootDir } : {}),
     total,
     skipped: skippedTests,
     fatalErrors: Array.isArray(report.errors) ? report.errors.length : 0,

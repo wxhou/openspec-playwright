@@ -17,6 +17,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "fs";
@@ -724,7 +725,7 @@ function runE2eWithRepeat(
   if (summary.total === 0) {
     return unavailable("rerun executed no tests", summary);
   }
-  if (summary.total + summary.skipped < failedIds.length) {
+  if (summary.total < failedIds.length) {
     return unavailable(
       `rerun covered ${summary.total} of ${failedIds.length} failed test(s)`,
       summary,
@@ -926,13 +927,17 @@ function runE2eSuites(
         suiteRunDir,
         ledger,
       );
+      // A ledger-only run has no repeat artifacts to keep; the report is in memory.
+      if (ledger && repeatCount === 0 && repeated.runDir) {
+        rmSync(repeated.runDir, { recursive: true, force: true });
+      }
       parts.push({
         label: suite.label,
         suite: suite.id,
         result: { ...repeated.result, name: "e2e" },
         flaky: repeated.flaky,
         failureCauses: repeated.failureCauses,
-        runDir: repeated.runDir,
+        runDir: repeatCount === 0 ? undefined : repeated.runDir,
         firstReport: repeated.firstReport,
         firstReportError: repeated.firstReportError,
         retryReport: repeated.retryReport,
@@ -1329,8 +1334,7 @@ export async function gate(
       result = ran.result;
       flakyEntries = ran.flaky ?? [];
       failureCauseEntries = ran.failureCauses ?? [];
-      // Without --repeat the ledger still needs a run dir, but the report must
-      // not gain a flake artifact path the change did not previously emit.
+      // Ledger-only runs must not add a flake artifact path the report never had.
       flakeRunDir = repeatCount > 0 ? ran.runDir : undefined;
       ledgerRuns = ran.runs;
     } else {

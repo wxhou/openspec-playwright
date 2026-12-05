@@ -47,6 +47,8 @@ export interface BuildLedgerInput {
 
 export interface LedgerTestEntry {
   title: string;
+  /** Describe-block path plus leaf title; absent for top-level tests. */
+  titlePath?: string;
   file: string;
   suite: LedgerSuite;
   project?: string;
@@ -66,6 +68,7 @@ export interface LedgerScenarioEntry {
   status: LedgerTestStatus | "unmapped";
   tests: Array<{
     title: string;
+    titlePath?: string;
     file: string;
     suite: LedgerSuite;
     project?: string;
@@ -93,6 +96,7 @@ export interface Ledger {
   unmappedScenarios: Array<{ scenario: string; reason: string }>;
   unmappedTests: Array<{
     title: string;
+    titlePath?: string;
     file: string;
     suite: LedgerSuite;
     status: LedgerTestStatus;
@@ -125,8 +129,13 @@ function normalizeReportFile(file: string): string {
 }
 
 /** Report path relative to the project root; undefined when outside it. */
-function reportFile(cwd: string, file: string): string | undefined {
+function reportFile(
+  cwd: string,
+  rootDir: string | undefined,
+  file: string,
+): string | undefined {
   if (isAbsolute(file)) return relPosix(cwd, file);
+  if (rootDir) return relPosix(cwd, resolve(rootDir, file));
   const normalized = normalizeReportFile(file);
   return normalized === ".." || normalized.startsWith("../") ? undefined : normalized;
 }
@@ -136,12 +145,9 @@ function reportKey(
   file: string,
   project: string | undefined,
   title: string,
+  titlePath: string | undefined,
 ): string {
-  return `${suite}|${normalizeReportFile(file)}|${project ?? ""}|${normalizeTitle(stripTags(title))}`;
-}
-
-function sameTitle(a: string, b: string): boolean {
-  return normalizeTitle(stripTags(a)) === normalizeTitle(stripTags(b));
+  return `${suite}|${normalizeReportFile(file)}|${project ?? ""}|${normalizeTitle(stripTags(titlePath ?? title))}`;
 }
 
 function fileMatches(staticRel: string, reportFile: string): boolean {
@@ -197,24 +203,29 @@ function mergeTests(
   statics: StaticTest[],
 ): BuiltTest[] {
   const byKey = new Map<string, BuiltTest>();
+  const staticIndex = new Map<string, StaticTest[]>();
+  for (const staticTest of statics) {
+    const key = `${staticTest.suite}|${normalizeTitle(stripTags(staticTest.name))}`;
+    const bucket = staticIndex.get(key);
+    if (bucket) bucket.push(staticTest);
+    else staticIndex.set(key, [staticTest]);
+  }
 
   const add = (
     suite: LedgerSuite,
     test: PlaywrightReportSummary["tests"][number],
     file: string,
   ): BuiltTest => {
-    const staticMatches = statics.filter(
-      (s) =>
-        s.suite === suite &&
-        sameTitle(s.name, test.title) &&
-        fileMatches(s.relFile, file),
-    );
+    const staticMatches = (
+      staticIndex.get(`${suite}|${normalizeTitle(stripTags(test.title))}`) ?? []
+    ).filter((candidate) => fileMatches(candidate.relFile, file));
     const tags =
       staticMatches.length > 0
         ? [...new Set(staticMatches.flatMap((s) => s.tags))]
         : test.tags;
     return {
       title: test.title,
+      ...(test.titlePath ? { titlePath: test.titlePath } : {}),
       file,
       suite,
       ...(test.project ? { project: test.project } : {}),
@@ -228,9 +239,15 @@ function mergeTests(
 
   for (const run of runs) {
     for (const test of run.first?.tests ?? []) {
-      const file = reportFile(cwd, test.file);
+      const file = reportFile(cwd, run.first?.rootDir, test.file);
       if (file === undefined) continue;
-      const key = reportKey(run.suite, file, test.project, test.title);
+      const key = reportKey(
+        run.suite,
+        file,
+        test.project,
+        test.title,
+        test.titlePath,
+      );
       byKey.set(key, add(run.suite, test, file));
     }
   }
@@ -239,14 +256,20 @@ function mergeTests(
     if (!run.retry) continue;
     const causes = new Map<string, FailureCauseEntry>();
     for (const cause of run.retry.failureCauses) {
-      const file = reportFile(cwd, cause.file);
+      const file = reportFile(cwd, run.retry.rootDir, cause.file);
       if (file === undefined) continue;
       causes.set(`${file}|${normalizeTitle(stripTags(cause.title))}`, cause);
     }
     for (const test of run.retry.tests) {
-      const file = reportFile(cwd, test.file);
+      const file = reportFile(cwd, run.retry.rootDir, test.file);
       if (file === undefined) continue;
-      const key = reportKey(run.suite, file, test.project, test.title);
+      const key = reportKey(
+        run.suite,
+        file,
+        test.project,
+        test.title,
+        test.titlePath,
+      );
       const prior = byKey.get(key);
       const merged = add(run.suite, test, file);
       if (prior) {
@@ -254,9 +277,12 @@ function mergeTests(
         merged.durationMs += prior.durationMs;
         // The rerun is a fresh process: a test that passes on its first rerun
         // attempt is reported as `expected`, not `flaky`, so the cross-run
-        // failure only visible in the first report must set the state.
+        // failure only visible in the first report must set the state. A
+        // rerun that skips the test gives no verdict and must not erase it.
         if (prior.status === "failed" && merged.status === "passed") {
           merged.status = "flaky";
+        } else if (prior.status === "failed" && merged.status === "skipped") {
+          merged.status = "failed";
         }
       }
       const cause = causes.get(
@@ -282,13 +308,14 @@ function aggregateStatus(tests: BuiltTest[]): LedgerTestStatus {
   return "passed";
 }
 
-function sortTests<T extends { file: string; title: string; project?: string }>(
-  tests: T[],
-): T[] {
+function sortTests<
+  T extends { file: string; title: string; titlePath?: string; project?: string },
+>(tests: T[]): T[] {
   return tests.sort(
     (a, b) =>
       a.file.localeCompare(b.file) ||
       normalizeTitle(stripTags(a.title)).localeCompare(normalizeTitle(stripTags(b.title))) ||
+      (a.titlePath ?? "").localeCompare(b.titlePath ?? "") ||
       (a.project ?? "").localeCompare(b.project ?? ""),
   );
 }
@@ -313,55 +340,59 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
   const built = sortTests(mergeTests(input.cwd, input.runs, statics));
 
   const mappable = built.map((test) => ({ name: test.title, tags: test.tags }));
-  const scenarioTags = new Map(scenarios.map((s) => [s.name, s.tags]));
-  const mappedNames = new Map<string, BuiltTest[]>();
-  for (const scenario of scenarios) {
-    mappedNames.set(
-      scenario.name,
-      built.filter((test) => matchesBuilt(scenario, test)),
-    );
-  }
+  const mapped = scenarios.map((scenario) =>
+    built.filter((test) => matchesBuilt(scenario, test)),
+  );
 
-  const scenarioEntries: LedgerScenarioEntry[] = scenarios.map((scenario) => {
-    const matches = mappedNames.get(scenario.name) ?? [];
-    return {
-      scenario: scenario.name,
-      spec: scenario.spec,
-      status: matches.length === 0 ? "unmapped" : aggregateStatus(matches),
-      tests: matches.map((test) => ({
-        title: test.title,
-        file: test.file,
-        suite: test.suite,
-        ...(test.project ? { project: test.project } : {}),
-        status: test.status,
-      })),
-    };
+  const scenarioEntries: LedgerScenarioEntry[] = scenarios.map(
+    (scenario, index) => {
+      const matches = mapped[index];
+      return {
+        scenario: scenario.name,
+        spec: scenario.spec,
+        status: matches.length === 0 ? "unmapped" : aggregateStatus(matches),
+        tests: matches.map((test) => ({
+          title: test.title,
+          ...(test.titlePath ? { titlePath: test.titlePath } : {}),
+          file: test.file,
+          suite: test.suite,
+          ...(test.project ? { project: test.project } : {}),
+          status: test.status,
+        })),
+      };
+    },
+  );
+
+  // Same-named scenarios in different capability specs are distinct rows.
+  const unmappedScenarios = scenarios.flatMap((scenario, index) => {
+    if (scenarioEntries[index].status !== "unmapped") return [];
+    return [
+      {
+        scenario: scenario.name,
+        reason:
+          mapScenarios([scenario], mappable).unmapped[0]?.reason ?? "no-match",
+      },
+    ];
   });
 
-  const unmappedScenarios = scenarioEntries
-    .filter((entry) => entry.status === "unmapped")
-    .map((entry) => ({
-      scenario: entry.scenario,
-      reason:
-        mapScenarios(
-          [{ name: entry.scenario, tags: scenarioTags.get(entry.scenario) ?? [] }],
-          mappable,
-        ).unmapped[0]?.reason ?? "no-match",
-    }));
-
   const matchedKeys = new Set<string>();
-  for (const scenario of scenarios) {
-    for (const test of mappedNames.get(scenario.name) ?? []) {
-      matchedKeys.add(reportKey(test.suite, test.file, test.project, test.title));
+  for (const tests of mapped) {
+    for (const test of tests) {
+      matchedKeys.add(
+        reportKey(test.suite, test.file, test.project, test.title, test.titlePath),
+      );
     }
   }
   const unmappedTests = built
     .filter(
       (test) =>
-        !matchedKeys.has(reportKey(test.suite, test.file, test.project, test.title)),
+        !matchedKeys.has(
+          reportKey(test.suite, test.file, test.project, test.title, test.titlePath),
+        ),
     )
     .map((test) => ({
       title: test.title,
+      ...(test.titlePath ? { titlePath: test.titlePath } : {}),
       file: test.file,
       suite: test.suite,
       status: test.status,
@@ -410,7 +441,10 @@ function renderMarkdown(ledger: Ledger): string {
     lines.push("| Scenario | Status | Tests |", "| --- | --- | --- |");
     for (const scenario of ledger.scenarios) {
       const tests = scenario.tests
-        .map((test) => `\`${test.file}\` — ${escapeCell(test.title)}`)
+        .map(
+          (test) =>
+            `\`${escapeCell(test.file)}\` — ${escapeCell(test.titlePath ?? test.title)}`,
+        )
         .join("<br>");
       lines.push(
         `| ${escapeCell(scenario.scenario)} | ${scenario.status} | ${tests || "—"} |`,
@@ -426,7 +460,11 @@ function renderMarkdown(ledger: Ledger): string {
   lines.push("", "## Unmapped tests", "");
   if (ledger.unmappedTests.length === 0) lines.push("—");
   for (const test of ledger.unmappedTests) {
-    lines.push(`- ${test.suite} \`${test.file}\` — ${escapeCell(test.title)} (${test.status})`);
+    lines.push(
+      `- ${test.suite} \`${escapeCell(test.file)}\` — ${escapeCell(
+        test.titlePath ?? test.title,
+      )} (${test.status})`,
+    );
   }
   lines.push("");
   return lines.join("\n");
@@ -538,8 +576,11 @@ export function writeLedger(
     return paths;
   } catch (err) {
     // Remove this run's artifacts; a ledger that was already there before the
-    // run stays untouched unless its rename had already gone through.
-    const leftovers = jsonReplaced ? [jsonTmp, mdTmp, paths.jsonPath] : [jsonTmp, mdTmp];
+    // run stays untouched unless its rename had already gone through. Once the
+    // JSON was replaced, a stale Markdown must go too so the pair never mixes.
+    const leftovers = jsonReplaced
+      ? [jsonTmp, mdTmp, paths.jsonPath, paths.mdPath]
+      : [jsonTmp, mdTmp];
     for (const path of leftovers) {
       try {
         rmSync(path, { force: true });

@@ -269,7 +269,7 @@ openspec-pw remove        # 移除集成（--all 扫描 home 与 Windows 盘根�
 
 **运行时 flake 证据。** `gate --repeat <N>` 只重跑首跑失败的 E2E 用例（`--retries=N`）。至少通过一次的用例列为 flaky，除非加 `--strict-flake` 否则不判失败。每个有可读错误的失败用例都会得到确定性疑似原因——`timing`、`network`、`environment`、`test-data`、`product`、`test-code` 或 `unknown`——附一条证据行与一条修法建议（`advice`）；期望失败与无错误文本的恢复不产生归因。`--json` 在 flaky 条目上增加可选的 `cause` / `evidence`，并在顶层增加 `failureCauses[]`，每条含原因、证据、建议与是否已恢复（`recovered`）；归因不改变裁决。Playwright 产物落在 `tmp/gate-flake-*`。`--hook` 不能与 `--repeat` 同时使用。
 
-**场景账本。** `gate <change> --ledger out/ledger` 为本次 E2E 运行写出 `out/ledger.json` 与 `out/ledger.md`：逐条 delta-spec 场景、映射到的测试、每个测试的状态（`passed` / `failed` / `flaky` / `expected` / `skipped`）、尝试次数、耗时，以及存在时的疑似原因。映射沿用 `--require-mapped` 规则；静态文件中找不到对应条目的已执行测试会保留并标记 `source: "report"`。该选项要求选中 e2e 检查，不能与 `--hook` 同时使用，且不改变裁决——报告不可读时账本标记 `unavailable`，不虚构结果。`--json` 会新增写出路径 `ledgerPath`。
+**场景账本。** `gate <change> --ledger out/ledger` 为本次 E2E 运行写出 `out/ledger.json` 与 `out/ledger.md`：逐条 delta-spec 场景、映射到的测试、每个测试的状态（`passed` / `failed` / `flaky` / `expected` / `skipped`）、尝试次数、耗时，以及存在时的疑似原因。映射沿用 `--require-mapped` 规则；静态文件中找不到对应条目的已执行测试会保留并标记 `source: "report"`。该选项要求选中 e2e 检查且需要 Playwright ≥ 1.63（`--add-reporter`），不能与 `--hook` 同时使用，且不改变裁决——报告不可读时账本标记 `unavailable`，不虚构结果。`--json` 会新增写出路径 `ledgerPath`。
 
 **Stop hook。** `init --hook` 安装 Claude Code Stop hook 执行 `gate --hook`：`static`（默认）或 `full`（加 flake 与 e2e——只在该 change 的 E2E 测试已存在后再用）。门禁为红时以退出码 2 结束，agent 继续修而不是宣布完成。`--no-hook` 或 `remove` 可移除；你自己的钩子不受影响。
 

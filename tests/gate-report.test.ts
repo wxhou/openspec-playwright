@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect } from "vitest";
 import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { join, resolve } from "path";
 import {
   MAX_REPORT_BYTES,
   parsePlaywrightReport,
@@ -120,6 +120,57 @@ describe("parsePlaywrightReport", () => {
     if ("error" in summary) return;
     expect(summary.skipped).toBe(1);
     expect(summary.total).toBe(1);
+  });
+
+  it("rejects malformed spec metadata instead of throwing", () => {
+    for (const spec of [
+      { title: 123 },
+      { title: "x", tags: "@smoke" },
+      { title: "x", tags: [1] },
+      { title: "x", file: 3 },
+    ]) {
+      const summary = parsePlaywrightReport(
+        JSON.stringify({ suites: [{ specs: [spec] }] }),
+      );
+      expect("error" in summary).toBe(true);
+    }
+  });
+
+  it("records the describe path and the report rootDir", () => {
+    const rootDir = resolve("tests/playwright");
+    const summary = parsePlaywrightReport(
+      JSON.stringify({
+        config: { rootDir },
+        suites: [
+          {
+            title: "changes/demo/demo.spec.ts",
+            file: "changes/demo/demo.spec.ts",
+            suites: [
+              {
+                title: "group",
+                specs: [
+                  {
+                    title: "saves",
+                    file: "changes/demo/demo.spec.ts",
+                    tests: [
+                      {
+                        status: "expected",
+                        results: [{ status: "passed" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect("error" in summary).toBe(false);
+    if ("error" in summary) return;
+    expect(summary.rootDir).toBe(rootDir);
+    expect(summary.tests[0].title).toBe("saves");
+    expect(summary.tests[0].titlePath).toBe("group › saves");
   });
 
   it("rejects reports without suites", () => {

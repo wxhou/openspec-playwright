@@ -311,6 +311,99 @@ describe("buildLedger", () => {
     expect(ledger.tests[0]).toMatchObject({ status: "failed", attempts: 2 });
   });
 
+  it("does not downgrade a first-run failure when the rerun skips it", () => {
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("login works", { status: "failed" })]),
+        retry: summary([entry("login works", { status: "skipped" })]),
+      },
+    ]);
+    expect(ledger.tests[0]).toMatchObject({ status: "failed", attempts: 2 });
+  });
+
+  it("keeps same-title tests from different describes apart", () => {
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([
+          entry("saves", { titlePath: "create › saves", status: "failed" }),
+          entry("saves", { titlePath: "update › saves", status: "passed" }),
+        ]),
+      },
+    ]);
+    expect(ledger.tests.map((t) => [t.titlePath, t.status])).toEqual([
+      ["create › saves", "failed"],
+      ["update › saves", "passed"],
+    ]);
+  });
+
+  it("resolves report files against the report rootDir", () => {
+    const rootDir = join(root, "tests/playwright");
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary(
+          [entry("login works", { file: "changes/demo/demo.spec.ts" })],
+          { rootDir },
+        ),
+      },
+    ]);
+    expect(ledger.tests[0].file).toBe(
+      "tests/playwright/changes/demo/demo.spec.ts",
+    );
+  });
+
+  it("omits tests whose rootDir lies outside the project", () => {
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("login works", { file: "demo.spec.ts" })], {
+          rootDir: resolve(root, "..", "outside"),
+        }),
+      },
+    ]);
+    expect(ledger.tests).toEqual([]);
+  });
+
+  it("keeps same-named scenarios in different specs apart", () => {
+    write(
+      SPEC_FILE,
+      [
+        "# A",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: shared @alpha",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "openspec/changes/demo/specs/api/spec.md",
+      [
+        "# B",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: shared @beta",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("one", { tags: ["@alpha"] })]),
+      },
+    ]);
+    const bySpec = new Map(
+      ledger.scenarios.map((scenario) => [scenario.spec, scenario.status]),
+    );
+    expect(bySpec.get("openspec/changes/demo/specs/api/spec.md")).toBe("unmapped");
+    expect(bySpec.get("openspec/changes/demo/specs/web/spec.md")).toBe("passed");
+  });
+
   it("keeps different projects as separate entries", () => {
     const ledger = build([
       {
@@ -375,6 +468,18 @@ describe("writeLedger", () => {
       readFileSync(join(root, "out/ledger.json"), "utf-8"),
     );
     expect(overwritten.change).toBe("other");
+  });
+
+  it("escapes pipes in rendered file paths", () => {
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("login works", { file: "tests/a|b.spec.ts" })]),
+      },
+    ]);
+    writeLedger(root, "out/ledger", ledger);
+    const md = readFileSync(join(root, "out/ledger.md"), "utf-8");
+    expect(md).toContain("tests/a\\|b.spec.ts");
   });
 
   it("treats a .json target as the json file itself", () => {

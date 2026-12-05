@@ -64,7 +64,6 @@ export function mapScenarios(
   scenarios: MappableScenario[],
   tests: MappableTest[],
 ): MappingResult {
-  const testTags = new Set(tests.flatMap((test) => test.tags));
   // A test title may end with its tags (`Login fails @smoke`); strip them so an
   // identical scenario title still matches by name.
   const normalizedTests = tests
@@ -76,14 +75,12 @@ export function mapScenarios(
   const advisory: UnmappedScenario[] = [];
 
   for (const scenario of scenarios) {
-    const tagMatched = scenario.tags.some((tag) => testTags.has(tag));
-    const title = normalizeTitle(scenario.name);
-    const titleMatched = title.length > 0 && normalizedTests.includes(title);
-    if (tagMatched || titleMatched) {
+    if (tests.some((test) => matchesScenario(scenario, test))) {
       mapped.push(scenario.name);
       continue;
     }
 
+    const title = normalizeTitle(scenario.name);
     const reason = classifyMiss(scenario.name, title, tests, normalizedTests);
     const entry = { scenario: scenario.name, reason };
     unmapped.push(entry);
