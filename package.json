@@ -7,9 +7,11 @@
     "openspec-pw": "bin/openspec-pw.js"
   },
   "scripts": {
-    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && tsup --config src/miniprogram-runner/tsup.config.ts && node scripts/write-runner-manifest.mjs",
     "typecheck": "tsc --noEmit",
+    "typecheck:runner": "tsc -p src/miniprogram-runner/tsconfig.json --noEmit",
     "typecheck:templates": "tsc -p tsconfig.templates.json",
+    "typecheck:templates:miniprogram": "node scripts/typecheck-miniprogram-templates.mjs",
     "check:lines": "node scripts/check-file-size.mjs",
     "lint": "eslint src/ tests/",
     "lint:fix": "eslint src/ tests/ --fix",
@@ -35,20 +37,27 @@
     "tar": "^7.5.16"
   },
   "devDependencies": {
-    "@open-wxa/wxa-runner-core": "^0.13.1",
-    "@open-wxa/wxa-runner-playwright": "^0.13.1",
     "@playwright/test": "^1.65.1",
     "@types/cross-spawn": "^6.0.6",
+    "@types/express": "^4.17.21",
     "@types/glob": "^8.1.0",
     "@types/node": "^22.0.0",
     "@types/tar": "^6.1.13",
+    "@types/ws": "^8.18.2",
     "@typescript-eslint/eslint-plugin": "^8.58.0",
     "@typescript-eslint/parser": "^8.58.0",
     "@vitest/coverage-v8": "^4.1.2",
+    "chokidar": "^3.5.3",
+    "esbuild": "^0.28.2",
     "eslint": "^10.1.0",
+    "express": "^4.18.2",
+    "less": "^4.9.1",
     "prettier": "^3.8.1",
+    "sass": "~1.99.0",
+    "tsup": "^8.0.1",
     "typescript": "^5.6.0",
-    "vitest": "^4.1.2"
+    "vitest": "^4.1.2",
+    "ws": "^8.14.2"
   },
   "overrides": {
     "vite": "^8.0.16",

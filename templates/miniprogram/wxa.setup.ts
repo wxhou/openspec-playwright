@@ -1,4 +1,4 @@
-import { defineSetup } from '@open-wxa/wxa-runner-core/setup';
+import { defineSetup } from './runner/setup.cjs';
 
 // Runs before App.onLaunch. An empty setup is valid; add only what the app
 // needs. Examples:

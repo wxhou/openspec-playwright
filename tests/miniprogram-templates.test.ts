@@ -22,17 +22,17 @@ describe("mini-program templates", () => {
   it("wxa-test re-exports only the stable fixture surface", () => {
     const wrapper = read("wxa-test.ts");
     expect(wrapper).toContain(
-      "export { test, expect } from '@open-wxa/wxa-runner-playwright';",
+      "export { test, expect } from './runner/playwright.cjs';",
     );
     expect(wrapper).toContain(
-      "export type { WxaOptions } from '@open-wxa/wxa-runner-playwright';",
+      "export type { WxaOptions } from './runner/playwright.cjs';",
     );
     expect(wrapper.match(/export /g)).toHaveLength(2);
   });
 
   it("setup file is an empty defineSetup with commented examples", () => {
     const setup = read("wxa.setup.ts");
-    expect(setup).toContain("import { defineSetup } from '@open-wxa/wxa-runner-core/setup';");
+    expect(setup).toContain("import { defineSetup } from './runner/setup.cjs';");
     expect(setup).toContain("export default defineSetup({});");
     expect(setup).toContain("storage:");
     expect(setup).toContain("network:");

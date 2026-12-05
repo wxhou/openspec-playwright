@@ -173,7 +173,7 @@ On a first run with no target flag and no existing Playwright scaffold, `init` a
 
 - **Web** — full browser scaffold, even when no frontend signal was found.
 - **API** — request-only scaffold (`api-client.ts`, no browser).
-- **小程序** — wxa-runner scaffold for mini-program automation (deprecated — upstream taken offline at Tencent's request).
+- **小程序** — bundled runner scaffold for mini-program automation.
 - **通用（仅规范）** — `tests/README.md` plus standards; no Playwright target scaffold.
 
 The menu is skipped for non-TTY runs, `--api` / `--miniprogram` / `--no-miniprogram` / `--no-frontend`, or an existing Web/API/mini-program scaffold. Options that cannot work in the current run are disabled with the reason shown: API under `--agents`, and 通用（仅规范） under `--frontend` / `--ci` / `--auto-pipeline`. Ctrl+C cancels before any file is written, and a menu choice is reported as `selected` in the Summary basis line.
@@ -186,7 +186,24 @@ is always frontend mode.
 
 Detection looks for `project.config.json`, a built `mp-weixin` output, `@tarojs/*` / `@dcloudio/*` dependencies, or a genuine `app.json` (with `pages` and a companion file); override with `--miniprogram` / `--no-miniprogram`. After generation, `update` / `remove` / `doctor` follow the generated artifacts (`wxa-test.ts` or `wxaProject`) instead of re-detecting, and re-running `init --miniprogram` over a web scaffold stops with a migration instruction instead of a half-converted project.
 
-The scaffold uses the official `@open-wxa/wxa-runner-playwright` fixture (the upstream project has been taken offline at Tencent's request, so this target is deprecated and will be removed in the next major version): the `wxa-test.ts` wrapper, `wxa.setup.ts` (auth state lives here — no `auth.setup.ts` or `credentials.yaml`), a Chrome-channel `playwright.config.ts`, and a seed test. Dependencies: `@playwright/test@^1.65`, `@open-wxa/wxa-runner-{playwright,core}@^0.13`, `wxa-runner@^0.13`, and Chrome (`npx playwright install chrome`). Generated CI installs Chrome and runs the app build (`build:weapp` for Taro, `build:mp-weixin` for uni-app) before the tests.
+The scaffold ships the runner inside the generated project: `init` copies
+`tests/playwright/runner/` (entry, types and browser runtime resources) from
+the CLI package, and `wxa-test.ts`, `wxa.setup.ts`, `playwright.config.ts` and
+`pages/BasePage.ts` import it by relative path — no `@open-wxa/wxa-runner-*`
+packages from the registry. `update` refreshes untouched runner files from the
+CLI's manifest and keeps files you edited; `doctor` reports files that no
+longer match; `remove` deletes only files that still match. Install the runtime
+dependencies yourself: `@playwright/test@^1.65`, `chokidar@^3`, `express@^4`
+(Express 5's route parser rejects the runner's patterns), `esbuild`, `less`,
+`sass`, `ws`, and Chrome (`npx playwright install chrome`).
+The base library (`@open-wxa/wxa-baselib`) and `miniprogram-compiler` still
+come from npm; install them too when WeChat DevTools is unavailable
+(CI/Linux). Generated CI installs
+Chrome and runs the app build (`build:weapp` for Taro, `build:mp-weixin` for
+uni-app) before the tests. Existing projects scaffolded with the npm runner
+packages keep working; re-run `init --miniprogram` to add
+`tests/playwright/runner/`, then point the imports in those four files at the
+relative paths.
 
 Limitations: tests run in headless Chrome, not WeChat DevTools. DevTools-only
 APIs (real login, payment, native components) are outside the harness. CI
@@ -306,7 +323,7 @@ Ownership is content-based: unmodified snapshots are refreshed by `update` and r
 
 ```bash
 openspec-pw -v            # Print version (also -V / --version)
-openspec-pw init          # Initialize integration (--tools all|none|ids… to select editors; --agents adds the official agents; --frontend/--no-frontend force the install mode; --miniprogram/--no-miniprogram select the mini-program target (deprecated); --api generates a browserless API scaffold; --with-api generates a fresh Web scaffold plus the browserless API companion; --rule-files/--no-rule-files toggle per-editor rules copies; --lint-config generates/extends ESLint and ruff config for the swallow-error checklist; --hook[=static|full] installs a Claude Code Stop hook; --auto-pipeline generates the headless CI workflow; --lang zh|en selects the employee-standards language; --standards general|ml selects the standards profile)
+openspec-pw init          # Initialize integration (--tools all|none|ids… to select editors; --agents adds the official agents; --frontend/--no-frontend force the install mode; --miniprogram/--no-miniprogram select the mini-program target; --api generates a browserless API scaffold; --with-api generates a fresh Web scaffold plus the browserless API companion; --rule-files/--no-rule-files toggle per-editor rules copies; --lint-config generates/extends ESLint and ruff config for the swallow-error checklist; --hook[=static|full] installs a Claude Code Stop hook; --auto-pipeline generates the headless CI workflow; --lang zh|en selects the employee-standards language; --standards general|ml selects the standards profile)
 openspec-pw add api       # Add the browserless API companion to an existing Web project (additive; playwright.config.ts and tests/playwright/ are untouched)
 openspec-pw update        # Update CLI and commands to latest version (--lang zh|en and --standards general|ml switch an installed standards block)
 openspec-pw doctor        # Check prerequisites (Node, Playwright, OpenSpec, config, tests) + app server diagnostics
@@ -425,7 +442,7 @@ The numbered steps are the same on OpenSpec 1.x; only the command name changes (
 | **OpenSpec** | directory initialized, CLI major 1 or 2 | `.spec.md` count |
 | **Playwright Browsers** | CLI version, Chromium downloaded | — |
 | **Playwright Test** | `@playwright/test` installed | — |
-| **Mini Program** (deprecated) | Chrome, wxa fixture, `@playwright/test` >=1.64, `wxaProject` output | — |
+| **Mini Program** | Chrome, bundled runner matches its manifest, `chokidar@^3` / `express@^4`, `@playwright/test` >=1.64, `wxaProject` output | — |
 | **Playwright MCP** | server configured for each configured editor | `playwright-cli` on PATH |
 | **Cursor E2E** | command + skill files when Cursor is configured | hint pointing at `init --tools cursor` |
 | **Vendored Agents** | — | snapshots' presence and ownership |

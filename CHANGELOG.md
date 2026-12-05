@@ -14,12 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gate --ledger <path>` writes a per-run scenario ledger (`<path>.json` + `.md`): scenario-to-test mapping, per-test status, attempts, duration and suspected cause; it requires the e2e check and Playwright ≥ 1.63, never changes the verdict, and marks the ledger `unavailable` rather than inventing results when a report cannot be read
 - The generated auto-pipeline writes the scenario ledger when E2E is enabled and the installed Playwright supports `--add-reporter`: the PR body gains a per-scenario section and the JSON/Markdown upload as a separate `openspec-ledger-<run_id>` artifact, while older Playwright installs log a warning and keep the existing gate
 
+### Changed
+- 小程序 runner 源码并入仓库（`src/miniprogram-runner/`），构建产物随脚手架复制到 `tests/playwright/runner/`：`init` / `update` 按复制清单刷新未改文件、保留用户改动，`doctor` 校验清单一致性，`remove` 只删仍一致的文件
+- 小程序脚手架不再依赖 `@open-wxa/wxa-runner-*` npm 包，下一步提示与 `tests/playwright/README.md` 改为列出 `chokidar@^3`、`express@^4`（Express 5 不兼容）、`esbuild`、`less`、`sass`、`ws` 等运行时依赖；基础库与 `miniprogram-compiler` 仍来自 npm，无开发者工具时需一并安装
+- 撤销小程序目标的弃用标记：`--miniprogram` 帮助、交互菜单与 `init` 写入前的警告不再提示 deprecated
+- `doctor` 增加 `express@^4` / `chokidar@^3` 大版本检查：装了不兼容的主版本时直接报出并给出固定版本的安装命令，不再等到跑测试才失败
+
 ### Fixed
 - `gate --ledger` keeps Playwright failure artifacts: a ledger-only run no longer redirects traces and screenshots into the temporary report directory that it then deletes
 - The ledger no longer merges static tags across same-named tests in different describes, and keys failure attribution by project plus full title path, omitting a cause when the tests cannot be told apart
 - Ledger Markdown collapses newlines in table cells so a multi-line title cannot break the table
 - Tags keep hyphens and CJK characters (`@auth-fail`, `@登录失败`) instead of collapsing to a shared `@auth` prefix, and scenario tags no longer leak from the next requirement's prose
 - `gate --repeat` stays red when a rerun skips a first-run failure instead of counting the skip as covered evidence; the scenario ledger likewise keeps that test `failed`
+- `init` / `update` 同步 runner 时对每个文件校验目标仍在项目内，不再经过项目外的符号链接写入或删除
+
+### Internal
+- runner 的运行时依赖（`chokidar@^3`、`express@^4`、`esbuild`、`less`、`sass`、`ws`）加入 devDependencies，供本地类型检查与构建使用
 
 ## [0.3.129] - 2026-12-05
 

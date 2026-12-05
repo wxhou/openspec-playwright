@@ -52,6 +52,7 @@ import { GITHUB_WORKFLOW_REL } from "../shared/constants.js";
 import { isPathInsideProjectRoot } from "../shared/path-guard.js";
 import { bundledTemplatePath } from "../shared/drift.js";
 import { isMcpEntryPresent } from "../shared/mcp.js";
+import { planRunnerRemoval, removeRunner } from "./miniprogram-runner.js";
 import type { EditorAdapter } from "./editors/types.js";
 import { AUTO_PIPELINE_REL, AUTO_PIPELINE_TEMPLATE } from "./pipeline.js";
 
@@ -531,6 +532,35 @@ export async function removeInProject(
         ),
       );
     }
+    // 3d. Remove the bundled runner copy — tool-owned only while a file still
+    // matches the manifest recorded at init/update time.
+    const runnerTestsDir = join(projectRoot, "tests", "playwright");
+    if (existsSync(join(runnerTestsDir, "runner"))) {
+      const runnerPlan = planRunnerRemoval(runnerTestsDir, projectRoot);
+      if (runnerPlan.remove.length > 0) {
+        const removal = removeRunner(runnerTestsDir, projectRoot);
+        track("tests/playwright/runner");
+        console.log(
+          chalk.green(
+            removal.directoryRemoved
+              ? `  ✓ Removed tests/playwright/runner/ (${removal.removed.length} files)`
+              : `  ✓ Removed ${removal.removed.length} runner file(s)`,
+          ),
+        );
+      } else {
+        console.log(
+          chalk.gray("  - tests/playwright/runner has no unmodified files, skipping"),
+        );
+      }
+      if (runnerPlan.keep.length > 0) {
+        console.log(
+          chalk.yellow(
+            `  ⚠ tests/playwright/runner: ${runnerPlan.keep.length} modified file(s) kept: ${runnerPlan.keep.join(", ")}`,
+          ),
+        );
+      }
+    }
+
     if (target === "api") {
       console.log(
         chalk.gray(
@@ -1038,6 +1068,13 @@ export function describePlan(projectRoot: string): string[] {
     )
   ) {
     groups.push("tests/playwright/README.md");
+  }
+  const runnerPlan = planRunnerRemoval(join(projectRoot, "tests", "playwright"), projectRoot);
+  if (runnerPlan.remove.length > 0) {
+    groups.push(`tests/playwright/runner (${runnerPlan.remove.length} files)`);
+  }
+  if (runnerPlan.keep.length > 0) {
+    groups.push(`kept: tests/playwright/runner (${runnerPlan.keep.length} modified)`);
   }
   if (workflowTarget === "api") {
     // The API suite is the user's runnable scaffold: config, client and tests

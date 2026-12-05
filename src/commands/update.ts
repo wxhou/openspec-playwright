@@ -32,6 +32,7 @@ import {
   syncVendoredAgents,
   normalizeEol,
 } from "./editors.js";
+import { syncRunner } from "./miniprogram-runner.js";
 import {
   ensureTestRunnerMcp,
   isTestRunnerMcpInstalled,
@@ -1439,6 +1440,32 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
           ),
         );
       }
+    }
+  }
+
+  // 3c. Sync the bundled runner copy — same ownership rule as init: refresh
+  // files that still match the recorded manifest, keep edited ones.
+  if (mini) {
+    const synced = syncRunner(testsDir, projectRoot);
+    const touched = synced.written.length + synced.refreshed.length;
+    if (touched > 0) {
+      console.log(
+        chalk.green(`  ✓ tests/playwright/runner: ${touched} file(s) synced`),
+      );
+    }
+    if (synced.removed.length > 0) {
+      console.log(
+        chalk.gray(
+          `  - tests/playwright/runner: ${synced.removed.length} stale file(s) removed`,
+        ),
+      );
+    }
+    if (synced.kept.length > 0) {
+      console.log(
+        chalk.yellow(
+          `  ⚠ tests/playwright/runner: ${synced.kept.length} modified file(s) kept: ${synced.kept.join(", ")}`,
+        ),
+      );
     }
   }
 

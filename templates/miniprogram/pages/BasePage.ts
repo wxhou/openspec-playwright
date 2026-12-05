@@ -3,7 +3,7 @@
 // tests/playwright/pages/<PageName>.ts instead.
 
 import { type FrameLocator, type Locator } from '@playwright/test';
-import type { MiniProgram } from '@open-wxa/wxa-runner-playwright';
+import type { MiniProgram } from '../runner/playwright.cjs';
 import { expect } from '../wxa-test';
 
 export class BasePage {

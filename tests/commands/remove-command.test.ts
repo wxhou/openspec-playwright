@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   existsSync,
@@ -58,6 +59,7 @@ import {
   removeSingle,
   RemoveError,
 } from "../../src/commands/remove.js";
+import { syncRunner } from "../../src/commands/miniprogram-runner.js";
 
 const mockedDetectCodeGraphStatus = vi.mocked(detectCodeGraphStatus);
 const mockedDetectAdapters = vi.mocked(detectAdapters);
@@ -1054,5 +1056,79 @@ describe("removeInProject() symlink safety", () => {
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe("removeInProject() mini-program runner ownership", () => {
+  const testsDir = () => join(tmp, "tests", "playwright");
+  const runner = () => join(testsDir(), "runner");
+
+  async function removeQuietly(): Promise<string> {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log");
+    spy.mockImplementation((msg?: unknown) => lines.push(String(msg)));
+    try {
+      await removeInProject(tmp);
+    } finally {
+      spy.mockRestore();
+    }
+    return lines.join("\n");
+  }
+
+  it("plans and removes the runner when every file matches the manifest", async () => {
+    syncRunner(testsDir(), tmp);
+    expect(describePlan(tmp).join(", ")).toContain("tests/playwright/runner");
+
+    const output = await removeQuietly();
+
+    expect(existsSync(runner())).toBe(false);
+    expect(output).toContain("Removed tests/playwright/runner/");
+  });
+
+  it("keeps a modified runner file and deletes the unmodified ones", async () => {
+    syncRunner(testsDir(), tmp);
+    writeFileSync(join(runner(), "setup.cjs"), "// edited\n");
+
+    const output = await removeQuietly();
+
+    expect(readFileSync(join(runner(), "setup.cjs"), "utf-8")).toBe("// edited\n");
+    expect(existsSync(join(runner(), "playwright.cjs"))).toBe(false);
+    expect(existsSync(join(runner(), "COPY-MANIFEST"))).toBe(true);
+    expect(output).toContain("setup.cjs");
+  });
+
+  it("never follows a manifest path that resolves outside the project", async () => {
+    syncRunner(testsDir(), tmp);
+    const outside = mkdtempSync(join(tmpdir(), "ospw-runner-outside-"));
+    try {
+      const secret = join(outside, "secret.txt");
+      writeFileSync(secret, "keep me\n");
+      symlinkSync(outside, join(runner(), "linked"));
+      const manifestPath = join(runner(), "COPY-MANIFEST");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+      const hash = createHash("sha256").update(readFileSync(secret)).digest("hex");
+      manifest.files["linked/secret.txt"] = hash;
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+
+      await removeQuietly();
+
+      expect(readFileSync(secret, "utf-8")).toBe("keep me\n");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("removes a manifest file larger than the capped-read limit", async () => {
+    syncRunner(testsDir(), tmp);
+    const big = join(runner(), "big.bin");
+    writeFileSync(big, Buffer.alloc(1_100_000, 1));
+    const manifestPath = join(runner(), "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["big.bin"] = createHash("sha256").update(readFileSync(big)).digest("hex");
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    await removeQuietly();
+
+    expect(existsSync(big)).toBe(false);
   });
 });

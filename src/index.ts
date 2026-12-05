@@ -57,7 +57,7 @@ program
   )
   .option(
     "--miniprogram",
-    "force the WeChat Mini Program target (wxa-runner scaffold; deprecated — upstream taken offline at Tencent's request) even when no mini-program signal is detected",
+    "force the WeChat Mini Program target (bundled runner scaffold) even when no mini-program signal is detected",
   )
   .option(
     "--no-miniprogram",

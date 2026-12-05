@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { createHash } from "crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { fileURLToPath } from "url";
+import { syncRunner } from "../../src/commands/miniprogram-runner.js";
 
 // The OpenSpec CLI version comes from the machine — pin it so the suite does
 // not depend on which CLI is installed.
@@ -25,6 +27,17 @@ function writeNativeProject() {
       subPackages: [{ root: "pkg", pages: ["detail/detail"] }],
     }),
   );
+}
+
+function walk(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...walk(abs));
+    else files.push(abs);
+  }
+  return files;
 }
 
 describe("mini-program scaffold generation", () => {
@@ -76,6 +89,30 @@ describe("mini-program scaffold generation", () => {
     expect(knowledge).toContain("## Pages");
     const plan = readFileSync(join(testsDir, "test-plan.template.md"), "utf-8");
     expect(plan).toContain("**Page**:");
+  });
+
+  it("skips existing scaffold files instead of overwriting them", async () => {
+    writeNativeProject();
+    mkdirSync(testsDir, { recursive: true });
+    const seed = join(testsDir, "seed.spec.ts");
+    const wrapper = join(testsDir, "wxa-test.ts");
+    writeFileSync(seed, "// my seed\n");
+    writeFileSync(wrapper, "// my wrapper\n");
+
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      const { generateMiniProgramScaffold } = await import("../../src/commands/miniprogram.js");
+      await generateMiniProgramScaffold(tmpDir, testsDir);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(readFileSync(seed, "utf-8")).toBe("// my seed\n");
+    expect(readFileSync(wrapper, "utf-8")).toBe("// my wrapper\n");
+    expect(logs.join("\n")).toContain("seed.spec.ts already exists, skipping");
   });
 
   it("skips the seed with a reason when the page manifest is unreadable", async () => {
@@ -142,7 +179,7 @@ describe("update mini-program templates", () => {
     expect(basePage).not.toContain("this.page.getByRole");
 
     const wrapper = readFileSync(join(testsDir, "wxa-test.ts"), "utf-8");
-    expect(wrapper).toContain("@open-wxa/wxa-runner-playwright");
+    expect(wrapper).toContain("./runner/playwright.cjs");
 
     expect(existsSync(join(testsDir, "credentials.yaml"))).toBe(false);
   });
@@ -163,6 +200,41 @@ describe("update mini-program templates", () => {
 
     expect(readFileSync(join(testsDir, "wxa-test.ts"), "utf-8")).toBe(edited);
     expect(logs.some((l) => l.includes("wxa-test.ts differs from the bundled template"))).toBe(true);
+  });
+
+  it("refreshes a runner file that is still at the recorded manifest hash", async () => {
+    syncRunner(testsDir, tmpDir);
+    const runner = join(testsDir, "runner");
+    const stale = Buffer.from("// older build output\n");
+    writeFileSync(join(runner, "playwright.cjs"), stale);
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["playwright.cjs"] = createHash("sha256").update(stale).digest("hex");
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const { syncProjectTemplates } = await import("../../src/commands/update.js");
+    syncProjectTemplates(ROOT, tmpDir);
+
+    expect(readFileSync(join(runner, "playwright.cjs"), "utf-8")).not.toBe(stale.toString());
+  });
+
+  it("keeps a user-modified runner file", async () => {
+    syncRunner(testsDir, tmpDir);
+    const target = join(testsDir, "runner", "setup.cjs");
+    writeFileSync(target, "// mine\n");
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      const { syncProjectTemplates } = await import("../../src/commands/update.js");
+      syncProjectTemplates(ROOT, tmpDir);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(readFileSync(target, "utf-8")).toBe("// mine\n");
+    expect(logs.join("\n")).toContain("modified file(s) kept: setup.cjs");
   });
 });
 
@@ -267,18 +339,18 @@ describe("init summary for the mini-program target", () => {
     }
     const output = logs.join("\n");
     expect(output).toContain("target: miniprogram");
-    expect(output).toContain("Mini-program target is deprecated");
-    expect(output.indexOf("Mini-program target is deprecated")).toBeLessThan(
-      output.indexOf("Generated:"),
-    );
-    expect(output).toContain("@open-wxa/wxa-runner-playwright");
+    expect(output).not.toContain("Mini-program target is deprecated");
+    expect(output).toContain("chokidar@^3 express@^4 esbuild less sass ws");
+    expect(output).toContain("@open-wxa/wxa-baselib miniprogram-compiler");
+    expect(output).toContain("tests/playwright/runner/ is already in the project");
+    expect(output).not.toContain("@open-wxa/wxa-runner");
     expect(output).toContain("wxa.setup.ts");
     expect(output).not.toContain("Customize tests/playwright/credentials.yaml");
     expect(output).not.toContain("export E2E_USERNAME");
     expect(output).not.toContain("npx playwright test --project=setup");
   });
 
-  it("warns on an auto-detected mini-program target", async () => {
+  it("does not warn when the mini-program target is auto-detected", async () => {
     writeNativeProject();
     const logs: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
@@ -290,7 +362,7 @@ describe("init summary for the mini-program target", () => {
     } finally {
       logSpy.mockRestore();
     }
-    expect(logs.join("\n")).toContain("Mini-program target is deprecated");
+    expect(logs.join("\n")).not.toContain("Mini-program target is deprecated");
   });
 
   it("stays silent in minimal mode, which writes no mini scaffold", async () => {
@@ -311,6 +383,26 @@ describe("init summary for the mini-program target", () => {
     expect(logs.join("\n")).not.toContain("Mini-program target is deprecated");
   });
 
+  it("hints at the bundled config when a mini config already exists", async () => {
+    writeFileSync(
+      join(tmpDir, "playwright.config.ts"),
+      "export default { use: { wxaProject: '.' } };\n",
+    );
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
+    try {
+      const { init } = await import("../../src/commands/init.js");
+      await init({ tools: "none", miniprogram: true, mcp: false }, { isTTY: false });
+    } finally {
+      logSpy.mockRestore();
+    }
+    expect(logs.join("\n")).toContain(
+      "Compare with templates/miniprogram/playwright.config.ts",
+    );
+  });
+
   it("does not ask a native project to build the output", async () => {
     const logs: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
@@ -325,6 +417,148 @@ describe("init summary for the mini-program target", () => {
     const output = logs.join("\n");
     expect(output).toContain("No build step needed");
     expect(output).not.toContain("Build the mini program output");
+  });
+});
+
+describe("bundled mini-program runner copy", () => {
+  beforeEach(() => {
+    mkdirSync(testsDir, { recursive: true });
+    writeNativeProject();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("writes every bundled file on the first sync", async () => {
+    const { readBundledManifest, runnerDir, syncRunner } = await import(
+      "../../src/commands/miniprogram-runner.js"
+    );
+    const bundled = readBundledManifest();
+    const result = syncRunner(testsDir, tmpDir);
+
+    const runner = runnerDir(testsDir);
+    expect(result.written.sort()).toEqual(Object.keys(bundled.files).sort());
+    for (const rel of Object.keys(bundled.files)) {
+      expect(existsSync(join(runner, rel))).toBe(true);
+    }
+    expect(existsSync(join(runner, "COPY-MANIFEST"))).toBe(true);
+    expect(existsSync(join(runner, "playwright.cjs"))).toBe(true);
+    expect(existsSync(join(runner, "runtime", "host.js"))).toBe(true);
+  });
+
+  it("refreshes a file that still matches the older manifest", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+
+    // Simulate a copy produced by an older tool version: the file content and
+    // the manifest entry agree, so the user has not touched it.
+    const stale = Buffer.from("// older build output\n");
+    const target = join(runner, "playwright.cjs");
+    writeFileSync(target, stale);
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["playwright.cjs"] = createHash("sha256").update(stale).digest("hex");
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const result = syncRunner(testsDir, tmpDir);
+    expect(result.refreshed).toContain("playwright.cjs");
+    expect(readFileSync(target, "utf-8")).not.toBe(stale.toString());
+  });
+
+  it("keeps a file the user modified", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const target = join(runnerDir(testsDir), "setup.cjs");
+    const edited = `${readFileSync(target, "utf-8")}\n// local tweak\n`;
+    writeFileSync(target, edited);
+
+    const result = syncRunner(testsDir, tmpDir);
+    expect(result.kept).toContain("setup.cjs");
+    expect(result.refreshed).not.toContain("setup.cjs");
+    expect(readFileSync(target, "utf-8")).toBe(edited);
+  });
+
+  it("copies no base library", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const files = walk(runner).map((file) => file.slice(runner.length + 1));
+    expect(files.some((file) => /baselib/i.test(file))).toBe(false);
+    expect(files.some((file) => file.split("/").includes("node_modules"))).toBe(false);
+  });
+
+  it("does not write through a symlinked runner subdirectory", async () => {
+    const { syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    const outside = mkdtempSync(join(tmpdir(), "ospw-runner-sync-outside-"));
+    try {
+      mkdirSync(join(testsDir, "runner"), { recursive: true });
+      symlinkSync(outside, join(testsDir, "runner", "runtime"));
+
+      const result = syncRunner(testsDir, tmpDir);
+
+      expect(result.kept).toContain("runtime/host.js");
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("writes nothing in minimal mode", async () => {
+    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    mkdirSync(join(tmpDir, "openspec"), { recursive: true });
+    try {
+      const { init } = await import("../../src/commands/init.js");
+      await init({ tools: "none", frontend: false, mcp: false }, { isTTY: false });
+    } finally {
+      logSpy.mockRestore();
+      cwdSpy.mockRestore();
+    }
+    expect(existsSync(join(testsDir, "runner"))).toBe(false);
+  });
+});
+
+describe("web scaffold detection with runner markers", () => {
+  beforeEach(() => {
+    mkdirSync(testsDir, { recursive: true });
+    writeNativeProject();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("accepts a scaffold that imports the old runner package", async () => {
+    writeFileSync(
+      join(testsDir, "seed.spec.ts"),
+      "import { test, expect } from '@open-wxa/wxa-runner-playwright';\n",
+    );
+    const { webScaffoldConflicts } = await import("../../src/commands/miniprogram.js");
+    expect(webScaffoldConflicts(tmpDir)).not.toContain(
+      join("tests", "playwright", "seed.spec.ts"),
+    );
+  });
+
+  it("accepts a scaffold that imports the bundled runner", async () => {
+    writeFileSync(
+      join(testsDir, "seed.spec.ts"),
+      "import { test, expect } from './runner/playwright.cjs';\n",
+    );
+    const { webScaffoldConflicts } = await import("../../src/commands/miniprogram.js");
+    expect(webScaffoldConflicts(tmpDir)).not.toContain(
+      join("tests", "playwright", "seed.spec.ts"),
+    );
+  });
+
+  it("still flags a web seed", async () => {
+    writeFileSync(
+      join(testsDir, "seed.spec.ts"),
+      "import { test, expect } from '@playwright/test';\n",
+    );
+    const { webScaffoldConflicts } = await import("../../src/commands/miniprogram.js");
+    expect(webScaffoldConflicts(tmpDir)).toContain(join("tests", "playwright", "seed.spec.ts"));
   });
 });
 

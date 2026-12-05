@@ -81,6 +81,20 @@ research/
 # Local MCP tool config (mcporter)
 /config/mcporter.json
 # openspec-pw: begin managed block
+.gemini/
+.qwen/
+.kimi-code/
+.roo/commands/opsx-e2e.md
+.roo/commands/openspec-e2e.md
+.trae/commands/opsx-e2e.md
+.trae/commands/openspec-e2e.md
+GEMINI.md
+QWEN.md
+.roo/rules/openspec-pw.md
+.trae/rules/project_rules.md
+.roo/mcp.json
+.trae/mcp.json
+tests/api/test-results/
 .cursor/
 .codebuddy/
 CODEBUDDY.md

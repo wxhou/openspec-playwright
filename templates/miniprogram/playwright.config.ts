@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import type { WxaOptions } from '@open-wxa/wxa-runner-playwright';
+import type { WxaOptions } from './tests/playwright/runner/playwright.cjs';
 
 // wxa-runner runs the compiled mini program in Chrome. The fixture starts one
 // dev server per worker, so this config has no webServer block.

@@ -11,7 +11,16 @@ export const MAX_LINES = 1500;
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".css", ".md", ".html"]);
 // Vendored/cached output plus local scratch projects (tmp/) that CI never has.
-const IGNORED_DIRS = new Set(["node_modules", ".opencode", "dist", "coverage", ".git", "tmp"]);
+const IGNORED_DIRS = new Set([
+  "node_modules",
+  ".opencode",
+  "dist",
+  "coverage",
+  ".git",
+  "tmp",
+  // Upstream snapshot: fixed style, not ours to reformat.
+  "miniprogram-runner",
+]);
 // Append-only release log: grows by design.
 const IGNORED_FILES = new Set(["CHANGELOG.md"]);
 

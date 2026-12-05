@@ -14,5 +14,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "templates", ".claude"]
+  "exclude": ["node_modules", "dist", "templates", ".claude", "src/miniprogram-runner"]
 }
