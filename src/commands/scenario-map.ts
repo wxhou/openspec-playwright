@@ -45,6 +45,16 @@ export interface MappingResult {
   advisory: UnmappedScenario[];
 }
 
+/** Whether one test satisfies the deterministic mapping contract. */
+export function matchesScenario(
+  scenario: MappableScenario,
+  test: MappableTest,
+): boolean {
+  if (scenario.tags.some((tag) => test.tags.includes(tag))) return true;
+  const title = normalizeTitle(scenario.name);
+  return title.length > 0 && normalizeTitle(stripTags(test.name)) === title;
+}
+
 /**
  * A scenario is mapped only by an explicit contract: a shared tag, or an
  * identical normalized title. Keyword overlap and substring containment are

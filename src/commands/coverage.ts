@@ -1145,7 +1145,7 @@ export function collectSpecFiles(dir: string, collected: string[] = []): string[
   return collected;
 }
 
-function collectMarkdownFiles(dir: string, collected: string[] = []): string[] {
+export function collectMarkdownFiles(dir: string, collected: string[] = []): string[] {
   if (!existsSync(dir)) return collected;
   const entries = readdirSync(dir, { withFileTypes: true });
   for (const entry of entries) {

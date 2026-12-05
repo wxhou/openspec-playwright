@@ -4,7 +4,22 @@
  * Kept out of gate.ts (1500-line cap). The parser owns the report shape, the
  * flaky/real-failure classification and the failure-attribution hand-off.
  */
+import { existsSync, readFileSync, statSync } from "fs";
 import { classifyFailure, type FailureCause } from "./gate-attribution.js";
+import { extractTags } from "./scenario-map.js";
+
+/** Refuse to pull a multi-megabyte report into memory (see §7 resource bounds). */
+export const MAX_REPORT_BYTES = 32 * 1024 * 1024;
+
+export function readReportFile(file: string): string | { error: string } {
+  try {
+    if (!existsSync(file)) return { error: "report file missing" };
+    if (statSync(file).size > MAX_REPORT_BYTES) return { error: "report file too large" };
+    return readFileSync(file, "utf-8");
+  } catch {
+    return { error: "report file unreadable" };
+  }
+}
 
 /** An E2E test that failed on the first run but passed at least once on rerun. */
 export interface FlakyEntry {
@@ -37,6 +52,21 @@ interface PlaywrightAttachment {
   path?: string;
 }
 
+export type LedgerTestStatus = "passed" | "failed" | "flaky" | "expected" | "skipped";
+
+/** One executed test as the scenario ledger sees it. */
+export interface LedgerTest {
+  title: string;
+  /** Path as reported by Playwright (relative to its config root). */
+  file: string;
+  project?: string;
+  status: LedgerTestStatus;
+  attempts: number;
+  durationMs: number;
+  /** Tags from the report plus any tags written in the title, with `@`. */
+  tags: string[];
+}
+
 interface PlaywrightError {
   message?: string;
   stack?: string;
@@ -45,6 +75,7 @@ interface PlaywrightError {
 
 interface PlaywrightTestResult {
   status?: string;
+  duration?: number;
   attachments?: PlaywrightAttachment[];
   error?: PlaywrightError;
   /** Version-tolerant: newer Playwright versions may add an errors[] array. */
@@ -53,12 +84,15 @@ interface PlaywrightTestResult {
 
 interface PlaywrightTest {
   expectedStatus?: string;
+  status?: string;
+  projectName?: string;
   results?: PlaywrightTestResult[];
 }
 
 interface PlaywrightSpec {
   title?: string;
   file?: string;
+  tags?: string[];
   tests?: PlaywrightTest[];
 }
 
@@ -78,10 +112,18 @@ export interface PlaywrightReportSummary {
   realFailures: string[];
   /** Suspected causes for attributable flaky tests and real failures. */
   failureCauses: FailureCauseEntry[];
+  /** Every executed test, for the scenario ledger. */
+  tests: LedgerTest[];
   total: number;
   /** Tests Playwright skipped in this run (conditional skips, did-not-run). */
   skipped: number;
   fatalErrors: number;
+}
+
+/** Playwright reports spec tags with the `@`; tolerate both shapes. */
+function reportTag(tag: string): string {
+  const lower = tag.toLowerCase();
+  return lower.startsWith("@") ? lower : `@${lower}`;
 }
 
 function traceFromResults(results: PlaywrightTestResult[]): string | undefined {
@@ -172,6 +214,39 @@ function malformedReportPart(suites: unknown[]): string | null {
   return null;
 }
 
+const FAILURE_STATUSES = new Set(["failed", "timedOut", "interrupted"]);
+
+/** Map Playwright's per-test outcome to the ledger's state model. */
+function ledgerStatus(
+  test: PlaywrightTest,
+  results: PlaywrightTestResult[],
+): LedgerTestStatus {
+  const expected = test.expectedStatus;
+  switch (test.status) {
+    case "skipped":
+      return "skipped";
+    case "flaky":
+      return "flaky";
+    case "expected":
+      return expected !== undefined && expected !== "passed" ? "expected" : "passed";
+    case "unexpected":
+      return "failed";
+  }
+  const passed = results.filter((r) => r.status === "passed").length;
+  const failed = results.filter(
+    (r) => r.status !== undefined && FAILURE_STATUSES.has(r.status),
+  ).length;
+  if (passed > 0 && failed > 0) return "flaky";
+  if (failed > 0) {
+    return expected !== undefined && expected !== "passed" ? "expected" : "failed";
+  }
+  if (passed > 0) return "passed";
+  if (results.length > 0 && results.every((r) => r.status === "skipped")) {
+    return "skipped";
+  }
+  return "failed";
+}
+
 /**
  * Classify a rerun report by attempt records. A rerun is a fresh process, so
  * a recovered test is `expected` when it passes on the first attempt; only
@@ -194,6 +269,7 @@ export function parsePlaywrightReport(
   const flaky: FlakyEntry[] = [];
   const realFailures: string[] = [];
   const failureCauses: FailureCauseEntry[] = [];
+  const ledgerTests: LedgerTest[] = [];
   let total = 0;
   let skippedTests = 0;
 
@@ -203,6 +279,21 @@ export function parsePlaywrightReport(
       const title = spec.title ?? "";
       for (const test of spec.tests ?? []) {
         const results = test.results ?? [];
+        if (results.length > 0) {
+          const tags = [
+            ...(spec.tags ?? []).map(reportTag),
+            ...extractTags(title),
+          ];
+          ledgerTests.push({
+            title,
+            file,
+            ...(test.projectName ? { project: test.projectName } : {}),
+            status: ledgerStatus(test, results),
+            attempts: results.length,
+            durationMs: results.reduce((sum, r) => sum + (r.duration ?? 0), 0),
+            tags: [...new Set(tags)],
+          });
+        }
         // test.fail()/test.fixme(): a failed attempt is the expected outcome,
         // and an unexpected pass is a failure in its own right.
         const expectsFailure =
@@ -278,6 +369,7 @@ export function parsePlaywrightReport(
     flaky,
     realFailures,
     failureCauses,
+    tests: ledgerTests,
     total,
     skipped: skippedTests,
     fatalErrors: Array.isArray(report.errors) ? report.errors.length : 0,

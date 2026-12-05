@@ -388,6 +388,10 @@ program
     "--hook",
     "Stop-hook mode: read the Claude Code payload from stdin, block with exit 2, cache by working-tree fingerprint",
   )
+  .option(
+    "--ledger <path>",
+    "Write a scenario ledger (JSON + Markdown) for the E2E run (requires the e2e check)",
+  )
   .action(async (changeName, opts) => {
     const { gate } = await import("./commands/gate.js");
     // No checkForUpdate: the gate runs in CI and in the Stop hook, where a

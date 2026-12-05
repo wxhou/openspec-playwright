@@ -220,6 +220,11 @@ const distExists = existsSync(distDir);
     }
   });
 
+  it("gate --help documents --ledger", () => {
+    const { stdout } = runCli("gate --help");
+    expect(stdout).toContain("--ledger <path>");
+  });
+
   it("init --help works", () => {
     const { stdout } = runCli("init --help");
     expect(stdout).toContain("--no-mcp");
