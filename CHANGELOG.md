@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.129] - 2026-12-05
 
 ### Changed
 - 小程序目标标记为弃用：`init` 在写入前警告上游已应腾讯公司要求下线，交互菜单与 `--miniprogram` 帮助标注 deprecated，文档移除失效链接；存量项目的生成、`update`、`remove`、`gate` 行为不变
