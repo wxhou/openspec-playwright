@@ -25,11 +25,14 @@ describe("classifyFailure", () => {
   });
 
   it("attributes connection failures to network", () => {
-    const result = classifyFailure(
+    for (const text of [
       "Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:3000",
-      fallback,
-    );
-    expect(result.cause).toBe("network");
+      "Error: connect ETIMEDOUT 10.0.0.1:443",
+      "Error: connect ENETUNREACH 10.0.0.1:443",
+      "Error: connect EHOSTUNREACH 10.0.0.1:443",
+    ]) {
+      expect(classifyFailure(text, fallback).cause).toBe("network");
+    }
   });
 
   it("attributes a missing browser to environment", () => {
@@ -143,5 +146,15 @@ describe("classifyFailure", () => {
     expect(result.evidence).not.toContain("\n");
     expect(result.evidence).not.toContain("second line");
     expect(result.evidence.length).toBeLessThanOrEqual(200);
+  });
+
+  it("truncates without splitting surrogate pairs", () => {
+    const result = classifyFailure("😀".repeat(201), fallback);
+    expect(result.evidence.endsWith("...")).toBe(true);
+    for (const ch of result.evidence) {
+      if (ch.length !== 1) continue;
+      const code = ch.charCodeAt(0);
+      expect(code >= 0xd800 && code <= 0xdfff).toBe(false);
+    }
   });
 });

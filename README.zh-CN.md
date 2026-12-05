@@ -267,7 +267,7 @@ openspec-pw remove        # 移除集成（--all 扫描 home 与 Windows 盘根�
 
 **场景映射门禁。** `coverage <change> --require-mapped` 是确定性判定：场景与测试共享同一个 `@tag`，或两者标题忽略大小写、空白与标点后完全相等，才算映射。标签可含字母（含中文）、数字、`_` 与 `-`，`@auth-fail` 与 `@auth-success` 不会合并；标签必须写在测试标题或该测试的 options 上，`test.describe` 级标签不算。关键词重叠与标题互相包含只进报告，不判通过。`gate --only coverage --require-mapped` 执行同一检查，无需 `--coverage-min`；不能与 `--plan` 或 `--hook` 同时使用。
 
-**运行时 flake 证据。** `gate --repeat <N>` 只重跑首跑失败的 E2E 用例（`--retries=N`）。至少通过一次的用例列为 flaky，除非加 `--strict-flake` 否则不判失败。每个失败用例都会得到确定性疑似原因——`timing`、`network`、`environment`、`test-data`、`product`、`test-code` 或 `unknown`——附一条证据行与一条修法建议（`advice`）。`--json` 在 flaky 条目上增加可选的 `cause` / `evidence`，并在顶层增加 `failureCauses[]`，每条含原因、证据、建议与是否已恢复（`recovered`）；归因不改变裁决。Playwright 产物落在 `tmp/gate-flake-*`。`--hook` 不能与 `--repeat` 同时使用。
+**运行时 flake 证据。** `gate --repeat <N>` 只重跑首跑失败的 E2E 用例（`--retries=N`）。至少通过一次的用例列为 flaky，除非加 `--strict-flake` 否则不判失败。每个有可读错误的失败用例都会得到确定性疑似原因——`timing`、`network`、`environment`、`test-data`、`product`、`test-code` 或 `unknown`——附一条证据行与一条修法建议（`advice`）；期望失败与无错误文本的恢复不产生归因。`--json` 在 flaky 条目上增加可选的 `cause` / `evidence`，并在顶层增加 `failureCauses[]`，每条含原因、证据、建议与是否已恢复（`recovered`）；归因不改变裁决。Playwright 产物落在 `tmp/gate-flake-*`。`--hook` 不能与 `--repeat` 同时使用。
 
 **Stop hook。** `init --hook` 安装 Claude Code Stop hook 执行 `gate --hook`：`static`（默认）或 `full`（加 flake 与 e2e——只在该 change 的 E2E 测试已存在后再用）。门禁为红时以退出码 2 结束，agent 继续修而不是宣布完成。`--no-hook` 或 `remove` 可移除；你自己的钩子不受影响。
 

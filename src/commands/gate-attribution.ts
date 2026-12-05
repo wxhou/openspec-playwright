@@ -29,7 +29,7 @@ const EVIDENCE_MAX = 200;
 const ADVICE: Record<FailureCause, string> = {
   timing: "use a web-first assertion or wait for an explicit condition",
   network: "check API availability, mocking, or retry policy",
-  environment: "fix the runtime environment or reinstall browsers",
+  environment: "fix the runtime environment or reinstall dependencies and browsers",
   "test-data": "isolate data, use unique fixtures, and clean up",
   product: "review as a possible product defect",
   "test-code": "narrow the locator to a single element",
@@ -51,7 +51,8 @@ const RULES: Array<{ cause: FailureCause; pattern: RegExp }> = [
   },
   {
     cause: "network",
-    pattern: /(net::ERR_|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up)/i,
+    pattern:
+      /(net::ERR_|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|UND_ERR_|fetch failed|socket hang up)/i,
   },
   {
     cause: "test-data",
@@ -80,7 +81,11 @@ function firstLine(text: string): string {
         return visible.replace(CONTROL_CHARS, "").trim();
       })
       .find((part) => part.length > 0) ?? "";
-  return line.length > EVIDENCE_MAX ? `${line.slice(0, EVIDENCE_MAX - 3)}...` : line;
+  // Slice by code point so truncation never emits a lone surrogate.
+  const chars = Array.from(line);
+  return chars.length > EVIDENCE_MAX
+    ? `${chars.slice(0, EVIDENCE_MAX - 3).join("")}...`
+    : line;
 }
 
 /**
