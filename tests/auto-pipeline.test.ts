@@ -141,6 +141,94 @@ describe("pipeline template", () => {
     expect(template).toContain("### Verify (advisory)");
   });
 
+  it("writes the scenario ledger only when e2e and --add-reporter are available", () => {
+    const start = template.lastIndexOf("- name: Gate\n");
+    const rest = template.slice(start);
+    const end = rest.indexOf("\n      - name: ", "- name: Gate\n".length);
+    const gate = end === -1 ? rest : rest.slice(0, end);
+
+    expect(gate).toMatch(
+      /if \[ "\$E2E" = "false" \]; then\n\s+ARGS\+=\(--skip e2e\)\n\s+else/,
+    );
+    expect(gate).toContain(
+      "PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)",
+    );
+    expect(gate).toMatch(
+      /--add-reporter\*\) ARGS\+=\(--ledger "\$RUNNER_TEMP\/ledger"\)/,
+    );
+    expect(gate).toContain(
+      "::warning::Playwright with --add-reporter unavailable",
+    );
+    // The skip and ledger flags live in mutually exclusive branches: the only
+    // --ledger occurrence sits on the --add-reporter branch.
+    expect(gate.match(/--ledger/g)).toHaveLength(1);
+    const ledgerLine = gate
+      .split("\n")
+      .find((line) => line.includes("--ledger"));
+    expect(ledgerLine).toContain("*--add-reporter*");
+    const skipLine = gate
+      .split("\n")
+      .find((line) => line.includes("--skip e2e"));
+    expect(skipLine).not.toContain("--ledger");
+
+    const prGate = template.slice(
+      template.indexOf("- name: Gate\n"),
+      template.indexOf("\n  agent:"),
+    );
+    expect(prGate).toContain(
+      "openspec-pw gate --only lint,typecheck,test,flake --keep-going",
+    );
+    expect(prGate).not.toContain("--ledger");
+  });
+
+  it("uploads the ledger as a separate artifact, leaving existing reports alone", () => {
+    const start = template.indexOf("- name: Upload scenario ledger");
+    expect(start).toBeGreaterThan(-1);
+    // The ledger belongs to the agent job, which is the only job that runs E2E.
+    const agentStart = template.indexOf("\n  agent:");
+    expect(start).toBeGreaterThan(agentStart);
+    expect(template.slice(0, agentStart)).not.toContain(
+      "Upload scenario ledger",
+    );
+    const upload = template.slice(start);
+    expect(upload).toContain("if: always()");
+    expect(upload).toContain("name: openspec-ledger-${{ github.run_id }}");
+    expect(upload).toContain("${{ runner.temp }}/ledger.json");
+    expect(upload).toContain("${{ runner.temp }}/ledger.md");
+    expect(upload).toContain("if-no-files-found: ignore");
+    expect(upload).toMatch(/retention-days:\s*14/);
+
+    // Mixing runner-temp paths into the existing upload would move its root.
+    const reports = template.slice(
+      template.indexOf("- name: Upload reports"),
+      start,
+    );
+    expect(reports).not.toContain("runner.temp");
+    expect(reports).toMatch(/retention-days:\s*14/);
+  });
+
+  it("appends the ledger to the PR body only when its status is ok", () => {
+    const pr = template.slice(template.indexOf("- name: Open or update the PR"));
+    expect(pr).toContain(
+      'if [ -f "$LEDGER_JSON" ] && [ "$(jq -r \'.status // "unavailable"\' "$LEDGER_JSON" 2>/dev/null)" = "ok" ]; then',
+    );
+    expect(pr).toContain('head -n 200 "$RUNNER_TEMP/ledger.md"');
+    expect(pr).toContain('wc -l < "$RUNNER_TEMP/ledger.md"');
+    expect(pr).toContain(
+      "_Truncated to the first 200 lines; the full ledger is in the job artifacts._",
+    );
+
+    // The ledger body is printed only inside the ok guard, after the flags.
+    const section = pr.indexOf('head -n 200 "$RUNNER_TEMP/ledger.md"');
+    expect(section).toBeGreaterThan(pr.indexOf('= "ok"'));
+    expect(section).toBeGreaterThan(
+      pr.indexOf("Flags (review before trusting the gate)"),
+    );
+    expect(section).toBeLessThan(pr.indexOf("Costs: apply"));
+    // ledger.md already opens with its own heading; do not add a second one.
+    expect(pr).not.toContain("### Scenario ledger");
+  });
+
   it("regenerates the workflow surface and resolves it before the agent runs", () => {
     // `.claude/` sits in init's managed gitignore block, so a check that expects
     // a committed command file could never pass.
