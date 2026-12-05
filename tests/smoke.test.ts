@@ -213,6 +213,13 @@ const distExists = existsSync(distDir);
     expect(stderr).toContain("unknown command");
   });
 
+  it("coverage and gate --help document --require-mapped", () => {
+    for (const command of ["coverage", "gate"]) {
+      const { stdout } = runCli(`${command} --help`);
+      expect(stdout).toContain("--require-mapped");
+    }
+  });
+
   it("init --help works", () => {
     const { stdout } = runCli("init --help");
     expect(stdout).toContain("--no-mcp");

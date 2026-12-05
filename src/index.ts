@@ -324,6 +324,10 @@ program
     "--plan <path>",
     "Check that every delta-spec scenario appears in this test plan (exit 1 if not)",
   )
+  .option(
+    "--require-mapped",
+    "Exit non-zero unless every delta-spec scenario has a tag or exact-title test (requires a change name)",
+  )
   .action(async (changeName, opts) => {
     const { coverage } = await import("./commands/coverage.js");
     const { checkForUpdate } = await import("./shared/version-check.js");
@@ -367,6 +371,10 @@ program
   .option(
     "--coverage-min <pct>",
     "Coverage threshold; without it the coverage check reports skipped",
+  )
+  .option(
+    "--require-mapped",
+    "Require a deterministic test mapping for every scenario (use with the coverage check)",
   )
   .option(
     "--repeat <n>",

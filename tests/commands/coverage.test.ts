@@ -92,6 +92,66 @@ describe("parseScenarios", () => {
     expect(scenarios[1].routes).toContain("/api/v1/users/42");
     expect(scenarios[2].routes).toContain("/login");
   });
+
+  it("keeps hyphenated and CJK tags intact", async () => {
+    const { parseScenarios } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "#### Scenario: Login fails @auth-fail\nThen show an error\n\n" +
+        "#### Scenario: 中文场景 @登录失败\nThen 提示错误\n",
+    );
+
+    const scenarios = parseScenarios("/fake/spec.md");
+    expect(scenarios[0].tags).toEqual(["@auth-fail"]);
+    expect(scenarios[1].tags).toEqual(["@登录失败"]);
+  });
+
+  it("does not leak tags from the next requirement into the previous scenario", async () => {
+    const { parseScenarios } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "#### Scenario: First scenario",
+        "Then it works",
+        "",
+        "### Requirement: Following requirement",
+        "This prose mentions @leak but belongs to no scenario.",
+        "",
+        "#### Scenario: Second scenario",
+        "Then it also works",
+      ].join("\n"),
+    );
+
+    const scenarios = parseScenarios("/fake/spec.md");
+    expect(scenarios[0].tags).toEqual([]);
+    expect(scenarios[1].tags).toEqual([]);
+  });
+
+  it("keeps a scenario whose title is only a tag", async () => {
+    const { parseScenarios } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      "#### Scenario: @auth-fail\nThen show an error\n",
+    );
+
+    const scenarios = parseScenarios("/fake/spec.md");
+    expect(scenarios).toHaveLength(1);
+    expect(scenarios[0].tags).toEqual(["@auth-fail"]);
+    expect(scenarios[0].name).toBe("@auth-fail");
+  });
+
+  it("ignores tags that only appear in fenced or inline code", async () => {
+    const { parseScenarios } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "#### Scenario: Login fails",
+        '```ts',
+        "test('x', { tag: '@auth-fail' });",
+        '```',
+        "Then call `@api-orders`",
+      ].join("\n"),
+    );
+
+    const scenarios = parseScenarios("/fake/spec.md");
+    expect(scenarios[0].tags).toEqual([]);
+  });
 });
 
 // ─── parseTestCases ──────────────────────────────────────────────────
@@ -171,6 +231,23 @@ describe("parseTestCases", () => {
 
     const tests = parseTestCases("/fake/api.spec.ts");
     expect(tests[0].routes).toEqual(["/api/runs"]);
+  });
+
+  it("does not inherit test.describe-level tags", async () => {
+    const { parseTestCases } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "test.describe('admin area', { tag: '@admin' }, () => {",
+        "  test('opens the dashboard', async ({ page }) => {",
+        "    await page.goto('/dashboard');",
+        "  });",
+        "});",
+      ].join("\n"),
+    );
+
+    const tests = parseTestCases("/fake/admin.spec.ts");
+    expect(tests).toHaveLength(1);
+    expect(tests[0].tags).toEqual([]);
   });
 
   it("ignores commented-out requests", async () => {
@@ -590,7 +667,7 @@ describe("parseTestCases", () => {
 
 describe("extractKeywords", () => {
   it("extracts meaningful words from scenario name", async () => {
-    const { extractKeywords } = await importCoverage();
+    const { extractKeywords } = await import("../../src/commands/scenario-map.js");
     const words = extractKeywords("User can log in with credentials");
     // 'user' is a stop word — excluded
     expect(words).toContain("log");

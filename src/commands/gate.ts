@@ -24,6 +24,11 @@ import { tmpdir } from "os";
 import { dirname, join, relative } from "path";
 import { fileURLToPath } from "url";
 import { parseTimeoutIncreases } from "./flake.js";
+import {
+  coverageArgs,
+  rejectHookRequireMapped,
+  shouldRunCoverage,
+} from "./gate-coverage.js";
 import { isPathIgnored } from "../shared/ignore-check.js";
 import { spawnSync } from "../shared/exec.js";
 import {
@@ -97,6 +102,7 @@ export interface GateOptions {
   only?: string;
   skip?: string;
   coverageMin?: string;
+  requireMapped?: boolean;
   /** Positive integer as a string; enables the E2E rerun phase. */
   repeat?: string;
   /** Fail the gate when flaky tests are found. Requires `repeat`. */
@@ -196,6 +202,7 @@ export function isCheckName(value: string): value is CheckName {
 export function selectChecks(
   only?: string,
   skip?: string,
+  opts?: { requireMapped?: boolean },
 ): { checks: CheckName[] } | { error: string } {
   const parse = (raw: string) =>
     raw
@@ -231,6 +238,11 @@ export function selectChecks(
 
   if (base.length === 0) {
     return { error: "no checks left to run after --only/--skip" };
+  }
+  if (opts?.requireMapped && !base.includes("coverage")) {
+    return {
+      error: "--require-mapped requires the coverage check (use --only coverage, or keep coverage in the set)",
+    };
   }
   return { checks: base };
 }
@@ -401,9 +413,10 @@ function planFor(
     change: string;
     scripts: Record<string, string>;
     coverageMin?: string;
+    requireMapped?: boolean;
   },
 ): Plan {
-  const { projectRoot, change, scripts, coverageMin } = ctx;
+  const { projectRoot, change, scripts, coverageMin, requireMapped } = ctx;
   const node = process.execPath;
   const cli = ownCliEntry();
 
@@ -437,11 +450,11 @@ function planFor(
         args: [cli, "flake", ...(change ? [change] : []), "--gate", "HIGH"],
       };
     case "coverage": {
-      if (!coverageMin)
+      if (!shouldRunCoverage(coverageMin, requireMapped))
         return { cmd: "", args: [], skip: "no --coverage-min threshold given" };
       return {
         cmd: node,
-        args: [cli, "coverage", change, "--fail-under", coverageMin],
+        args: [cli, ...coverageArgs(change, coverageMin, requireMapped)],
       };
     }
     case "audit":
@@ -1252,6 +1265,7 @@ export async function gate(
   let hookFingerprint: string | null = null;
 
   if (hookMode) {
+    if (rejectHookRequireMapped(hookMode, options.requireMapped, err)) return 2;
     const payload = deps.hookPayload ?? readHookPayload();
     if (payload.stop_hook_active) {
       out("  gate(hook): already blocked once this turn — letting it stop");
@@ -1275,7 +1289,7 @@ export async function gate(
     }
   }
 
-  const selected = selectChecks(options.only, options.skip);
+  const selected = selectChecks(options.only, options.skip, options);
   if ("error" in selected) {
     err(`  gate: ${selected.error}`);
     return 2;
@@ -1354,6 +1368,7 @@ export async function gate(
         change,
         scripts,
         coverageMin: options.coverageMin,
+        requireMapped: options.requireMapped,
       });
       result = runOne(name, plan, { cwd, exec });
     }

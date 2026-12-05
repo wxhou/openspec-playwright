@@ -248,7 +248,7 @@ openspec-pw update        # 更新 CLI 和命令到最新版本（--lang zh|en �
 openspec-pw doctor        # 检查前置条件 (Node, Playwright, OpenSpec, 配置, 测试) + 应用服务器诊断
 openspec-pw install --claude # 通过官方 native installer 安装或验证 Claude Code（默认只打印；--run 才执行；--verify 检查）
 openspec-pw audit         # 检查测试文件是否有孤儿文件和配置问题（--gate 有问题时退出码 1）
-openspec-pw coverage      # 分析 spec 与测试之间的覆盖率（--fail-under <pct> 低于阈值时退出码 1；--plan <file> 要求 delta spec 的每条 scenario 都出现在该测试计划中，否则退出码 1）
+openspec-pw coverage      # 分析 spec 与测试之间的覆盖率（--fail-under <pct> 低于阈值时退出码 1；--plan <file> 要求 delta spec 的每条 scenario 都出现在该测试计划中，否则退出码 1；--require-mapped 要求每条场景都有共享 @tag 或完全同名的测试，否则退出码 1）
                           # 路由列表只含可见的静态请求调用，注释和跳过的调用不计入；--fail-under 仍按场景匹配率计算
 openspec-pw flake         # 检测测试文件中的不稳定模式（静态模式 + 被调大的超时）
 openspec-pw gate [change]  # 跑全部质量检查，退出码 0 / 1 / 2（通过 / 不达标 / 无法判定；--repeat N 重跑失败的 E2E 以区分 flaky 与真失败）
@@ -264,6 +264,8 @@ openspec-pw remove        # 移除集成（--all 扫描 home 与 Windows 盘根�
 `remove --all` 扫描 home 目录（Windows 上再加各盘根），找持有上述任一产物的项目。先列出待删计划：TTY 下删除前询问一次，`--yes` 跳过询问，非 TTY 只打印计划。`--root <dir>`（可重复）替换扫描根。单个项目失败不阻断其余项目；结束时打印 `removed N / skipped M / failed K`，有失败则退出码非零。
 
 `openspec-pw gate` 按 `validate → lint → typecheck → test → flake → e2e` 执行，默认首败即停（`--keep-going` 跑完全部），退出 `0` / `1` / `2`（通过 / 不达标 / 无法判定）。它还会让声明了 scenario 却无 E2E 测试的 change、以及新出现的 `test.fixme(` 判失败；lint/TS/Playwright 配置或超时被调大只出现在 `flags` 中，不判失败。
+
+**场景映射门禁。** `coverage <change> --require-mapped` 是确定性判定：场景与测试共享同一个 `@tag`，或两者标题忽略大小写、空白与标点后完全相等，才算映射。标签可含字母（含中文）、数字、`_` 与 `-`，`@auth-fail` 与 `@auth-success` 不会合并；标签必须写在测试标题或该测试的 options 上，`test.describe` 级标签不算。关键词重叠与标题互相包含只进报告，不判通过。`gate --only coverage --require-mapped` 执行同一检查，无需 `--coverage-min`；不能与 `--plan` 或 `--hook` 同时使用。
 
 **运行时 flake 证据。** `gate --repeat <N>` 只重跑首跑失败的 E2E 用例（`--retries=N`）。至少通过一次的用例列为 flaky，除非加 `--strict-flake` 否则不判失败。Playwright 产物落在 `tmp/gate-flake-*`。`--hook` 不能与 `--repeat` 同时使用。
 

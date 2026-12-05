@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `coverage --require-mapped` requires every delta-spec scenario to have a deterministic test mapping: a shared `@tag` or an identical normalized test title; keyword and substring near-misses stay advisory and never pass
+- `gate --require-mapped` runs that check through the coverage gate without needing `--coverage-min`, and is rejected without the coverage check, with `--plan`, or with `--hook`
+
+### Fixed
+- Tags keep hyphens and CJK characters (`@auth-fail`, `@登录失败`) instead of collapsing to a shared `@auth` prefix, and scenario tags no longer leak from the next requirement's prose
+
 ## [0.3.129] - 2026-12-05
 
 ### Changed
