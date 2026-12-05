@@ -261,7 +261,18 @@ jobs:
         run: |
           set -o pipefail
           ARGS=()
-          [ "$E2E" = "false" ] && ARGS+=(--skip e2e)
+          if [ "$E2E" = "false" ]; then
+            ARGS+=(--skip e2e)
+          else
+            # The ledger needs Playwright to append a JSON reporter. Probe the
+            # installed CLI instead of assuming a version: an older project
+            # keeps its E2E gate instead of failing on an unknown flag.
+            PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)
+            case "$PW_HELP" in
+              *--add-reporter*) ARGS+=(--ledger "$RUNNER_TEMP/ledger") ;;
+              *) echo "::warning::Playwright with --add-reporter unavailable: scenario ledger disabled" ;;
+            esac
+          fi
           openspec-pw gate "$CHANGE" "${ARGS[@]}" --json --keep-going | tee gate.json
 
       # Advisory only: checks the implementation against the change artifacts and
@@ -306,6 +317,15 @@ jobs:
             if [ -n "$FLAGS" ]; then
               printf '\nFlags (review before trusting the gate):\n%s\n' "$FLAGS"
             fi
+            LEDGER_JSON="$RUNNER_TEMP/ledger.json"
+            if [ -f "$LEDGER_JSON" ] && [ "$(jq -r '.status // "unavailable"' "$LEDGER_JSON" 2>/dev/null)" = "ok" ]; then
+              # ledger.md opens with its own "# Scenario ledger — <change>" heading.
+              printf '\n'
+              head -n 200 "$RUNNER_TEMP/ledger.md"
+              if [ "$(wc -l < "$RUNNER_TEMP/ledger.md")" -gt 200 ]; then
+                printf '\n_Truncated to the first 200 lines; the full ledger is in the job artifacts._\n'
+              fi
+            fi
             printf '\nCosts: apply $%s · e2e $%s · verify $%s\n\n' \
               "$(cost apply.json)" "$(cost e2e.json)" "$(cost verify.json)"
             printf '### Verify (advisory)\n\n%s\n' "$(cat verify.md)"
@@ -332,4 +352,17 @@ jobs:
             pr-body.md
             openspec/reports/
             test-results/
+          retention-days: 14
+
+      # A separate artifact on purpose: mixing absolute runner-temp paths into
+      # the upload above would move every existing report under a new root.
+      - name: Upload scenario ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openspec-ledger-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ledger.json
+            ${{ runner.temp }}/ledger.md
+          if-no-files-found: ignore
           retention-days: 14

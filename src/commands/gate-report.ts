@@ -40,6 +40,10 @@ export interface FlakyEntry {
 export interface FailureCauseEntry {
   title: string;
   file: string;
+  /** Full describe path, so same-titled tests do not share one cause. */
+  titlePath?: string;
+  /** Playwright project name, when the report carries one. */
+  project?: string;
   cause: FailureCause;
   evidence: string;
   advice: string;
@@ -314,12 +318,12 @@ export function parsePlaywrightReport(
       const title = spec.title ?? "";
       for (const test of spec.tests ?? []) {
         const results = test.results ?? [];
+        const titlePathParts = [...suitePath, title].filter(Boolean);
         if (results.length > 0) {
           const tags = [
             ...(spec.tags ?? []).map(reportTag),
             ...extractTags(title),
           ];
-          const titlePathParts = [...suitePath, title].filter(Boolean);
           ledgerTests.push({
             title,
             ...(titlePathParts.length > 1
@@ -358,6 +362,10 @@ export function parsePlaywrightReport(
           failureCauses.push({
             title,
             file,
+            ...(titlePathParts.length > 1
+              ? { titlePath: titlePathParts.join(" › ") }
+              : {}),
+            ...(test.projectName ? { project: test.projectName } : {}),
             cause: attribution.cause,
             evidence: attribution.evidence,
             advice: attribution.advice,
@@ -391,6 +399,10 @@ export function parsePlaywrightReport(
             failureCauses.push({
               title,
               file,
+              ...(titlePathParts.length > 1
+                ? { titlePath: titlePathParts.join(" › ") }
+                : {}),
+              ...(test.projectName ? { project: test.projectName } : {}),
               cause: attribution.cause,
               evidence: attribution.evidence,
               advice: attribution.advice,

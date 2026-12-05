@@ -606,7 +606,8 @@ function runE2eWithRepeat(
   }
 
   const firstReportFile = join(firstDir, "report.json");
-  const firstArgs = [...plan.args, "--output", firstDir];
+  const firstArgs = [...plan.args];
+  if (repeatCount > 0) firstArgs.push("--output", firstDir); // ledger-only keeps artifacts
   if (ledger) firstArgs.push("--add-reporter=json");
   const first = deps.exec(plan.cmd, firstArgs, {
     cwd: deps.cwd,

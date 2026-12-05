@@ -216,13 +216,14 @@ function mergeTests(
     test: PlaywrightReportSummary["tests"][number],
     file: string,
   ): BuiltTest => {
+    // A leaf title can repeat across describes; the static index cannot tell
+    // those entries apart, so only an unambiguous match may contribute tags.
     const staticMatches = (
       staticIndex.get(`${suite}|${normalizeTitle(stripTags(test.title))}`) ?? []
     ).filter((candidate) => fileMatches(candidate.relFile, file));
-    const tags =
-      staticMatches.length > 0
-        ? [...new Set(staticMatches.flatMap((s) => s.tags))]
-        : test.tags;
+    const staticMatch =
+      staticMatches.length === 1 ? staticMatches[0] : undefined;
+    const tags = staticMatch ? staticMatch.tags : test.tags;
     return {
       title: test.title,
       ...(test.titlePath ? { titlePath: test.titlePath } : {}),
@@ -233,7 +234,7 @@ function mergeTests(
       attempts: test.attempts,
       durationMs: test.durationMs,
       tags,
-      ...(staticMatches.length === 0 ? { source: "report" as const } : {}),
+      ...(staticMatch ? {} : { source: "report" as const }),
     };
   };
 
@@ -255,10 +256,21 @@ function mergeTests(
   for (const run of runs) {
     if (!run.retry) continue;
     const causes = new Map<string, FailureCauseEntry>();
+    const ambiguousCauses = new Set<string>();
     for (const cause of run.retry.failureCauses) {
       const file = reportFile(cwd, run.retry.rootDir, cause.file);
       if (file === undefined) continue;
-      causes.set(`${file}|${normalizeTitle(stripTags(cause.title))}`, cause);
+      const key = `${file}|${cause.project ?? ""}|${normalizeTitle(
+        stripTags(cause.titlePath ?? cause.title),
+      )}`;
+      // Two indistinguishable entries would stamp both tests with one cause.
+      if (ambiguousCauses.has(key)) continue;
+      if (causes.has(key)) {
+        causes.delete(key);
+        ambiguousCauses.add(key);
+        continue;
+      }
+      causes.set(key, cause);
     }
     for (const test of run.retry.tests) {
       const file = reportFile(cwd, run.retry.rootDir, test.file);
@@ -286,7 +298,9 @@ function mergeTests(
         }
       }
       const cause = causes.get(
-        `${file}|${normalizeTitle(stripTags(test.title))}`,
+        `${file}|${test.project ?? ""}|${normalizeTitle(
+          stripTags(test.titlePath ?? test.title),
+        )}`,
       );
       if (cause) {
         merged.cause = cause.cause;
@@ -425,7 +439,7 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
 }
 
 function escapeCell(text: string): string {
-  return text.replaceAll("|", "\\|");
+  return text.replace(/\r\n|\r|\n/g, " ").replaceAll("|", "\\|");
 }
 
 function renderMarkdown(ledger: Ledger): string {

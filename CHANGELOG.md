@@ -12,8 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gate --require-mapped` runs that check through the coverage gate without needing `--coverage-min`, and is rejected without the coverage check, with `--plan`, or with `--hook`
 - `gate --repeat` attributes failing E2E tests with readable errors to a suspected cause (`timing`, `network`, `environment`, `test-data`, `product`, `test-code`, `unknown`) with one evidence line and a fix hint; `--json` adds optional `cause` / `evidence` and `failureCauses[]` entries carrying the advice and a recovered flag, without changing the verdict
 - `gate --ledger <path>` writes a per-run scenario ledger (`<path>.json` + `.md`): scenario-to-test mapping, per-test status, attempts, duration and suspected cause; it requires the e2e check and Playwright ≥ 1.63, never changes the verdict, and marks the ledger `unavailable` rather than inventing results when a report cannot be read
+- The generated auto-pipeline writes the scenario ledger when E2E is enabled and the installed Playwright supports `--add-reporter`: the PR body gains a per-scenario section and the JSON/Markdown upload as a separate `openspec-ledger-<run_id>` artifact, while older Playwright installs log a warning and keep the existing gate
 
 ### Fixed
+- `gate --ledger` keeps Playwright failure artifacts: a ledger-only run no longer redirects traces and screenshots into the temporary report directory that it then deletes
+- The ledger no longer merges static tags across same-named tests in different describes, and keys failure attribution by project plus full title path, omitting a cause when the tests cannot be told apart
+- Ledger Markdown collapses newlines in table cells so a multi-line title cannot break the table
 - Tags keep hyphens and CJK characters (`@auth-fail`, `@登录失败`) instead of collapsing to a shared `@auth` prefix, and scenario tags no longer leak from the next requirement's prose
 - `gate --repeat` stays red when a rerun skips a first-run failure instead of counting the skip as covered evidence; the scenario ledger likewise keeps that test `failed`
 

@@ -199,6 +199,7 @@ describe("buildLedger", () => {
     const cause: FailureCauseEntry = {
       title: "login works",
       file: TEST_FILE,
+      project: "chromium",
       cause: "timing",
       evidence: "Timeout 30000ms exceeded",
       advice: "raise the timeout",
@@ -261,6 +262,136 @@ describe("buildLedger", () => {
     expect(ledger.tests[0]).not.toHaveProperty("cause");
     expect(ledger.tests[0]).not.toHaveProperty("evidence");
     expect(ledger.tests[0]).not.toHaveProperty("advice");
+  });
+
+  it("uses report tags when a leaf title repeats across describes", () => {
+    write(
+      SPEC_FILE,
+      [
+        "# Spec",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: create save @create",
+        "- **WHEN** a",
+        "",
+        "#### Scenario: update save @update",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      TEST_FILE,
+      [
+        "test.describe('create', () => {",
+        "  test('saves @create', async () => {});",
+        "});",
+        "test.describe('update', () => {",
+        "  test('saves @update', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([
+          entry("saves", {
+            titlePath: "create › saves",
+            tags: ["@create"],
+            status: "passed",
+          }),
+          entry("saves", {
+            titlePath: "update › saves",
+            tags: ["@update"],
+            status: "failed",
+          }),
+        ]),
+      },
+    ]);
+
+    const byPath = new Map(ledger.tests.map((t) => [t.titlePath, t]));
+    expect(byPath.get("create › saves")?.source).toBe("report");
+    expect(byPath.get("update › saves")?.source).toBe("report");
+    const byScenario = new Map(
+      ledger.scenarios.map((s) => [s.scenario, s.status]),
+    );
+    expect(byScenario.get("create save")).toBe("passed");
+    expect(byScenario.get("update save")).toBe("failed");
+  });
+
+  it("attributes same-titled tests in different describes separately", () => {
+    const causes: FailureCauseEntry[] = [
+      {
+        title: "saves",
+        file: TEST_FILE,
+        titlePath: "create › saves",
+        cause: "timing",
+        evidence: "Timeout 30000ms exceeded",
+        advice: "raise the timeout",
+        recovered: true,
+      },
+      {
+        title: "saves",
+        file: TEST_FILE,
+        titlePath: "update › saves",
+        cause: "network",
+        evidence: "ECONNRESET",
+        advice: "check the server",
+        recovered: true,
+      },
+    ];
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([
+          entry("saves", { titlePath: "create › saves", status: "failed" }),
+          entry("saves", { titlePath: "update › saves", status: "failed" }),
+        ]),
+        retry: summary(
+          [
+            entry("saves", { titlePath: "create › saves", status: "passed" }),
+            entry("saves", { titlePath: "update › saves", status: "passed" }),
+          ],
+          { failureCauses: causes },
+        ),
+      },
+    ]);
+    const byPath = new Map(ledger.tests.map((t) => [t.titlePath, t]));
+    expect(byPath.get("create › saves")?.cause).toBe("timing");
+    expect(byPath.get("update › saves")?.cause).toBe("network");
+  });
+
+  it("omits attribution when causes cannot be told apart", () => {
+    const causes: FailureCauseEntry[] = [
+      {
+        title: "saves",
+        file: TEST_FILE,
+        cause: "timing",
+        evidence: "first",
+        advice: "a",
+        recovered: true,
+      },
+      {
+        title: "saves",
+        file: TEST_FILE,
+        cause: "network",
+        evidence: "second",
+        advice: "b",
+        recovered: true,
+      },
+    ];
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("saves", { status: "failed" })]),
+        retry: summary([entry("saves", { status: "passed" })], {
+          failureCauses: causes,
+        }),
+      },
+    ]);
+    expect(ledger.tests[0].status).toBe("flaky");
+    expect(ledger.tests[0]).not.toHaveProperty("cause");
   });
 
   it("is deterministic across identical builds", () => {
@@ -480,6 +611,19 @@ describe("writeLedger", () => {
     writeLedger(root, "out/ledger", ledger);
     const md = readFileSync(join(root, "out/ledger.md"), "utf-8");
     expect(md).toContain("tests/a\\|b.spec.ts");
+  });
+
+  it("collapses newlines in rendered cells", () => {
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("line1\nline2")]),
+      },
+    ]);
+    writeLedger(root, "out/ledger", ledger);
+    const md = readFileSync(join(root, "out/ledger.md"), "utf-8");
+    expect(md).toContain("line1 line2");
+    expect(md).not.toContain("line1\nline2");
   });
 
   it("treats a .json target as the json file itself", () => {
