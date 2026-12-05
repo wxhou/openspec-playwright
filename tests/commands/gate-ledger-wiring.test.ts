@@ -299,7 +299,7 @@ describe("gate --ledger wiring", () => {
     write("tests/api/changes/demo/api.spec.ts", "test('one', async () => {});\n");
     const exec = ledgerExec({
       reportFor: (args) =>
-        args.some((arg) => arg.includes("tests/api"))
+        args.some((arg) => arg.replace(/\\/g, "/").includes("tests/api"))
           ? report([passedTest(7)], "tests/api/changes/demo/api.spec.ts")
           : report([passedTest(5)]),
     });
