@@ -252,9 +252,13 @@ describe("update mini-program templates", () => {
     } finally {
       spy.mockRestore();
     }
-    expect(logs.join("\n")).toContain(
+    const output = logs.join("\n");
+    expect(output).toContain(
       "tests/playwright/wxa.setup.ts still import @open-wxa/wxa-runner-*",
     );
+    expect(output).toContain("import test/expect from ./runner/playwright.cjs");
+    expect(output).toContain("defineSetup from ./runner/setup.cjs");
+    expect(output).not.toContain("see tests/playwright/README.md");
   });
 });
 

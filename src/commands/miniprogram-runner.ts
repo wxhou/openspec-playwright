@@ -36,26 +36,59 @@ export interface RunnerSyncResult {
   downgradeFrom?: string;
 }
 
-/** Strict `x.y.z`; a prerelease suffix yields NaN so callers treat it as unknown. */
-function parseVersion(version: string): [number, number, number] | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+interface ParsedVersion {
+  core: [number, number, number];
+  /** Semver prerelease identifiers; null for a release version. */
+  pre: string[] | null;
+}
+
+/** `x.y.z` with an optional `-prerelease` suffix. */
+function parseVersion(version: string): ParsedVersion | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(version);
   if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
+  return {
+    core: [Number(match[1]), Number(match[2]), Number(match[3])],
+    pre: match[4] ? match[4].split(".") : null,
+  };
+}
+
+function comparePrerelease(a: string[], b: string[]): number {
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric && yNumeric) {
+      const diff = Number(x) - Number(y);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+      continue;
+    }
+    // Numeric identifiers sort below alphanumeric ones (semver).
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
 }
 
 /**
- * Compare two CLI versions. Returns NaN when either side is not `x.y.z`;
- * callers must then refuse to overwrite rather than guess.
+ * Compare two CLI versions. A prerelease sorts below its release; unparseable
+ * versions return NaN so callers refuse to overwrite rather than guess.
  */
 export function compareVersions(a: string, b: string): number {
   const pa = parseVersion(a);
   const pb = parseVersion(b);
   if (!pa || !pb) return Number.NaN;
   for (let i = 0; i < 3; i++) {
-    const diff = pa[i] - pb[i];
+    const diff = pa.core[i] - pb.core[i];
     if (diff !== 0) return diff;
   }
-  return 0;
+  if (!pa.pre && !pb.pre) return 0;
+  if (!pa.pre) return 1;
+  if (!pb.pre) return -1;
+  return comparePrerelease(pa.pre, pb.pre);
 }
 
 /** Copy through a sibling temp file so a crash cannot leave a truncated file. */

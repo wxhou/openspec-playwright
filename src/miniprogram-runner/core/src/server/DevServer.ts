@@ -41,6 +41,7 @@ import { MOCK_PREFIX, PROXY_PREFIX } from '../runtime/networkPanel';
 import type { AppInfo, DeviceProfile, ForwardConsole } from '../runtime/types';
 import { hostHtml } from './html';
 import { AppSource, DEFAULT_DEVICE, routeApp } from './appRoutes';
+import { serverOrigin } from './address';
 import { ignoreListSourceMap } from './ignoreList';
 import { ignoreConsoleHook, printBrowserReports } from './forwardConsole';
 import { handleProxy } from './proxy';
@@ -265,7 +266,7 @@ export class DevServer {
     }
     this.server = server;
     this.lanAccess = LOCAL_HOST_OF_ANY_ADDRESS.has(host);
-    this.address = `http://${LOCAL_HOST_OF_ANY_ADDRESS.get(host) ?? host}:${port}`;
+    this.address = serverOrigin(LOCAL_HOST_OF_ANY_ADDRESS.get(host) ?? host, port);
 
     // 启动时先取一次：新版开发者工具要先为项目开启自动化接口，第一次 wx.login 就不用等；不可用时在终端提示原因
     this.ticketSource?.()

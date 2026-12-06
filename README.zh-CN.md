@@ -114,7 +114,7 @@ npx playwright test
 
 runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相对路径导入，不需要安装 `@open-wxa/wxa-runner-*`。Taro 与 uni-app 先构建产物（`build:weapp` / `build:mp-weixin`）；没有构建脚本的原生项目可直接跑测试。没有微信开发者工具时（CI / Linux），另需安装 `@open-wxa/wxa-baselib` 与 `miniprogram-compiler`。测试运行在无头 Chrome 中，不是开发者工具；真实登录、支付与原生组件未覆盖。Taro 项目可以构建，但 Taro 运行时可能在无头 runner 中初始化失败（`没有找到页面实例`）；先跑 seed，seed 失败即视为该应用不受支持。
 
-不写用例、直接在浏览器里看页面：`openspec-pw mini-dev <wxaProject> --path pages/index/index --open`，Ctrl+C 停止。`--setup`、`--port`、`--host`、`--no-watch`、`--webview-window` 透传给 runner。
+不写用例、直接在浏览器里看页面：`openspec-pw mini-dev <wxaProject> --path pages/index/index --open`，Ctrl+C 停止。`--setup`、`--port`、`--host <host>`、`--no-watch`、`--webview-window` 透传给 runner；`--host` 必须带值，监听所有网卡用 `--host 0.0.0.0`。
 
 ### Web + API 组合
 

@@ -1097,6 +1097,17 @@ describe("removeInProject() mini-program runner ownership", () => {
     expect(output).toContain("setup.cjs");
   });
 
+  it("explains a missing COPY-MANIFEST instead of claiming nothing was removable", async () => {
+    syncRunner(testsDir(), tmp);
+    rmSync(join(runner(), "COPY-MANIFEST"));
+
+    const output = await removeQuietly();
+
+    expect(output).toContain("has no COPY-MANIFEST");
+    expect(output).not.toContain("no unmodified files");
+    expect(existsSync(join(runner(), "playwright.cjs"))).toBe(true);
+  });
+
   it("never follows a manifest path that resolves outside the project", async () => {
     syncRunner(testsDir(), tmp);
     const outside = mkdtempSync(join(tmpdir(), "ospw-runner-outside-"));

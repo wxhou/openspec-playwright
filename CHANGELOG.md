@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 小程序脚手架不再依赖 `@open-wxa/wxa-runner-*` npm 包，下一步提示与 `tests/playwright/README.md` 改为列出 `chokidar@^3`、`express@^4`（Express 5 不兼容）、`esbuild`、`less`、`sass`、`ws` 等运行时依赖；基础库与 `miniprogram-compiler` 仍来自 npm，无开发者工具时需一并安装
 - 撤销小程序目标的弃用标记：`--miniprogram` 帮助、交互菜单与 `init` 写入前的警告不再提示 deprecated
 - `doctor` 增加 `express@^4` / `chokidar@^3` / `ws@^8` 大版本与 `esbuild` 安装检查：装了不兼容的主版本或缺少加载期依赖时直接报出并给出固定版本的安装命令，不再等到跑测试才失败
+- **BREAKING**：`mini-dev --host` 改为必须带值，监听所有网卡请写 `--host 0.0.0.0`；裸 `--host` 被当作缺少值报错
+- `mini-dev` 的运行信息与参数错误改为英文，与 CLI 其余命令一致
 
 ### Fixed
 - `gate --ledger` keeps Playwright failure artifacts: a ledger-only run no longer redirects traces and screenshots into the temporary report directory that it then deletes
@@ -36,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `doctor` 对更高版本 CLI 写入的 runner 副本提示升级当前 CLI，不再建议不会生效的 `update`
 - `init` / `update` 在复制清单缺失时只登记与内置产物一致的文件，避免把旧内容误登记为新版本
 - 旧版本 CLI 不再覆盖更高版本写入的 runner 副本；版本无法按 `x.y.z` 比较时同样保持副本不动，避免多机/CI 混用时的静默降级
-- `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并指向 `tests/playwright/runner/` 的相对路径
+- `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并给出 `./runner/playwright.cjs` 与 `./runner/setup.cjs` 的具体替换写法
 - runner 副本随构建带上上游 `LICENSE` 与 `SOURCE.md`（MIT 声明随产物分发）；runner 文件与清单改为临时文件 + rename 写入
 - 小程序模板的 `BasePage.fill()` / `fillAndVerify()` 定位 `<wx-input>` / `<wx-textarea>` 内部的原生输入元素，填充表单字段不再报 “not an input”
 - 小程序 runner 在没有转场时立即发 `routeDone` 并让导航等待它；页面打开或跳转后第一次点击输入框不再被基础库的 `routeDone` blur 吞掉
@@ -45,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mini-dev` 在 `tests/playwright` 位于 npm 根（Taro/uni-app 产物目录）时也能找到 runner；`--open` 缺少浏览器 opener 时只提示、不再使命令崩溃；Windows 上带 `&` 的页面地址保持完整
 - `mini-dev --path` 指向不在 `app.json` pages 的页面时立即报错并列出可用页面，不再静默打开首页
 - runner 副本缺少 `runtime/host.js` 时提示 `openspec-pw update` 重新同步，不再让用户在生成项目里执行 `npm run build`
+- `mini-dev` 在服务器关闭尚未完成时再次收到 SIGINT/SIGTERM 立即以 130 退出，不再等待关闭
+- `mini-dev` 给 IPv6 字面量的地址加方括号，`--host ::1` 打印的 URL 可直接打开
+- `remove` 对缺少 `COPY-MANIFEST` 的 runner 副本说明无法判定归属，不再误报「没有可删除文件」
+- runner 副本的版本比较按 semver 处理预发布标识：`0.3.130-beta.2` 高于 `0.3.130-beta.1`，同号正式版高于预发布版
 
 ### Docs
 - README（中英）精简为使用指南：安装、快速开始、编辑器支持表、目标、命令、认证与故障排查，并指向项目站 / `--help` / `docs/llms.txt` 作为完整参考；架构与内部机制说明不再随包分发

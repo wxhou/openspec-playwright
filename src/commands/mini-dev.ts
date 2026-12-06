@@ -7,7 +7,7 @@ import { runnerDir } from "./miniprogram-runner.js";
 
 export interface MiniDevCliOptions {
   port?: string;
-  host?: string | boolean;
+  host?: string;
   baselib?: string;
   setup?: string | boolean;
   watch?: boolean;
@@ -58,12 +58,21 @@ export function resolveMiniDevRunner(
   const found = candidates.find((entry) => existsSync(entry));
   if (!found) {
     throw new Error(
-      `找不到小程序 runner 的开发入口：${candidates.join(" 或 ")}\n` +
-        "旧版 runner 副本没有 dev.cjs，运行 openspec-pw update 同步 runner；" +
-        "还没有脚手架时运行 openspec-pw init --miniprogram。",
+      `Mini program runner dev entry not found: ${candidates.join(" or ")}\n` +
+        "Run openspec-pw update to sync the runner (or openspec-pw init --miniprogram to scaffold it).",
     );
   }
   return found;
+}
+
+/** Page path from a `--path` value, without its query or leading slash. */
+function pagePathArg(page: string): string {
+  const [rawPath] = page.split("?");
+  const path = rawPath.replace(/^\/+/, "");
+  if (!path) {
+    throw new Error("--path needs a page path, e.g. pages/index/index");
+  }
+  return path;
 }
 
 /**
@@ -71,21 +80,11 @@ export function resolveMiniDevRunner(
  * its own query (`pages/detail/detail?id=1`); those keys join the host URL so
  * the host reads `path` and the page parameters separately.
  */
-/** Page path from a `--path` value, without its query or leading slash. */
-function pagePathArg(page: string): string {
-  const [rawPath] = page.split("?");
-  const path = rawPath.replace(/^\/+/, "");
-  if (!path) {
-    throw new Error("--path 需要一个页面路径，如 pages/index/index");
-  }
-  return path;
-}
-
 export function withInitialPage(url: string, page?: string): string {
   if (!page) return url;
   const [, query = ""] = page.split("?");
   const path = pagePathArg(page);
-  // 页面路径保持可读（斜杠不编码），页面自带的查询参数按 URLSearchParams 编码
+  // Keep slashes readable in the page path; encode the page's own query.
   const encodedPath = encodeURIComponent(path).replace(/%2F/gi, "/");
   const search = [`path=${encodedPath}`, query && new URLSearchParams(query).toString()]
     .filter(Boolean)
@@ -117,16 +116,16 @@ export function defaultMiniSetup(
 export function missingPageError(pages: string[], page: string): string | null {
   // A failed build yields no pages; the page itself shows the build error.
   if (pages.length === 0 || pages.includes(page)) return null;
-  const shown = pages.slice(0, 8).join("、");
-  const more = pages.length > 8 ? ` 等 ${pages.length} 个` : "";
-  return `页面 "${page}" 不在小程序的 pages 里；可用页面：${shown}${more}`;
+  const shown = pages.slice(0, 8).join(", ");
+  const more = pages.length > 8 ? ` (${pages.length} total)` : "";
+  return `Page "${page}" is not in the mini program pages. Available: ${shown}${more}`;
 }
 
 function parsePort(port: string | undefined): number | undefined {
   if (port === undefined) return undefined;
   const value = Number(port);
   if (!Number.isInteger(value) || value < 0 || value > 65535) {
-    throw new Error(`--port 需要 0–65535 的整数，收到 "${port}"`);
+    throw new Error(`--port must be an integer between 0 and 65535, got "${port}"`);
   }
   return value;
 }
@@ -147,7 +146,7 @@ function loadRunner(entry: string): RunnerDevModule {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "MODULE_NOT_FOUND") {
       throw new Error(
-        `加载小程序 runner 失败：${(error as Error).message}\n在项目里安装运行时依赖：${RUNNER_DEPS}`,
+        `Failed to load the mini program runner: ${(error as Error).message}\nInstall its runtime dependencies in the project: ${RUNNER_DEPS}`,
       );
     }
     throw error;
@@ -177,7 +176,7 @@ function openBrowser(url: string): void {
   });
   child.on("error", (error) => {
     console.error(
-      chalk.yellow(`\n  ! 无法自动打开浏览器（${error.message}），请手动访问上面的地址`),
+      chalk.yellow(`\n  ! Could not open the browser (${error.message}); open the URL above manually.`),
     );
   });
   child.unref();
@@ -191,49 +190,78 @@ function printServerInfo(
 ): void {
   const consoleMode =
     forwardConsole === false
-      ? "不转发浏览器报错"
+      ? "off"
       : forwardConsole === "all"
-        ? "转发报错与 console.warn / console.error"
-        : "转发报错";
+        ? "browser errors + console.warn / console.error"
+        : "browser errors";
   const lines = [
     "",
-    `  ${chalk.green("小程序开发服务器已启动")}`,
-    `  地址      ${chalk.cyan(server.url)}`,
+    `  ${chalk.green("Mini program dev server is running")}`,
+    `  URL        ${chalk.cyan(server.url)}`,
   ];
-  if (page) lines.push(`  页面      ${chalk.cyan(pageUrl)}`);
+  if (page) lines.push(`  Page       ${chalk.cyan(pageUrl)}`);
   lines.push(
-    `  项目      ${server.projectRoot}`,
-    `  基础库    ${server.baseLibVersion}（${server.baseLibSource}）`,
-    `  setup     ${server.setupFile ?? "未使用"}`,
-    `  控制台    ${consoleMode}`,
+    `  Project    ${server.projectRoot}`,
+    `  Base lib   ${server.baseLibVersion} (${server.baseLibSource})`,
+    `  Setup      ${server.setupFile ?? "not used"}`,
+    `  Console    ${consoleMode}`,
   );
   if (server.networkUrls.length > 0) {
-    lines.push(`  局域网    ${server.networkUrls.join("、")}`);
+    lines.push(`  Network    ${server.networkUrls.join(", ")}`);
   }
-  lines.push("  停止      Ctrl+C", "");
+  lines.push("  Stop       Ctrl+C", "");
   console.log(lines.join("\n"));
 }
 
-function waitForShutdown(server: MiniDevHandle): Promise<void> {
-  return new Promise((done) => {
-    let stopping = false;
-    const stop = (): void => {
-      if (stopping) return;
-      stopping = true;
-      server.close().then(
-        () => {
-          console.log("\n  已停止");
-          done();
-        },
-        (error: unknown) => {
-          console.error(
-            chalk.red(`\n  ✗ 关闭开发服务器失败：${(error as Error).message}\n`),
-          );
-          process.exitCode = 1;
-          done();
-        },
-      );
-    };
+interface ShutdownTarget {
+  close(): Promise<void>;
+}
+
+interface ShutdownOptions {
+  exit?: (code: number) => void;
+  /** Register the handler that a repeated signal runs while close is pending. */
+  onRepeatedSignal?: (handler: () => void) => void;
+}
+
+/** Signal-driven shutdown: first call closes, repeated calls exit 130. */
+export function createShutdown(
+  server: ShutdownTarget,
+  {
+    exit = (code: number): void => process.exit(code),
+    onRepeatedSignal = (handler: () => void): void => {
+      process.on("SIGINT", handler);
+      process.on("SIGTERM", handler);
+    },
+  }: ShutdownOptions = {},
+): { stop: () => void } {
+  let stopping = false;
+  const force = (): void => exit(130);
+  const stop = (): void => {
+    if (stopping) {
+      force();
+      return;
+    }
+    stopping = true;
+    onRepeatedSignal(force);
+    server.close().then(
+      () => {
+        console.log("\n  Stopped");
+        exit(0);
+      },
+      (error: unknown) => {
+        console.error(
+          chalk.red(`\n  ✗ Failed to close the dev server: ${(error as Error).message}\n`),
+        );
+        exit(1);
+      },
+    );
+  };
+  return { stop };
+}
+
+export function waitForShutdown(server: MiniDevHandle): Promise<void> {
+  return new Promise(() => {
+    const { stop } = createShutdown(server);
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
@@ -255,7 +283,7 @@ export async function miniDev(
   const server = await loadRunner(runner).startMiniDev({
     projectPath: projectRoot,
     port: parsePort(options.port),
-    host: options.host === true ? "0.0.0.0" : options.host || undefined,
+    host: options.host || undefined,
     baseLibVersion: options.baselib,
     setup: resolveSetupOption(options.setup, projectRoot),
     watch: options.watch,

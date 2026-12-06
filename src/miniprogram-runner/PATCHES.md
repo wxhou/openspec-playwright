@@ -24,4 +24,5 @@
 | `MiniProgram` 新增 `host: Page`，指向宿主页面 | tabBar、toast、loading、modal、actionSheet、picker 渲染在宿主页，不在 `current` 的页面 iframe 里，fixture 原先没有入口，测试只能改选择器或改用 API 绕过 | `tests/miniprogram-templates.test.ts`；记账小程序 1/1（tabBar + toast）；零食商城 9 页/4 tab 2/2（tabBar、modal、地址表单），均有头模式通过 |
 | `MiniProgram` 新增 `webViewFrame({ index })`，返回 `web-view` 里的 H5 frame | 默认 iframe 模式下 H5 只能靠内部属性 `data-wxa-src` 定位，没有稳定 API；`webView()` 只覆盖新窗口模式 | 外部 wxPay 小程序：iframe 模式 1/1（加载、点击、文案变化），窗口模式仍走 `webView()` 1/1，均有头模式通过；窗口模式下误用 `webViewFrame()` 立即报错 |
 | 新增 `cli/dev.ts`，导出 `startMiniDev()` 启动 `DevServer` 并返回普通值句柄，供 `openspec-pw mini-dev` 加载 | 上游 CLI 不随本仓库分发，E2E 工作流的探索步骤没有可用入口；入口只负责构造服务器，选项解析留在主 CLI | `npm run typecheck:runner`；`npm run build` 后 `require('dist/miniprogram-runner/dev.cjs').startMiniDev` 是函数；真实夹具（零食商城、wxPay H5）启动与 Ctrl+C 退出 |
+| 新增 `core/src/server/address.ts` 的 `serverOrigin()`，`DevServer` 用它拼地址：IPv6 字面量加方括号 | `http://::1:3000` 不是合法 URL，`--host ::1` 时打印的地址打不开 | `tests/miniprogram-runner-address.test.ts`；`DevServer` 走同一函数 |
 

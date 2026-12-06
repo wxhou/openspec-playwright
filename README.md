@@ -114,7 +114,7 @@ npx playwright test
 
 The runner ships inside the project at `tests/playwright/runner/`; templates import it by relative path, so no `@open-wxa/wxa-runner-*` packages are needed. For Taro and uni-app, build the output first (`build:weapp` / `build:mp-weixin`); native projects without a build script can run tests directly. Without WeChat DevTools (CI/Linux), also install `@open-wxa/wxa-baselib` and `miniprogram-compiler`. Tests run in headless Chrome, not DevTools; real login, payment and native components are outside the harness. Taro projects build, but Taro's runtime may fail to initialize in the headless runner (`没有找到页面实例`); run the seed first and treat a failing seed as that app being unsupported.
 
-To explore pages in a browser without writing a spec, run `openspec-pw mini-dev <wxaProject> --path pages/index/index --open`; Ctrl+C stops the server. `--setup`, `--port`, `--host`, `--no-watch` and `--webview-window` map to the runner's options.
+To explore pages in a browser without writing a spec, run `openspec-pw mini-dev <wxaProject> --path pages/index/index --open`; Ctrl+C stops the server. `--setup`, `--port`, `--host <host>`, `--no-watch` and `--webview-window` map to the runner's options. `--host` requires a value: use `--host 0.0.0.0` to listen on all interfaces.
 
 ### Web + API companion
 

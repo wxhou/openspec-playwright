@@ -240,7 +240,7 @@ export function syncAndPrintRunner(
   if (legacy.length > 0) {
     console.log(
       chalk.yellow(
-        `  ⚠ ${legacy.join(", ")} still import @open-wxa/wxa-runner-*; point them at the runner/ paths (see tests/playwright/README.md)`,
+        `  ⚠ ${legacy.join(", ")} still import @open-wxa/wxa-runner-*; import test/expect from ./runner/playwright.cjs and defineSetup from ./runner/setup.cjs`,
       ),
     );
   }

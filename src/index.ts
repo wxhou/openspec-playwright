@@ -202,8 +202,8 @@ program
     "Port; omitted starts at 3000 and uses the next free port",
   )
   .option(
-    "--host [host]",
-    "Listen address; bare flag listens on all interfaces (default: localhost)",
+    "--host <host>",
+    "Listen address (default: localhost); use 0.0.0.0 for all interfaces",
   )
   .option("-b, --baselib <version>", "Base library version")
   .option(
@@ -216,7 +216,7 @@ program
   .option("--path <page>", "Initial page, e.g. pages/index/index")
   .option(
     "--forward-console",
-    "Also forward console.warn / console.error",
+    "Also forward console.warn / console.error (browser errors are forwarded by default)",
   )
   .option("--no-forward-console", "Do not forward browser errors")
   .option("--webview-window", "Open web-view pages in a top-level window")

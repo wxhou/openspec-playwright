@@ -52,7 +52,7 @@ import { GITHUB_WORKFLOW_REL } from "../shared/constants.js";
 import { isPathInsideProjectRoot } from "../shared/path-guard.js";
 import { bundledTemplatePath } from "../shared/drift.js";
 import { isMcpEntryPresent } from "../shared/mcp.js";
-import { planRunnerRemoval, removeRunner } from "./miniprogram-runner.js";
+import { planRunnerRemoval, readInstalledManifest, removeRunner } from "./miniprogram-runner.js";
 import type { EditorAdapter } from "./editors/types.js";
 import { AUTO_PIPELINE_REL, AUTO_PIPELINE_TEMPLATE } from "./pipeline.js";
 
@@ -537,7 +537,13 @@ export async function removeInProject(
     const runnerTestsDir = join(projectRoot, "tests", "playwright");
     if (existsSync(join(runnerTestsDir, "runner"))) {
       const runnerPlan = planRunnerRemoval(runnerTestsDir, projectRoot);
-      if (runnerPlan.remove.length > 0) {
+      if (!readInstalledManifest(join(runnerTestsDir, "runner"))) {
+        console.log(
+          chalk.yellow(
+            "  ⚠ tests/playwright/runner has no COPY-MANIFEST — cannot identify tool-owned files; delete the directory yourself if it should go",
+          ),
+        );
+      } else if (runnerPlan.remove.length > 0) {
         const removal = removeRunner(runnerTestsDir, projectRoot);
         track("tests/playwright/runner");
         console.log(

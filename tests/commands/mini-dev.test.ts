@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   browserCommand,
+  createShutdown,
   defaultMiniSetup,
   missingPageError,
   resolveMiniDevRunner,
@@ -90,13 +91,13 @@ describe("missingPageError", () => {
       "pages/typo/index",
     );
     expect(error).toContain('"pages/typo/index"');
-    expect(error).toContain("pages/index/index、pages/add/add");
+    expect(error).toContain("Available: pages/index/index, pages/add/add");
   });
 
   it("truncates long page lists", () => {
     const pages = Array.from({ length: 10 }, (_, i) => `pages/p${i}/p${i}`);
     const error = missingPageError(pages, "pages/missing");
-    expect(error).toContain("等 10 个");
+    expect(error).toContain("(10 total)");
     expect(error).not.toContain("pages/p8/p8");
   });
 });
@@ -122,8 +123,52 @@ describe("withInitialPage", () => {
 
   it("rejects a page without a path", () => {
     expect(() => withInitialPage("http://localhost:3000", "?id=1")).toThrow(
-      /页面路径/,
+      /page path/,
     );
+  });
+});
+
+describe("createShutdown", () => {
+  it("closes once and exits 0", async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const exit = vi.fn();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { stop } = createShutdown(
+      { close },
+      { exit, onRepeatedSignal: () => undefined },
+    );
+    stop();
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    expect(close).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("exits 1 when close fails", async () => {
+    const close = vi.fn().mockRejectedValue(new Error("boom"));
+    const exit = vi.fn();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { stop } = createShutdown(
+      { close },
+      { exit, onRepeatedSignal: () => undefined },
+    );
+    stop();
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+    vi.restoreAllMocks();
+  });
+
+  it("exits 130 when a signal repeats while close is pending", () => {
+    const close = vi.fn(() => new Promise<void>(() => undefined));
+    const exit = vi.fn();
+    let repeated: (() => void) | undefined;
+    const { stop } = createShutdown(
+      { close },
+      { exit, onRepeatedSignal: (handler) => (repeated = handler) },
+    );
+    stop();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(repeated).toBeDefined();
+    repeated!();
+    expect(exit).toHaveBeenCalledWith(130);
   });
 });
 
