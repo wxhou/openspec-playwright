@@ -10,6 +10,7 @@ import type { FrameLocator, Page } from '@playwright/test';
 import type { ApiContext, ApiResult, FrameError, MockResponse, RecordedRequest, WxaTestApi } from '../../core/src/index';
 import type {} from '../../core/src/test-api';
 import { MiniProgramRequest, withBody } from './request';
+import { assertIframeWebViewMode } from './webViewFrame';
 
 type Remote<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never };
 
@@ -28,6 +29,16 @@ export type RouteHandler = (request: MiniProgramRequest) => MockResponse | void 
 export interface MiniProgram extends ForwardedApi {
   /** 当前页的渲染层，始终指向页面栈顶：跳转后不用重新获取 */
   readonly current: FrameLocator;
+  /**
+   * 宿主页面：tabBar、toast、loading、modal、actionSheet、picker 等原生 UI 在这里，页面内容在 `current` 的 iframe 里。
+   * 在 `current` 里找不到元素时先确认它是不是宿主 UI，不要改选择器迁就
+   */
+  readonly host: Page;
+  /**
+   * 默认 iframe 模式下当前页 `web-view` 里的 H5 frame；新窗口模式用 `webView()`。
+   * 有多个 web-view 时用 index 指定第几个（从 0 开始）
+   */
+  webViewFrame(options?: { index?: number }): FrameLocator;
   /**
    * 打开小程序，等它启动完成。同一个用例里再次调用会整页重新加载，之前的 mock、route（包括撤销）仍然生效
    * @param url 启动页和参数，如 pages/detail/detail?id=1，开头的 / 可有可无；默认是首页
@@ -301,8 +312,15 @@ export async function createMiniProgram(page: Page, { baseURL, listPages, webVie
     return recorded.map(fromPage);
   };
 
+  const current = page.frameLocator('iframe[data-current]');
   const miniProgram: MiniProgram = {
-    current: page.frameLocator('iframe[data-current]'),
+    current,
+    host: page,
+
+    webViewFrame: ({ index = 0 } = {}) => {
+      assertIframeWebViewMode(webViewWindow);
+      return current.locator('iframe[data-wxa-src]').nth(index).contentFrame();
+    },
 
     async open(url = '') {
       // 参数值里也可能有 ?，只按第一个分开
@@ -361,7 +379,7 @@ export async function createMiniProgram(page: Page, { baseURL, listPages, webVie
 
     async webView({ index, timeout = DEFAULT_WEB_VIEW_TIMEOUT } = {}) {
       if (!windows) {
-        throw new Error("webView() 只在新窗口模式下可用：test.use({ wxaWebView: 'window' })。默认模式下网页在 miniProgram.current.frameLocator('iframe') 里");
+        throw new Error("webView() 只在新窗口模式下可用：test.use({ wxaWebView: 'window' })。默认模式下用 webViewFrame()");
       }
       const deadline = Date.now() + timeout;
       for (;;) {
