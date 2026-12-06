@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 小程序 runner 只在真正播放转场时延迟 `routeDone`：开启 `pageTransition` 但系统要求减少动画、页面不可见或非动画导航时不再等待 300ms
 - 模板 `BasePage.fillAndVerify()` 恢复 blur，依赖 `bindblur` 的校验/提交逻辑照常执行
 - `mini-dev` 在 `tests/playwright` 位于 npm 根（Taro/uni-app 产物目录）时也能找到 runner；`--open` 缺少浏览器 opener 时只提示、不再使命令崩溃；Windows 上带 `&` 的页面地址保持完整
+- `mini-dev --path` 指向不在 `app.json` pages 的页面时立即报错并列出可用页面，不再静默打开首页
+- runner 副本缺少 `runtime/host.js` 时提示 `openspec-pw update` 重新同步，不再让用户在生成项目里执行 `npm run build`
 
 ### Docs
 - README（中英）精简为使用指南：安装、快速开始、编辑器支持表、目标、命令、认证与故障排查，并指向项目站 / `--help` / `docs/llms.txt` 作为完整参考；架构与内部机制说明不再随包分发

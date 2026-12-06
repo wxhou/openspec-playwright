@@ -682,7 +682,9 @@ export function findRuntimeDir(explicit?: string): string {
   ].filter((dir): dir is string => !!dir);
   const found = candidates.find(dir => fs.existsSync(path.join(dir, 'host.js')));
   if (!found) {
-    throw new Error('找不到浏览器端运行时（host.js），请先执行 npm run build');
+    throw new Error(
+      '找不到浏览器端运行时（host.js）：runner 副本不完整。生成项目里运行 openspec-pw update 重新同步；在本仓库开发时先执行 npm run build'
+    );
   }
   return found;
 }

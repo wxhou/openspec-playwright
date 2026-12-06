@@ -24,6 +24,7 @@ interface MiniDevHandle {
   baseLibVersion: string;
   baseLibSource: string;
   setupFile: string | null;
+  pages: string[];
   close(): Promise<void>;
 }
 
@@ -70,13 +71,20 @@ export function resolveMiniDevRunner(
  * its own query (`pages/detail/detail?id=1`); those keys join the host URL so
  * the host reads `path` and the page parameters separately.
  */
-export function withInitialPage(url: string, page?: string): string {
-  if (!page) return url;
-  const [rawPath, query = ""] = page.split("?");
+/** Page path from a `--path` value, without its query or leading slash. */
+function pagePathArg(page: string): string {
+  const [rawPath] = page.split("?");
   const path = rawPath.replace(/^\/+/, "");
   if (!path) {
     throw new Error("--path 需要一个页面路径，如 pages/index/index");
   }
+  return path;
+}
+
+export function withInitialPage(url: string, page?: string): string {
+  if (!page) return url;
+  const [, query = ""] = page.split("?");
+  const path = pagePathArg(page);
   // 页面路径保持可读（斜杠不编码），页面自带的查询参数按 URLSearchParams 编码
   const encodedPath = encodeURIComponent(path).replace(/%2F/gi, "/");
   const search = [`path=${encodedPath}`, query && new URLSearchParams(query).toString()]
@@ -103,6 +111,15 @@ export function defaultMiniSetup(
     }
   }
   return undefined;
+}
+
+/** Error listing valid pages when `--path` names an unknown page; null when valid. */
+export function missingPageError(pages: string[], page: string): string | null {
+  // A failed build yields no pages; the page itself shows the build error.
+  if (pages.length === 0 || pages.includes(page)) return null;
+  const shown = pages.slice(0, 8).join("、");
+  const more = pages.length > 8 ? ` 等 ${pages.length} 个` : "";
+  return `页面 "${page}" 不在小程序的 pages 里；可用页面：${shown}${more}`;
 }
 
 function parsePort(port: string | undefined): number | undefined {
@@ -245,6 +262,14 @@ export async function miniDev(
     forwardConsole,
     webViewWindow: options.webviewWindow,
   });
+
+  if (options.path) {
+    const error = missingPageError(server.pages, pagePathArg(options.path));
+    if (error) {
+      await server.close();
+      throw new Error(error);
+    }
+  }
 
   const pageUrl = withInitialPage(server.url, options.path);
   printServerInfo(server, pageUrl, options.path, forwardConsole);

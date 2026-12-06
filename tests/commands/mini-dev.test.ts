@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   browserCommand,
   defaultMiniSetup,
+  missingPageError,
   resolveMiniDevRunner,
   withInitialPage,
 } from "../../src/commands/mini-dev.js";
@@ -74,6 +75,29 @@ describe("browserCommand", () => {
     expect(browserCommand("http://localhost:3000", "linux").command).toBe(
       "xdg-open",
     );
+  });
+});
+
+describe("missingPageError", () => {
+  it("returns null for a known page and for a failed build", () => {
+    expect(missingPageError(["pages/index/index"], "pages/index/index")).toBeNull();
+    expect(missingPageError([], "pages/typo/index")).toBeNull();
+  });
+
+  it("names the unknown page and lists alternatives", () => {
+    const error = missingPageError(
+      ["pages/index/index", "pages/add/add"],
+      "pages/typo/index",
+    );
+    expect(error).toContain('"pages/typo/index"');
+    expect(error).toContain("pages/index/index、pages/add/add");
+  });
+
+  it("truncates long page lists", () => {
+    const pages = Array.from({ length: 10 }, (_, i) => `pages/p${i}/p${i}`);
+    const error = missingPageError(pages, "pages/missing");
+    expect(error).toContain("等 10 个");
+    expect(error).not.toContain("pages/p8/p8");
   });
 });
 

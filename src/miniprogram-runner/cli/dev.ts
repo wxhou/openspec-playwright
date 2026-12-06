@@ -22,6 +22,8 @@ export interface MiniDevServer {
   baseLibVersion: string;
   baseLibSource: string;
   setupFile: string | null;
+  /** 编译出的页面路径；构建失败时为空 */
+  pages: string[];
   close(): Promise<void>;
 }
 
@@ -38,6 +40,13 @@ export async function startMiniDev(options: MiniDevOptions): Promise<MiniDevServ
     webViewWindow: options.webViewWindow,
   });
   const url = await server.start();
+  let pages: string[] = [];
+  try {
+    // 启动时已经构建过一次；失败已在终端报告，这里取页面列表供 --path 校验
+    pages = (await server.builder.build()).pages;
+  } catch {
+    // 构建错误由页面本身显示
+  }
   return {
     url,
     networkUrls: server.networkUrls,
@@ -45,6 +54,7 @@ export async function startMiniDev(options: MiniDevOptions): Promise<MiniDevServ
     baseLibVersion: server.baseLib.version,
     baseLibSource: server.baseLib.source,
     setupFile: server.setupFile,
+    pages,
     close: () => server.close(),
   };
 }
