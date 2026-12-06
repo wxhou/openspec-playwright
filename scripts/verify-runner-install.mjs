@@ -32,6 +32,10 @@ const setup = require("./tests/playwright/runner/setup.cjs");
 if (typeof setup.defineSetup !== "function") {
   throw new Error("runner setup does not export defineSetup");
 }
+const dev = require("./tests/playwright/runner/dev.cjs");
+if (typeof dev.startMiniDev !== "function") {
+  throw new Error("runner dev entry does not export startMiniDev");
+}
 for (const name of ["host", "frame", "worker", "sw"]) {
   accessSync(join("./tests/playwright/runner/runtime", name + ".js"));
 }

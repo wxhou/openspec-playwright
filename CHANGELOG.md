@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `openspec-pw mini-dev [project]` starts the mini-program dev server for page exploration from the project's own runner copy: it prints the URL, `--path <page>` adds `?path=`, `--open` launches the browser, and `--port`, `--host`, `--baselib`, `--setup` / `--no-setup`, `--no-watch`, `--forward-console`, `--webview-window` pass through; a runner copy without `dev.cjs` or missing runtime dependencies exits non-zero with the fix command, and Ctrl+C closes the server
+- 小程序 fixture 新增 `miniProgram.host`，`BasePage` 增加 `host`、`expectToast()`、`tapTabBar()`：tabBar、toast、modal、picker 等宿主 UI 不再需要改选择器或改用 API 绕过；在非 tabBar 页调用 `tapTabBar()` 立即报错，不再等到超时；`app-knowledge.md` 与 E2E 命令模板同步说明页面 iframe 与宿主页的边界
+- 小程序 fixture 新增 `miniProgram.webViewFrame()`，`BasePage` 同步暴露：默认 iframe 模式可直接定位 `<web-view>` 里的 H5，不需要依赖内部选择器；窗口模式下调用立即报错并指向 `webView()`；模板补充 H5 两种模式、`webView.rewriteUrl` 示例与 X-Frame-Options/CSP、跨站 Cookie 限制
 - `coverage --require-mapped` requires every delta-spec scenario to have a deterministic test mapping: a shared `@tag` or an identical normalized test title; keyword and substring near-misses stay advisory and never pass
 - `gate --require-mapped` runs that check through the coverage gate without needing `--coverage-min`, and is rejected without the coverage check, with `--plan`, or with `--hook`
 - `gate --repeat` attributes failing E2E tests with readable errors to a suspected cause (`timing`, `network`, `environment`, `test-data`, `product`, `test-code`, `unknown`) with one evidence line and a fix hint; `--json` adds optional `cause` / `evidence` and `failureCauses[]` entries carrying the advice and a recovered flag, without changing the verdict
@@ -15,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The generated auto-pipeline writes the scenario ledger when E2E is enabled and the installed Playwright supports `--add-reporter`: the PR body gains a per-scenario section and the JSON/Markdown upload as a separate `openspec-ledger-<run_id>` artifact, while older Playwright installs log a warning and keep the existing gate
 
 ### Changed
+- `templates/e2e-command.md` 的探索步骤改用 `openspec-pw mini-dev`，不再引用未随包分发的 `npx wxa-runner dev`；`tests/playwright/README.md` 与两份 README 同步命令说明
 - 小程序 runner 源码并入仓库（`src/miniprogram-runner/`），构建产物随脚手架复制到 `tests/playwright/runner/`：`init` / `update` 按复制清单刷新未改文件、保留用户改动，`doctor` 校验清单一致性，`remove` 只删仍一致的文件
 - 小程序脚手架不再依赖 `@open-wxa/wxa-runner-*` npm 包，下一步提示与 `tests/playwright/README.md` 改为列出 `chokidar@^3`、`express@^4`（Express 5 不兼容）、`esbuild`、`less`、`sass`、`ws` 等运行时依赖；基础库与 `miniprogram-compiler` 仍来自 npm，无开发者工具时需一并安装
 - 撤销小程序目标的弃用标记：`--miniprogram` 帮助、交互菜单与 `init` 写入前的警告不再提示 deprecated
@@ -34,8 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 旧版本 CLI 不再覆盖更高版本写入的 runner 副本；版本无法按 `x.y.z` 比较时同样保持副本不动，避免多机/CI 混用时的静默降级
 - `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并指向 `tests/playwright/runner/` 的相对路径
 - runner 副本随构建带上上游 `LICENSE` 与 `SOURCE.md`（MIT 声明随产物分发）；runner 文件与清单改为临时文件 + rename 写入
+- 小程序模板的 `BasePage.fill()` / `fillAndVerify()` 定位 `<wx-input>` / `<wx-textarea>` 内部的原生输入元素，填充表单字段不再报 “not an input”
+- 小程序 runner 在没有转场时立即发 `routeDone` 并让导航等待它；页面打开或跳转后第一次点击输入框不再被基础库的 `routeDone` blur 吞掉
+
+### Docs
+- README（中英）精简为使用指南：安装、快速开始、编辑器支持表、目标、命令、认证与故障排查，并指向项目站 / `--help` / `docs/llms.txt` 作为完整参考；架构与内部机制说明不再随包分发
 
 ### Internal
+- `check:lines` 跳过带 `COPY-MANIFEST` 的 runner 副本，生成项目里的宿主运行时不再触发行数上限
 - runner 的运行时依赖（`chokidar@^3`、`express@^4`、`esbuild`、`less`、`sass`、`ws`）加入 devDependencies，供本地类型检查与构建使用
 - CI 增加 `typecheck:runner`、`typecheck:templates:miniprogram` 与 `scripts/verify-runner-install.mjs`
 

@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  defaultMiniSetup,
+  resolveMiniDevRunner,
+  withInitialPage,
+} from "../../src/commands/mini-dev.js";
+
+let tmpDir = "";
+
+beforeEach(() => {
+  tmpDir = mkdtempSync(join(tmpdir(), "openspec-pw-mini-dev-"));
+});
+
+afterEach(() => {
+  rmSync(tmpDir, { recursive: true, force: true });
+});
+
+function writeSetup(name: string): void {
+  const dir = join(tmpDir, "tests", "playwright");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), "");
+}
+
+describe("resolveMiniDevRunner", () => {
+  it("points at the project's copied runner entry", () => {
+    const runner = join(tmpDir, "tests", "playwright", "runner");
+    mkdirSync(runner, { recursive: true });
+    writeFileSync(join(runner, "dev.cjs"), "");
+    expect(resolveMiniDevRunner(tmpDir)).toBe(join(runner, "dev.cjs"));
+  });
+
+  it("tells the user how to refresh an old runner copy", () => {
+    expect(() => resolveMiniDevRunner(tmpDir)).toThrow(/openspec-pw update/);
+  });
+});
+
+describe("withInitialPage", () => {
+  it("returns the server URL unchanged without a page", () => {
+    expect(withInitialPage("http://localhost:3000", undefined)).toBe(
+      "http://localhost:3000",
+    );
+  });
+
+  it("sets path and strips leading slashes", () => {
+    expect(withInitialPage("http://localhost:3000/", "/pages/index/index")).toBe(
+      "http://localhost:3000/?path=pages/index/index",
+    );
+  });
+
+  it("keeps the page's own query parameters", () => {
+    expect(
+      withInitialPage("http://localhost:3000", "pages/detail/detail?id=1&tab=a b"),
+    ).toBe("http://localhost:3000?path=pages/detail/detail&id=1&tab=a+b");
+  });
+
+  it("rejects a page without a path", () => {
+    expect(() => withInitialPage("http://localhost:3000", "?id=1")).toThrow(
+      /页面路径/,
+    );
+  });
+});
+
+describe("defaultMiniSetup", () => {
+  it("is undefined when the project has no setup file", () => {
+    expect(defaultMiniSetup(tmpDir, tmpDir)).toBeUndefined();
+  });
+
+  it("prefers .ts, then .js, then .mjs", () => {
+    writeSetup("wxa.setup.mjs");
+    expect(defaultMiniSetup(tmpDir, tmpDir)).toBe(
+      join(tmpDir, "tests", "playwright", "wxa.setup.mjs"),
+    );
+    writeSetup("wxa.setup.js");
+    expect(defaultMiniSetup(tmpDir, tmpDir)).toBe(
+      join(tmpDir, "tests", "playwright", "wxa.setup.js"),
+    );
+    writeSetup("wxa.setup.ts");
+    expect(defaultMiniSetup(tmpDir, tmpDir)).toBe(
+      join(tmpDir, "tests", "playwright", "wxa.setup.ts"),
+    );
+  });
+
+  it("falls back to the npm root for a build-output wxaProject", () => {
+    const projectRoot = join(tmpDir, "dist", "build", "mp-weixin");
+    mkdirSync(projectRoot, { recursive: true });
+    writeSetup("wxa.setup.ts");
+    expect(defaultMiniSetup(projectRoot, tmpDir)).toBe(
+      join(tmpDir, "tests", "playwright", "wxa.setup.ts"),
+    );
+  });
+});

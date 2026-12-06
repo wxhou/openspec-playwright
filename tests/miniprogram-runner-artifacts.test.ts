@@ -63,6 +63,7 @@ describe("miniprogram runner artifacts", () => {
     const files = listFiles(ROOT);
     expect(files).toContain("playwright.cjs");
     expect(files).toContain("setup.cjs");
+    expect(files).toContain("dev.cjs");
     for (const name of ["host", "frame", "worker", "sw"]) {
       expect(files).toContain(`runtime/${name}.js`);
     }

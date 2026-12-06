@@ -6,11 +6,12 @@ const outDir = "dist/miniprogram-runner";
 // 显式指定 runner 自己的配置。
 const tsconfig = "src/miniprogram-runner/tsconfig.json";
 
-// Node 侧：Playwright fixture 与 setup 入口。依赖 express/ws/less/sass 等在用户项目里安装。
+// Node 侧：Playwright fixture、setup 与探索用开发服务器入口。依赖 express/ws/less/sass 等在用户项目里安装。
 // 保留 tsup 默认的 .cjs 扩展名：它自描述 CJS，不受宿主项目 "type" 影响，类型走 .d.cts。
 const nodeEntries = {
   playwright: "src/miniprogram-runner/playwright/src/index.ts",
   setup: "src/miniprogram-runner/core/src/setup.ts",
+  dev: "src/miniprogram-runner/cli/dev.ts",
 };
 
 // 浏览器侧：宿主页面、注入 iframe 的桥、Worker、Service Worker。

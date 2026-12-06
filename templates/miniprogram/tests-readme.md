@@ -33,6 +33,16 @@ npm i -D @open-wxa/wxa-baselib miniprogram-compiler
 
 runner 已由脚手架生成在 `tests/playwright/runner/`，不通过 npm 安装。依赖必须装在拥有 `tests/` 的 npm 根目录（向上查找 `node_modules` 时 runner 会从该处解析）。
 
+## 探索
+
+不写测试用例，直接在浏览器里看页面：
+
+```bash
+openspec-pw mini-dev <wxaProject> --path pages/index/index --open
+```
+
+默认使用 `tests/playwright/wxa.setup.ts`（存在时）；Ctrl+C 停止。
+
 ## 断言
 
 - 页面跳转用 `toHavePath`，页面 `data` 用 `toHavePageData`，请求用 `waitForRequest`。编译框架（uni-app / Taro）会重命名 data 键，先读 `pageData()` 确认真实结构，只断言稳定键。

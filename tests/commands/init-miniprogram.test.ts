@@ -464,6 +464,7 @@ describe("bundled mini-program runner copy", () => {
     }
     expect(existsSync(join(runner, "COPY-MANIFEST"))).toBe(true);
     expect(existsSync(join(runner, "playwright.cjs"))).toBe(true);
+    expect(existsSync(join(runner, "dev.cjs"))).toBe(true);
     expect(existsSync(join(runner, "runtime", "host.js"))).toBe(true);
   });
 

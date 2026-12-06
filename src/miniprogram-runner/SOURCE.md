@@ -16,7 +16,7 @@
 
 ## 没收回来的
 
-- `viewer` 与 `cli`：本工具不分发它们。
+- `viewer` 与上游 `cli`：本工具不分发它们。本目录的 `cli/dev.ts` 是本仓库新增的最小启动入口，只构造 `DevServer`，不复用上游 CLI。
 - 文档站、示例、上游的 vitest / Playwright 测试与发布配置。
 - 各包的 `package.json`：包边界不再存在，依赖声明集中在本仓库构建配置里。
 
