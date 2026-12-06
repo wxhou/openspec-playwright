@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.130] - 2026-12-06
 
 ### Added
 - `openspec-pw mini-dev [project]` starts the mini-program dev server for page exploration from the project's own runner copy: it prints the URL, `--path <page>` adds `?path=`, `--open` launches the browser, and `--port`, `--host`, `--baselib`, `--setup` / `--no-setup`, `--no-watch`, `--forward-console`, `--webview-window` pass through; a runner copy without `dev.cjs` or missing runtime dependencies exits non-zero with the fix command, and Ctrl+C closes the server
