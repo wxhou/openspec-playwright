@@ -123,6 +123,8 @@ export class BasePage {
     const input = await this.fillable(el);
     await input.scrollIntoViewIfNeeded();
     await input.fill(value);
+    // 与 fill() 一致：blur 让 bindblur 的校验/提交逻辑照常执行
+    await input.blur();
     await expect(input).toHaveValue(value);
   }
 
