@@ -254,11 +254,31 @@ describe("update mini-program templates", () => {
     }
     const output = logs.join("\n");
     expect(output).toContain(
-      "tests/playwright/wxa.setup.ts still import @open-wxa/wxa-runner-*",
+      "tests/playwright/wxa.setup.ts still imports @open-wxa/wxa-runner-*",
     );
     expect(output).toContain("import test/expect from ./runner/playwright.cjs");
     expect(output).toContain("defineSetup from ./runner/setup.cjs");
     expect(output).not.toContain("see tests/playwright/README.md");
+  });
+
+  it("suggests a runner path relative to each legacy-importing file", async () => {
+    const { legacyRunnerImports } = await import(
+      "../../src/commands/miniprogram-runner.js"
+    );
+    writeFileSync(
+      join(tmpDir, "playwright.config.ts"),
+      "import type { WxaOptions } from '@open-wxa/wxa-runner-playwright';\n",
+    );
+    mkdirSync(join(testsDir, "pages"), { recursive: true });
+    writeFileSync(
+      join(testsDir, "pages", "BasePage.ts"),
+      "import type { MiniProgram } from '@open-wxa/wxa-runner-playwright';\n",
+    );
+
+    expect(legacyRunnerImports(testsDir, tmpDir)).toEqual([
+      { file: "playwright.config.ts", runnerSpecifier: "./tests/playwright/runner" },
+      { file: "tests/playwright/pages/BasePage.ts", runnerSpecifier: "../runner" },
+    ]);
   });
 });
 

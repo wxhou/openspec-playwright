@@ -310,20 +310,35 @@ const LEGACY_RUNNER_IMPORT = "@open-wxa/wxa-runner";
  * Generated files that still import the retired registry packages. Migration
  * is manual (the user may have edited them), so callers report the list.
  */
-export function legacyRunnerImports(testsDir: string, projectRoot: string): string[] {
+export interface LegacyRunnerImport {
+  /** Project-relative path of the file that still imports a retired package. */
+  file: string;
+  /** Runner directory relative to that file, e.g. `./runner` or `../runner`. */
+  runnerSpecifier: string;
+}
+
+export function legacyRunnerImports(
+  testsDir: string,
+  projectRoot: string,
+): LegacyRunnerImport[] {
   const candidates = [
     join(projectRoot, "playwright.config.ts"),
     join(testsDir, "wxa-test.ts"),
     join(testsDir, "wxa.setup.ts"),
     join(testsDir, "pages", "BasePage.ts"),
   ];
-  const found: string[] = [];
+  const found: LegacyRunnerImport[] = [];
   for (const file of candidates) {
     if (!existsSync(file)) continue;
     try {
-      if (readFileSync(file, "utf-8").includes(LEGACY_RUNNER_IMPORT)) {
-        found.push(relative(projectRoot, file).split(sep).join("/"));
-      }
+      if (!readFileSync(file, "utf-8").includes(LEGACY_RUNNER_IMPORT)) continue;
+      const specifier = relative(dirname(file), runnerDir(testsDir))
+        .split(sep)
+        .join("/");
+      found.push({
+        file: relative(projectRoot, file).split(sep).join("/"),
+        runnerSpecifier: specifier.startsWith(".") ? specifier : `./${specifier}`,
+      });
     } catch {
       // unreadable → not evidence
     }

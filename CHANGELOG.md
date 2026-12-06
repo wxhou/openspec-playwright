@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `doctor` 对更高版本 CLI 写入的 runner 副本提示升级当前 CLI，不再建议不会生效的 `update`
 - `init` / `update` 在复制清单缺失时只登记与内置产物一致的文件，避免把旧内容误登记为新版本
 - 旧版本 CLI 不再覆盖更高版本写入的 runner 副本；版本无法按 `x.y.z` 比较时同样保持副本不动，避免多机/CI 混用时的静默降级
-- `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并给出 `./runner/playwright.cjs` 与 `./runner/setup.cjs` 的具体替换写法
+- `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并按各文件所在目录给出 runner 的相对替换路径
 - runner 副本随构建带上上游 `LICENSE` 与 `SOURCE.md`（MIT 声明随产物分发）；runner 文件与清单改为临时文件 + rename 写入
 - 小程序模板的 `BasePage.fill()` / `fillAndVerify()` 定位 `<wx-input>` / `<wx-textarea>` 内部的原生输入元素，填充表单字段不再报 “not an input”
 - 小程序 runner 在没有转场时立即发 `routeDone` 并让导航等待它；页面打开或跳转后第一次点击输入框不再被基础库的 `routeDone` blur 吞掉
