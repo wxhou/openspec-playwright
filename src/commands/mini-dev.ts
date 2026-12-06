@@ -44,16 +44,25 @@ const RUNNER_DEPS =
   "npm i -D @playwright/test@^1.65 chokidar@^3 express@^4 esbuild less sass ws";
 
 /** Absolute path of the runner's dev entry inside the generated project. */
-export function resolveMiniDevRunner(projectRoot: string): string {
-  const entry = join(runnerDir(join(projectRoot, "tests", "playwright")), "dev.cjs");
-  if (!existsSync(entry)) {
+export function resolveMiniDevRunner(
+  projectRoot: string,
+  cwd = process.cwd(),
+): string {
+  // wxaProject may be a build output directory (Taro / uni-app); the scaffold
+  // keeps tests/playwright at the npm root, so look there too.
+  const candidates = [
+    join(runnerDir(join(projectRoot, "tests", "playwright")), "dev.cjs"),
+    join(runnerDir(join(cwd, "tests", "playwright")), "dev.cjs"),
+  ];
+  const found = candidates.find((entry) => existsSync(entry));
+  if (!found) {
     throw new Error(
-      `找不到小程序 runner 的开发入口：${entry}\n` +
+      `找不到小程序 runner 的开发入口：${candidates.join(" 或 ")}\n` +
         "旧版 runner 副本没有 dev.cjs，运行 openspec-pw update 同步 runner；" +
         "还没有脚手架时运行 openspec-pw init --miniprogram。",
     );
   }
-  return entry;
+  return found;
 }
 
 /**
@@ -128,14 +137,32 @@ function loadRunner(entry: string): RunnerDevModule {
   }
 }
 
+/** Platform opener; exported so tests can pin the Windows quoting. */
+export function browserCommand(
+  url: string,
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[] } {
+  if (platform === "darwin") return { command: "open", args: [url] };
+  if (platform === "win32") {
+    // cmd.exe re-parses the URL; quote it so an & in the page query survives
+    return { command: "cmd", args: ["/c", "start", "", `"${url}"`] };
+  }
+  return { command: "xdg-open", args: [url] };
+}
+
 function openBrowser(url: string): void {
-  const [command, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["cmd", ["/c", "start", "", url]]
-        : ["xdg-open", [url]];
-  spawn(command, args, { stdio: "ignore", detached: true }).unref();
+  const { command, args } = browserCommand(url);
+  const child = spawn(command, args, {
+    stdio: "ignore",
+    detached: true,
+    windowsVerbatimArguments: process.platform === "win32",
+  });
+  child.on("error", (error) => {
+    console.error(
+      chalk.yellow(`\n  ! 无法自动打开浏览器（${error.message}），请手动访问上面的地址`),
+    );
+  });
+  child.unref();
 }
 
 function printServerInfo(

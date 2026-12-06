@@ -40,12 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - runner 副本随构建带上上游 `LICENSE` 与 `SOURCE.md`（MIT 声明随产物分发）；runner 文件与清单改为临时文件 + rename 写入
 - 小程序模板的 `BasePage.fill()` / `fillAndVerify()` 定位 `<wx-input>` / `<wx-textarea>` 内部的原生输入元素，填充表单字段不再报 “not an input”
 - 小程序 runner 在没有转场时立即发 `routeDone` 并让导航等待它；页面打开或跳转后第一次点击输入框不再被基础库的 `routeDone` blur 吞掉
+- 小程序 runner 只在真正播放转场时延迟 `routeDone`：开启 `pageTransition` 但系统要求减少动画、页面不可见或非动画导航时不再等待 300ms
+- 模板 `BasePage.fillAndVerify()` 恢复 blur，依赖 `bindblur` 的校验/提交逻辑照常执行
+- `mini-dev` 在 `tests/playwright` 位于 npm 根（Taro/uni-app 产物目录）时也能找到 runner；`--open` 缺少浏览器 opener 时只提示、不再使命令崩溃；Windows 上带 `&` 的页面地址保持完整
 
 ### Docs
 - README（中英）精简为使用指南：安装、快速开始、编辑器支持表、目标、命令、认证与故障排查，并指向项目站 / `--help` / `docs/llms.txt` 作为完整参考；架构与内部机制说明不再随包分发
 
 ### Internal
 - `check:lines` 跳过带 `COPY-MANIFEST` 的 runner 副本，生成项目里的宿主运行时不再触发行数上限
+- `typecheck:runner` 的 include 加入 `cli/`，探索服务器入口同样经过类型检查
 - runner 的运行时依赖（`chokidar@^3`、`express@^4`、`esbuild`、`less`、`sass`、`ws`）加入 devDependencies，供本地类型检查与构建使用
 - CI 增加 `typecheck:runner`、`typecheck:templates:miniprogram` 与 `scripts/verify-runner-install.mjs`
 

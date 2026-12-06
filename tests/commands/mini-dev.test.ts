@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  browserCommand,
   defaultMiniSetup,
   resolveMiniDevRunner,
   withInitialPage,
@@ -29,11 +30,47 @@ describe("resolveMiniDevRunner", () => {
     const runner = join(tmpDir, "tests", "playwright", "runner");
     mkdirSync(runner, { recursive: true });
     writeFileSync(join(runner, "dev.cjs"), "");
-    expect(resolveMiniDevRunner(tmpDir)).toBe(join(runner, "dev.cjs"));
+    expect(resolveMiniDevRunner(tmpDir, tmpDir)).toBe(join(runner, "dev.cjs"));
+  });
+
+  it("falls back to the npm root for a build-output wxaProject", () => {
+    const runner = join(tmpDir, "tests", "playwright", "runner");
+    mkdirSync(runner, { recursive: true });
+    writeFileSync(join(runner, "dev.cjs"), "");
+    const projectRoot = join(tmpDir, "dist", "build", "mp-weixin");
+    mkdirSync(projectRoot, { recursive: true });
+    expect(resolveMiniDevRunner(projectRoot, tmpDir)).toBe(
+      join(runner, "dev.cjs"),
+    );
   });
 
   it("tells the user how to refresh an old runner copy", () => {
-    expect(() => resolveMiniDevRunner(tmpDir)).toThrow(/openspec-pw update/);
+    expect(() => resolveMiniDevRunner(tmpDir, tmpDir)).toThrow(
+      /openspec-pw update/,
+    );
+  });
+});
+
+describe("browserCommand", () => {
+  it("quotes the URL for cmd.exe so & stays in the page query", () => {
+    const { command, args } = browserCommand(
+      "http://localhost:3000?path=pages/detail/detail&id=1",
+      "win32",
+    );
+    expect(command).toBe("cmd");
+    expect(args).toEqual([
+      "/c",
+      "start",
+      "",
+      '"http://localhost:3000?path=pages/detail/detail&id=1"',
+    ]);
+  });
+
+  it("uses the platform opener on macOS and Linux", () => {
+    expect(browserCommand("http://localhost:3000", "darwin").command).toBe("open");
+    expect(browserCommand("http://localhost:3000", "linux").command).toBe(
+      "xdg-open",
+    );
   });
 });
 
