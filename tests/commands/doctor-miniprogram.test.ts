@@ -40,19 +40,24 @@ describe("doctor mini-program checks", () => {
     writePackage("@playwright/test", "1.65.1");
     writePackage("express", "4.21.2");
     writePackage("chokidar", "3.6.0");
+    writePackage("ws", "8.18.3");
+    writePackage("esbuild", "0.28.2");
     syncRunner(join(tmpDir, "tests", "playwright"), tmpDir);
     const checks = miniProgramChecks(tmpDir);
     expect(checks.find((c) => c.name === "chrome")).toBeDefined();
     expect(checks.find((c) => c.name === "wxa-runner")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "express-version")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "chokidar-version")?.ok).toBe(true);
+    expect(checks.find((c) => c.name === "ws-version")?.ok).toBe(true);
+    expect(checks.find((c) => c.name === "esbuild-version")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "playwright-test-version")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "wxa-project")?.ok).toBe(true);
   });
 
-  it("rejects a wrong express or chokidar major with the pinned install command", () => {
+  it("rejects a wrong express, chokidar or ws major with the pinned install command", () => {
     writePackage("express", "5.1.0");
     writePackage("chokidar", "4.0.3");
+    writePackage("ws", "7.5.10");
     const checks = miniProgramChecks(tmpDir);
 
     const express = checks.find((c) => c.name === "express-version");
@@ -64,6 +69,11 @@ describe("doctor mini-program checks", () => {
     expect(chokidar?.ok).toBe(false);
     expect(chokidar?.message).toContain("requires ^3");
     expect(chokidar?.message).toContain("npm i -D chokidar@^3");
+
+    const ws = checks.find((c) => c.name === "ws-version");
+    expect(ws?.ok).toBe(false);
+    expect(ws?.message).toContain("requires ^8");
+    expect(ws?.message).toContain("npm i -D ws@^8");
   });
 
   it("reports missing runtime deps with their install commands", () => {
@@ -73,6 +83,10 @@ describe("doctor mini-program checks", () => {
     );
     expect(checks.find((c) => c.name === "chokidar-version")?.message).toContain(
       "npm i -D chokidar@^3",
+    );
+    expect(checks.find((c) => c.name === "ws-version")?.message).toContain("npm i -D ws@^8");
+    expect(checks.find((c) => c.name === "esbuild-version")?.message).toContain(
+      "npm i -D esbuild",
     );
   });
 
@@ -119,6 +133,37 @@ describe("doctor mini-program checks", () => {
     expect(check?.ok).toBe(false);
     expect(check?.message).toContain("outdated");
     expect(check?.message).toContain("openspec-pw update");
+  });
+
+  it("reports a missing manifest even when every file matches", () => {
+    const testsDir = join(tmpDir, "tests", "playwright");
+    syncRunner(testsDir, tmpDir);
+    rmSync(join(runnerDir(testsDir), "COPY-MANIFEST"));
+
+    const check = miniProgramChecks(tmpDir).find((c) => c.name === "wxa-runner");
+    expect(check?.ok).toBe(false);
+    expect(check?.message).toContain("COPY-MANIFEST");
+    expect(check?.message).toContain("openspec-pw update");
+  });
+
+  it("asks for a CLI upgrade when the copy came from a newer version", () => {
+    const testsDir = join(tmpDir, "tests", "playwright");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const target = join(runner, "setup.cjs");
+    const newer = Buffer.from("// newer build output\n");
+    writeFileSync(target, newer);
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["setup.cjs"] = createHash("sha256").update(newer).digest("hex");
+    manifest.toolVersion = "99.0.0";
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const check = miniProgramChecks(tmpDir).find((c) => c.name === "wxa-runner");
+    expect(check?.ok).toBe(false);
+    expect(check?.message).toContain("outdated");
+    expect(check?.message).toContain("upgrade this CLI");
+    expect(check?.message).not.toContain("openspec-pw update");
   });
 
   it("fails the output check when the build output is missing", () => {

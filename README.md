@@ -443,7 +443,7 @@ The numbered steps are the same on OpenSpec 1.x; only the command name changes (
 | **OpenSpec** | directory initialized, CLI major 1 or 2 | `.spec.md` count |
 | **Playwright Browsers** | CLI version, Chromium downloaded | — |
 | **Playwright Test** | `@playwright/test` installed | — |
-| **Mini Program** | Chrome, bundled runner matches its manifest, `chokidar@^3` / `express@^4`, `@playwright/test` >=1.64, `wxaProject` output | — |
+| **Mini Program** | Chrome, bundled runner matches its manifest, `chokidar@^3` / `express@^4` / `ws@^8` / `esbuild`, `@playwright/test` >=1.64, `wxaProject` output | — |
 | **Playwright MCP** | server configured for each configured editor | `playwright-cli` on PATH |
 | **Cursor E2E** | command + skill files when Cursor is configured | hint pointing at `init --tools cursor` |
 | **Vendored Agents** | — | snapshots' presence and ownership |

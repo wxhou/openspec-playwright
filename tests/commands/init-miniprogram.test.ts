@@ -538,6 +538,58 @@ describe("bundled mini-program runner copy", () => {
     expect(readFileSync(target, "utf-8")).toBe(newer.toString());
   });
 
+  it("leaves a copy untouched when its version cannot be ordered", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const target = join(runner, "setup.cjs");
+    const content = Buffer.from("// unorderable build\n");
+    writeFileSync(target, content);
+    const manifestPath = join(runner, "COPY-MANIFEST");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    manifest.files["setup.cjs"] = createHash("sha256").update(content).digest("hex");
+    manifest.toolVersion = "next";
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const result = syncRunner(testsDir, tmpDir);
+
+    expect(result.downgradeFrom).toBe("next");
+    expect(readFileSync(target, "utf-8")).toBe(content.toString());
+  });
+
+  it("does not claim an unverifiable copy when the manifest is missing", async () => {
+    const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    const stale = Buffer.from("// older build output\n");
+    writeFileSync(join(runner, "playwright.cjs"), stale);
+    rmSync(join(runner, "COPY-MANIFEST"));
+
+    const result = syncRunner(testsDir, tmpDir);
+
+    expect(result.kept).toContain("playwright.cjs");
+    expect(readFileSync(join(runner, "playwright.cjs"), "utf-8")).toBe(stale.toString());
+    const manifest = JSON.parse(readFileSync(join(runner, "COPY-MANIFEST"), "utf-8"));
+    expect(manifest.files["playwright.cjs"]).toBeUndefined();
+    expect(manifest.files["setup.cjs"]).toBeDefined();
+  });
+
+  it("restores a full manifest when every file still matches the bundle", async () => {
+    const { readBundledManifest, runnerDir, syncRunner } = await import(
+      "../../src/commands/miniprogram-runner.js"
+    );
+    syncRunner(testsDir, tmpDir);
+    const runner = runnerDir(testsDir);
+    rmSync(join(runner, "COPY-MANIFEST"));
+
+    syncRunner(testsDir, tmpDir);
+
+    const manifest = JSON.parse(readFileSync(join(runner, "COPY-MANIFEST"), "utf-8"));
+    expect(Object.keys(manifest.files).sort()).toEqual(
+      Object.keys(readBundledManifest().files).sort(),
+    );
+  });
+
   it("copies no base library", async () => {
     const { runnerDir, syncRunner } = await import("../../src/commands/miniprogram-runner.js");
     syncRunner(testsDir, tmpDir);

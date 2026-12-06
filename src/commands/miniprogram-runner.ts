@@ -36,12 +36,23 @@ export interface RunnerSyncResult {
   downgradeFrom?: string;
 }
 
-/** Numeric dotted comparison; enough for the CLI's `x.y.z` versions. */
-function compareVersions(a: string, b: string): number {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] || 0) - (pb[i] || 0);
+/** Strict `x.y.z`; a prerelease suffix yields NaN so callers treat it as unknown. */
+function parseVersion(version: string): [number, number, number] | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/**
+ * Compare two CLI versions. Returns NaN when either side is not `x.y.z`;
+ * callers must then refuse to overwrite rather than guess.
+ */
+export function compareVersions(a: string, b: string): number {
+  const pa = parseVersion(a);
+  const pb = parseVersion(b);
+  if (!pa || !pb) return Number.NaN;
+  for (let i = 0; i < 3; i++) {
+    const diff = pa[i] - pb[i];
     if (diff !== 0) return diff;
   }
   return 0;
@@ -123,7 +134,7 @@ export function readBundledManifest(): RunnerManifest {
   return manifest;
 }
 
-function readInstalledManifest(runnerDir: string): RunnerManifest | null {
+export function readInstalledManifest(runnerDir: string): RunnerManifest | null {
   try {
     return parseManifest(readFileSync(join(runnerDir, MANIFEST_NAME), "utf-8"));
   } catch {
@@ -153,9 +164,11 @@ export function syncRunner(testsDir: string, projectRoot: string): RunnerSyncRes
   const result: RunnerSyncResult = { written: [], refreshed: [], kept: [], removed: [] };
 
   // An older CLI must not silently downgrade a copy written by a newer one.
-  if (previous && compareVersions(bundled.toolVersion, previous.toolVersion) < 0) {
+  // An unorderable version counts as newer: leaving the copy alone is safe.
+  if (previous && !(compareVersions(bundled.toolVersion, previous.toolVersion) >= 0)) {
     return { ...result, downgradeFrom: previous.toolVersion };
   }
+  const verified = new Set<string>();
 
   for (const [rel, hash] of Object.entries(bundled.files)) {
     if (!isSafeRelative(rel)) continue;
@@ -169,13 +182,18 @@ export function syncRunner(testsDir: string, projectRoot: string): RunnerSyncRes
       mkdirSync(dirname(target), { recursive: true });
       copyFileAtomic(join(RUNNER_DIST, rel), target);
       result.written.push(rel);
+      verified.add(rel);
       continue;
     }
     const current = sha256(target);
-    if (current === hash) continue;
+    if (current === hash) {
+      verified.add(rel);
+      continue;
+    }
     if (previous && previous.files[rel] === current) {
       copyFileAtomic(join(RUNNER_DIST, rel), target);
       result.refreshed.push(rel);
+      verified.add(rel);
       continue;
     }
     result.kept.push(rel);
@@ -197,8 +215,17 @@ export function syncRunner(testsDir: string, projectRoot: string): RunnerSyncRes
     }
   }
 
+  // A copy with no usable manifest has unknown provenance. Claim only files
+  // that verifiably match the bundle; otherwise the new manifest would let a
+  // later update mistake old content for a copy this CLI wrote.
+  const files = previous
+    ? bundled.files
+    : Object.fromEntries(Object.entries(bundled.files).filter(([rel]) => verified.has(rel)));
   mkdirSync(dest, { recursive: true });
-  writeFileAtomic(join(dest, MANIFEST_NAME), `${JSON.stringify(bundled, null, 2)}\n`);
+  writeFileAtomic(
+    join(dest, MANIFEST_NAME),
+    `${JSON.stringify({ toolVersion: bundled.toolVersion, files }, null, 2)}\n`,
+  );
   return result;
 }
 

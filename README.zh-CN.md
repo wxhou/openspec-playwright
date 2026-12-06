@@ -344,7 +344,7 @@ OpenSpec 1.x 下步骤不变，只是命令名不同（见[命名说明](#支持
 | **OpenSpec** | 目录已初始化、CLI 主版本为 1 或 2 | `.spec.md` 数量 |
 | **Playwright 浏览器** | CLI 版本、Chromium 二进制已下载 | — |
 | **Playwright 测试框架** | `@playwright/test` 已安装 | — |
-| **小程序** | Chrome、内置 runner 与清单一致、`chokidar@^3` / `express@^4`、`@playwright/test` >=1.64、`wxaProject` 产物 | — |
+| **小程序** | Chrome、内置 runner 与清单一致、`chokidar@^3` / `express@^4` / `ws@^8` / `esbuild`、`@playwright/test` >=1.64、`wxaProject` 产物 | — |
 | **Playwright MCP** | 每个已配置编辑器的 server 配置 | PATH 上的 `playwright-cli` |
 | **Cursor E2E** | Cursor 已配置时，命令与技能文件存在 | 提示 `init --tools cursor` |
 | **Vendored Agents** | — | 快照的存在与归属 |

@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 小程序 runner 源码并入仓库（`src/miniprogram-runner/`），构建产物随脚手架复制到 `tests/playwright/runner/`：`init` / `update` 按复制清单刷新未改文件、保留用户改动，`doctor` 校验清单一致性，`remove` 只删仍一致的文件
 - 小程序脚手架不再依赖 `@open-wxa/wxa-runner-*` npm 包，下一步提示与 `tests/playwright/README.md` 改为列出 `chokidar@^3`、`express@^4`（Express 5 不兼容）、`esbuild`、`less`、`sass`、`ws` 等运行时依赖；基础库与 `miniprogram-compiler` 仍来自 npm，无开发者工具时需一并安装
 - 撤销小程序目标的弃用标记：`--miniprogram` 帮助、交互菜单与 `init` 写入前的警告不再提示 deprecated
-- `doctor` 增加 `express@^4` / `chokidar@^3` 大版本检查：装了不兼容的主版本时直接报出并给出固定版本的安装命令，不再等到跑测试才失败
+- `doctor` 增加 `express@^4` / `chokidar@^3` / `ws@^8` 大版本与 `esbuild` 安装检查：装了不兼容的主版本或缺少加载期依赖时直接报出并给出固定版本的安装命令，不再等到跑测试才失败
 
 ### Fixed
 - `gate --ledger` keeps Playwright failure artifacts: a ledger-only run no longer redirects traces and screenshots into the temporary report directory that it then deletes
@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gate --repeat` stays red when a rerun skips a first-run failure instead of counting the skip as covered evidence; the scenario ledger likewise keeps that test `failed`
 - `init` / `update` 同步 runner 时对每个文件校验目标仍在项目内，不再经过项目外的符号链接写入或删除
 - `doctor` 区分 runner 副本的「缺失」「旧版本遗留」「本地修改」；本地修改不再建议执行无法生效的 `update`
-- 旧版本 CLI 不再覆盖更高版本写入的 runner 副本，避免多机/CI 混用时的静默降级
+- `doctor` 在 runner 复制清单缺失或不可解析时返回非零，不再把无法判定归属的副本报成正常
+- `doctor` 对更高版本 CLI 写入的 runner 副本提示升级当前 CLI，不再建议不会生效的 `update`
+- `init` / `update` 在复制清单缺失时只登记与内置产物一致的文件，避免把旧内容误登记为新版本
+- 旧版本 CLI 不再覆盖更高版本写入的 runner 副本；版本无法按 `x.y.z` 比较时同样保持副本不动，避免多机/CI 混用时的静默降级
 - `init` / `update` 报告仍 import 旧 `@open-wxa/wxa-runner-*` 的生成文件，并指向 `tests/playwright/runner/` 的相对路径
 - runner 副本随构建带上上游 `LICENSE` 与 `SOURCE.md`（MIT 声明随产物分发）；runner 文件与清单改为临时文件 + rename 写入
 
