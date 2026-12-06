@@ -67,6 +67,7 @@ opencode.jsonc
 playwright.config.ts
 tests/playwright/
 /tests/README.md
+lint-guidelines.md
 
 # Temp files from tools (Chrome DevTools MCP, screenshots, logs, etc.)
 tmp/
