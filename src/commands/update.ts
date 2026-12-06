@@ -32,6 +32,7 @@ import {
   syncVendoredAgents,
   normalizeEol,
 } from "./editors.js";
+import { syncAndPrintRunner } from "./miniprogram.js";
 import {
   ensureTestRunnerMcp,
   isTestRunnerMcpInstalled,
@@ -1441,6 +1442,10 @@ export function syncProjectTemplates(tmpDir: string, projectRoot: string) {
       }
     }
   }
+
+  // 3c. Sync the bundled runner copy — same ownership rule as init: refresh
+  // files that still match the recorded manifest, keep edited ones.
+  if (mini) syncAndPrintRunner(testsDir, projectRoot, "update");
 
   // 4. Sync credentials.yaml — preserve user credentials. The mini-program
   // target has no credentials file; login state lives in wxa.setup.ts.

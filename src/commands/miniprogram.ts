@@ -13,6 +13,7 @@ import {
   resolveWxaProject,
   type TemplateTarget,
 } from "../shared/index.js";
+import { legacyRunnerImports, syncRunner } from "./miniprogram-runner.js";
 
 const TEMPLATE_DIR = fileURLToPath(new URL("../../templates", import.meta.url));
 
@@ -40,7 +41,7 @@ export function webScaffoldConflicts(projectRoot: string): string[] {
   const checks: Array<[string, string[]]> = [
     [
       join("tests", "playwright", "seed.spec.ts"),
-      ["./wxa-test", "@open-wxa/wxa-runner-playwright"],
+      ["./wxa-test", "@open-wxa/wxa-runner-playwright", "./runner/playwright"],
     ],
     [join("tests", "playwright", "pages", "BasePage.ts"), ["miniProgram"]],
   ];
@@ -177,6 +178,8 @@ export async function generateMiniProgramScaffold(projectRoot: string, testsDir:
     console.log(chalk.green(`  ✓ Generated: ${label}`));
   }
 
+  syncAndPrintRunner(testsDir, projectRoot, "init");
+
   console.log(
     chalk.gray(
       "  (Auth and login state live in wxa.setup.ts; no auth.setup.ts or credentials.yaml for this target)",
@@ -187,6 +190,66 @@ export async function generateMiniProgramScaffold(projectRoot: string, testsDir:
       "  (Browser runs use base library 3.7.0 — passing here is not proof of real-device behavior)",
     ),
   );
+}
+
+/**
+ * Copy the bundled runner and report what changed. `init` and `update` share
+ * the ownership rules; only the wording differs.
+ */
+export function syncAndPrintRunner(
+  testsDir: string,
+  projectRoot: string,
+  mode: "init" | "update",
+) {
+  const synced = syncRunner(testsDir, projectRoot);
+  const touched = synced.written.length + synced.refreshed.length;
+  if (mode === "init") {
+    console.log(
+      touched > 0
+        ? chalk.green(`  ✓ Generated: tests/playwright/runner (${touched} files)`)
+        : chalk.gray("  - tests/playwright/runner already up to date, skipping"),
+    );
+    if (synced.removed.length > 0) {
+      console.log(chalk.gray(`  - Removed ${synced.removed.length} stale runner file(s)`));
+    }
+  } else {
+    if (touched > 0) {
+      console.log(chalk.green(`  ✓ tests/playwright/runner: ${touched} file(s) synced`));
+    }
+    if (synced.removed.length > 0) {
+      console.log(
+        chalk.gray(`  - tests/playwright/runner: ${synced.removed.length} stale file(s) removed`),
+      );
+    }
+  }
+  if (synced.kept.length > 0) {
+    console.log(
+      chalk.yellow(
+        `  ⚠ tests/playwright/runner: ${synced.kept.length} modified file(s) kept: ${synced.kept.join(", ")}`,
+      ),
+    );
+  }
+  if (synced.downgradeFrom) {
+    console.log(
+      chalk.yellow(
+        `  ⚠ tests/playwright/runner was written by openspec-playwright ${synced.downgradeFrom} — left untouched; upgrade this CLI to refresh it`,
+      ),
+    );
+  }
+  const legacy = legacyRunnerImports(testsDir, projectRoot);
+  if (legacy.length > 0) {
+    console.log(
+      chalk.yellow(
+        legacy
+          .map(
+            ({ file, runnerSpecifier }) =>
+              `  ⚠ ${file} still imports @open-wxa/wxa-runner-*; import test/expect from ${runnerSpecifier}/playwright.cjs and defineSetup from ${runnerSpecifier}/setup.cjs`,
+          )
+          .join("\n"),
+      ),
+    );
+  }
+  return synced;
 }
 
 /** Explains what the generated CI does about building, for the mini target. */
@@ -241,7 +304,17 @@ export function generateMiniPlaywrightConfig(
 export function printMiniProgramNextSteps(projectRoot: string) {
   console.log(
     chalk.gray(
-      "  1. Install deps: npm i -D @playwright/test@^1.65 @open-wxa/wxa-runner-playwright@^0.13 @open-wxa/wxa-runner-core@^0.13 wxa-runner@^0.13",
+      "  1. Install deps: npm i -D @playwright/test@^1.65 chokidar@^3 express@^4 esbuild less sass ws",
+    ),
+  );
+  console.log(
+    chalk.gray(
+      "     Without WeChat DevTools (CI/Linux), also install: npm i -D @open-wxa/wxa-baselib miniprogram-compiler",
+    ),
+  );
+  console.log(
+    chalk.gray(
+      "     tests/playwright/runner/ is already in the project — the runner itself needs no install",
     ),
   );
   console.log(

@@ -83,7 +83,6 @@ import {
 import { printInitSummary } from "./init-summary.js";
 import {
   resolveTargetSelection,
-  warnMiniprogramDeprecated,
   type TargetPrompt,
 } from "./init-target-prompt.js";
 import type { EditorAdapter, EditorId } from "./editors.js";
@@ -646,12 +645,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     if (gate.action === "refuse") {
       throw new Error(gate.message);
     }
-  }
-  // The upstream was taken offline at Tencent's request; the target stays
-  // functional for existing projects until the next major version. Minimal
-  // mode keeps the detected target but writes no mini scaffold.
-  if (target === "miniprogram" && mode === "frontend") {
-    warnMiniprogramDeprecated();
   }
   // Both guards only matter when this run writes a Playwright scaffold; a
   // minimal-mode refresh touches neither target's files.

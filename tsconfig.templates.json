@@ -9,5 +9,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["templates/**/*.ts"]
+  "include": ["templates/**/*.ts"],
+  "exclude": ["templates/miniprogram/**"]
 }

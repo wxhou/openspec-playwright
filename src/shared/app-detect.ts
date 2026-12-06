@@ -611,7 +611,8 @@ export function hasWebScaffoldArtifacts(projectRoot: string): boolean {
       const content = readFileSync(seed, "utf-8");
       if (
         !content.includes("./wxa-test") &&
-        !content.includes("@open-wxa/wxa-runner-playwright")
+        !content.includes("@open-wxa/wxa-runner-playwright") &&
+        !content.includes("./runner/playwright")
       ) {
         return true;
       }

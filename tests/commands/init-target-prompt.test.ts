@@ -102,9 +102,10 @@ describe("disabled options", () => {
     expect(values).toEqual(["web", "web-api", "api", "miniprogram", "minimal"]);
   });
 
-  it("marks the mini-program choice as deprecated", () => {
+  it("describes the mini-program choice without a deprecation label", () => {
     const mini = buildTargetChoices({}).find((c) => c.value === "miniprogram");
-    expect(mini?.description).toContain("deprecated");
+    expect(mini?.description).toContain("mini-program automation");
+    expect(mini?.description).not.toContain("deprecated");
   });
 });
 

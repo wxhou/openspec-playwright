@@ -22,30 +22,42 @@ describe("mini-program templates", () => {
   it("wxa-test re-exports only the stable fixture surface", () => {
     const wrapper = read("wxa-test.ts");
     expect(wrapper).toContain(
-      "export { test, expect } from '@open-wxa/wxa-runner-playwright';",
+      "export { test, expect } from './runner/playwright.cjs';",
     );
     expect(wrapper).toContain(
-      "export type { WxaOptions } from '@open-wxa/wxa-runner-playwright';",
+      "export type { WxaOptions } from './runner/playwright.cjs';",
     );
     expect(wrapper.match(/export /g)).toHaveLength(2);
   });
 
   it("setup file is an empty defineSetup with commented examples", () => {
     const setup = read("wxa.setup.ts");
-    expect(setup).toContain("import { defineSetup } from '@open-wxa/wxa-runner-core/setup';");
+    expect(setup).toContain("import { defineSetup } from './runner/setup.cjs';");
     expect(setup).toContain("export default defineSetup({});");
     expect(setup).toContain("storage:");
     expect(setup).toContain("network:");
+    expect(setup).toContain("webView: { rewriteUrl");
   });
 
   it("BasePage targets miniProgram.current and exposes the fixture state API", () => {
     const base = read("pages/BasePage.ts");
     expect(base).toContain("this.miniProgram.current");
+    expect(base).toContain("locator('input, textarea')");
     for (const method of ["open(", "waitForPage(", "pageData(", "errors(", "requests("]) {
       expect(base).toContain(method);
     }
     expect(base).not.toContain("goto(");
     expect(base).not.toContain("toHaveURL");
+  });
+
+  it("BasePage reaches host UI through miniProgram.host", () => {
+    const base = read("pages/BasePage.ts");
+    expect(base).toContain("get host(): Page");
+    expect(base).toContain("return this.miniProgram.host;");
+    expect(base).toContain("expectToast(");
+    expect(base).toContain("tapTabBar(");
+    expect(base).toContain("webViewFrame(");
+    expect(base).toContain("current page has no tabBar");
   });
 
   it("seed uses the resolved home page and a skip hook", () => {

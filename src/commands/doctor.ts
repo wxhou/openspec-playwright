@@ -40,6 +40,7 @@ import {
 } from "../shared/openspec-version.js";
 import { hasRuleFileMarkers, wrapperRulesFile, fullRulesFile, wrapperHasMarkers } from "./editors/project-rules.js";
 import { companionDoctorChecks, invalidShapeChecks } from "./doctor-api-suite.js";
+import { miniProgramRunnerCheck, miniProgramRuntimeChecks } from "./doctor-miniprogram.js";
 
 /** One line describing how the API target's server is provided. */
 function apiStartupMessage(startup: ApiStartup): string {
@@ -345,22 +346,8 @@ export function miniProgramChecks(projectRoot: string): DoctorCheck[] {
     message: chrome ? "Google Chrome installed" : "not found (run: npx playwright install chrome)",
   });
 
-  const projectRequire = createRequire(join(projectRoot, "package.json"));
-  let fixtureOk = false;
-  try {
-    projectRequire.resolve("@open-wxa/wxa-runner-playwright");
-    fixtureOk = true;
-  } catch {
-    // missing
-  }
-  checks.push({
-    category: "Mini Program",
-    name: "wxa-fixture",
-    ok: fixtureOk,
-    message: fixtureOk
-      ? "installed"
-      : "not installed (npm i -D @open-wxa/wxa-runner-playwright@^0.13 @open-wxa/wxa-runner-core@^0.13 wxa-runner@^0.13)",
-  });
+  checks.push(miniProgramRunnerCheck(projectRoot));
+  checks.push(...miniProgramRuntimeChecks(projectRoot));
 
   const pwVersion = playwrightTestVersion(projectRoot);
   let versionOk = false;
@@ -670,7 +657,7 @@ export async function doctor(options: DoctorOptions = {}) {
   });
   }
 
-  // Mini-program target: Chrome, the wxa fixture, @playwright/test >=1.64,
+  // Mini-program target: Chrome, the bundled runner, @playwright/test >=1.64,
   // and the compiled output directory. Each check is independent.
   if (target === "miniprogram") {
     for (const check of miniProgramChecks(projectRoot)) checks.push(check);

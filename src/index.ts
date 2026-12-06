@@ -57,7 +57,7 @@ program
   )
   .option(
     "--miniprogram",
-    "force the WeChat Mini Program target (wxa-runner scaffold; deprecated — upstream taken offline at Tencent's request) even when no mini-program signal is detected",
+    "force the WeChat Mini Program target (bundled runner scaffold) even when no mini-program signal is detected",
   )
   .option(
     "--no-miniprogram",
@@ -192,6 +192,43 @@ program
     const { checkForUpdate } = await import("./shared/version-check.js");
     await doctor(opts);
     await checkForUpdate(pkg.version);
+  });
+
+program
+  .command("mini-dev [project-path]")
+  .description("Start the mini-program dev server for page exploration")
+  .option(
+    "-p, --port <port>",
+    "Port; omitted starts at 3000 and uses the next free port",
+  )
+  .option(
+    "--host <host>",
+    "Listen address (default: localhost); use 0.0.0.0 for all interfaces",
+  )
+  .option("-b, --baselib <version>", "Base library version")
+  .option(
+    "--setup <file>",
+    "Setup file to run before launch (default: tests/playwright/wxa.setup.*)",
+  )
+  .option("--no-setup", "Do not run a setup file")
+  .option("--no-watch", "Do not watch project files")
+  .option("-o, --open", "Open the printed URL in the browser")
+  .option("--path <page>", "Initial page, e.g. pages/index/index")
+  .option(
+    "--forward-console",
+    "Also forward console.warn / console.error (browser errors are forwarded by default)",
+  )
+  .option("--no-forward-console", "Do not forward browser errors")
+  .option("--webview-window", "Open web-view pages in a top-level window")
+  .action(async (projectPath: string | undefined, opts) => {
+    const { miniDev } = await import("./commands/mini-dev.js");
+    // A long-running server does not need the update hint; skip checkForUpdate.
+    try {
+      await miniDev(projectPath, opts);
+    } catch (err) {
+      console.error(chalk.red(`\n  ✗ ${(err as Error).message}\n`));
+      process.exit(1);
+    }
   });
 
 program
