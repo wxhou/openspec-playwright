@@ -34,6 +34,7 @@ import { cloneInto, cloneNativeInto } from './realm';
 import { chooseFiles, hasUserActivation } from './ui/fileChooser';
 import { canAnimatePageTransition } from './ui/pageTransition';
 import { NavigationState, PhoneShell } from './ui/PhoneShell';
+import { routeDoneDelay } from './routeDone';
 
 export type OpenType = 'appLaunch' | 'navigateTo' | 'navigateBack' | 'redirectTo' | 'reLaunch' | 'switchTab';
 
@@ -51,7 +52,6 @@ export interface FrameError {
   api?: string;
 }
 
-const ROUTE_DONE_DELAY = 300;
 const PAGE_LOAD_TIMEOUT = 15000;
 /** 基础库建在逻辑层里、要搬进页面的画布类型；旧版 canvas-id 画布在渲染层里画 */
 const BINDING_CANVAS_TYPES = new Set(['2d', 'webgl', 'webgl2']);
@@ -361,7 +361,7 @@ export class Host implements HostApi {
   private async launch(target: LaunchTarget) {
     const page = await this.openPage(target.path, target.query);
     this.stack.reset(page);
-    this.activate(page, 'appLaunch');
+    await this.activate(page, 'appLaunch');
   }
 
   async navigateTo(url: string, { animate = true } = {}): Promise<ApiResult> {
@@ -373,10 +373,11 @@ export class Host implements HostApi {
     const page = await this.openPage(path, query);
     const previous = this.currentPage();
     this.stack.push(page);
-    this.activate(page, 'navigateTo');
+    const routeDone = this.activate(page, 'navigateTo');
     if (animate && this.info.pageTransition && previous && canAnimatePageTransition(previous.frame)) {
       await this.shell.transitionPages(previous.frame, page.frame, 'push');
     }
+    await routeDone;
     return ok('navigateTo', { webviewId: page.id });
   }
 
@@ -390,12 +391,13 @@ export class Host implements HostApi {
       if (!animate || page !== outgoing) this.closePage(page);
     }
     const target = this.currentPage()!;
+    const routeDone = this.activate(target, 'navigateBack');
     try {
-      this.activate(target, 'navigateBack');
       if (animate) await this.shell.transitionPages(outgoing.frame, target.frame, 'pop');
     } finally {
       if (animate) this.closePage(outgoing);
     }
+    await routeDone;
     return ok('navigateBack');
   }
 
@@ -407,7 +409,7 @@ export class Host implements HostApi {
     const page = await this.openPage(path, query);
     const previous = this.stack.replaceTop(page);
     if (previous) this.closePage(previous);
-    this.activate(page, 'redirectTo');
+    await this.activate(page, 'redirectTo');
     return ok('redirectTo');
   }
 
@@ -423,7 +425,7 @@ export class Host implements HostApi {
         this.tabPages.delete(tabPath);
       }
     }
-    this.activate(page, 'reLaunch');
+    await this.activate(page, 'reLaunch');
     return ok('reLaunch');
   }
 
@@ -434,7 +436,7 @@ export class Host implements HostApi {
 
     const page = await this.openPage(path, {});
     this.stack.reset(page).forEach(previous => this.closePage(previous));
-    this.activate(page, 'switchTab');
+    await this.activate(page, 'switchTab');
     return ok('switchTab');
   }
 
@@ -484,7 +486,7 @@ export class Host implements HostApi {
     }
   }
 
-  private activate(page: PageView, openType: OpenType) {
+  private activate(page: PageView, openType: OpenType): Promise<void> {
     for (const other of this.pages.values()) {
       if (other !== page) this.hidePage(other);
     }
@@ -499,11 +501,18 @@ export class Host implements HostApi {
 
     const data = { path: page.path, query: page.query, openType, webviewId: page.id };
     this.emitToService('onAppRoute', data, page.id);
-    setTimeout(() => {
-      // 期间又发生了路由时，基础库会把迟到的 routeDone 当作错误
-      if (this.currentPage() === page) this.emitToService('onAppRouteDone', data, page.id);
-    }, ROUTE_DONE_DELAY);
+    // 基础库收到 routeDone 时会 blur 没有 focus 属性的已聚焦输入框；非转场路由立即发，
+    // 否则页面已可点击而 routeDone 还没到，第一次聚焦会被这次 blur 吞掉。
+    const delay = routeDoneDelay(openType, this.info.pageTransition);
+    const routeDone = new Promise<void>(resolve => {
+      setTimeout(() => {
+        // 期间又发生了路由时，基础库会把迟到的 routeDone 当作错误
+        if (this.currentPage() === page) this.emitToService('onAppRouteDone', data, page.id);
+        resolve();
+      }, delay);
+    });
     this.routeListeners.forEach(listener => listener(page, openType));
+    return routeDone;
   }
 
   private hidePage(page: PageView) {
