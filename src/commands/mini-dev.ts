@@ -144,8 +144,9 @@ export function browserCommand(
 ): { command: string; args: string[] } {
   if (platform === "darwin") return { command: "open", args: [url] };
   if (platform === "win32") {
-    // cmd.exe re-parses the URL; quote it so an & in the page query survives
-    return { command: "cmd", args: ["/c", "start", "", `"${url}"`] };
+    // windowsVerbatimArguments drops empty args: use a literal "" title and encode quotes in the URL.
+    const safe = url.replace(/"/g, "%22");
+    return { command: "cmd", args: ["/c", "start", '""', `"${safe}"`] };
   }
   return { command: "xdg-open", args: [url] };
 }

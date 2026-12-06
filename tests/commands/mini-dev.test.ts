@@ -52,18 +52,21 @@ describe("resolveMiniDevRunner", () => {
 });
 
 describe("browserCommand", () => {
-  it("quotes the URL for cmd.exe so & stays in the page query", () => {
+  it("builds a cmd.exe line that keeps & in the page query", () => {
     const { command, args } = browserCommand(
       "http://localhost:3000?path=pages/detail/detail&id=1",
       "win32",
     );
     expect(command).toBe("cmd");
-    expect(args).toEqual([
-      "/c",
-      "start",
-      "",
-      '"http://localhost:3000?path=pages/detail/detail&id=1"',
-    ]);
+    // windowsVerbatimArguments copies args as-is; an empty arg vanishes, so "" is literal.
+    expect([command, ...args].join(" ")).toBe(
+      'cmd /c start "" "http://localhost:3000?path=pages/detail/detail&id=1"',
+    );
+  });
+
+  it("encodes quotes so the URL cannot break out of its quotes", () => {
+    const { args } = browserCommand('http://x/?q=" & calc & "', "win32");
+    expect(args[3]).toBe('"http://x/?q=%22 & calc & %22"');
   });
 
   it("uses the platform opener on macOS and Linux", () => {
