@@ -3,7 +3,7 @@
  * Enforce the per-file line cap (1500) for source, docs, and templates.
  * Shared by CI and the test suite so the local gate and CI cannot drift.
  */
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,7 +38,11 @@ function walk(dir, found) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) continue;
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRS.has(entry.name)) walk(join(dir, entry.name), found);
+      // Runner copies shipped into generated projects are vendored output; the
+      // manifest marks them wherever init/update placed them.
+      if (!IGNORED_DIRS.has(entry.name) && !existsSync(join(dir, entry.name, "COPY-MANIFEST"))) {
+        walk(join(dir, entry.name), found);
+      }
       continue;
     }
     if (!entry.isFile()) continue;

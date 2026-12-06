@@ -33,4 +33,22 @@ describe("file size cap", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("skips generated runner copies marked by COPY-MANIFEST", () => {
+    const base = join(ROOT, "tmp", dayStamp());
+    mkdirSync(base, { recursive: true });
+    const dir = mkdtempSync(join(base, "file-size-runner-"));
+    try {
+      const runtime = join(dir, "runner", "runtime");
+      mkdirSync(runtime, { recursive: true });
+      writeFileSync(join(dir, "runner", "COPY-MANIFEST"), "{}");
+      writeFileSync(join(runtime, "host.js"), "x\n".repeat(MAX_LINES + 1));
+      writeFileSync(join(dir, "over.ts"), "x\n".repeat(MAX_LINES + 1));
+      expect(findViolations(dir)).toEqual([
+        { file: "over.ts", lines: MAX_LINES + 1 },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
