@@ -373,8 +373,9 @@ export class Host implements HostApi {
     const page = await this.openPage(path, query);
     const previous = this.currentPage();
     this.stack.push(page);
-    const routeDone = this.activate(page, 'navigateTo');
-    if (animate && this.info.pageTransition && previous && canAnimatePageTransition(previous.frame)) {
+    const animated = animate && this.info.pageTransition && !!previous && canAnimatePageTransition(previous.frame);
+    const routeDone = this.activate(page, 'navigateTo', animated);
+    if (animated) {
       await this.shell.transitionPages(previous.frame, page.frame, 'push');
     }
     await routeDone;
@@ -385,17 +386,17 @@ export class Host implements HostApi {
     if (this.stack.size <= 1) return fail('navigateBack', 'cannot navigate back at first page.');
     const popped = this.stack.pop(delta);
     const outgoing = popped[0];
-    const animate = this.info.pageTransition && outgoing && canAnimatePageTransition(outgoing.frame);
+    const animated = this.info.pageTransition && !!outgoing && canAnimatePageTransition(outgoing.frame);
     // 多级返回只让原栈顶参与动画，中间页可以立即销毁。
     for (const page of popped) {
-      if (!animate || page !== outgoing) this.closePage(page);
+      if (!animated || page !== outgoing) this.closePage(page);
     }
     const target = this.currentPage()!;
-    const routeDone = this.activate(target, 'navigateBack');
+    const routeDone = this.activate(target, 'navigateBack', animated);
     try {
-      if (animate) await this.shell.transitionPages(outgoing.frame, target.frame, 'pop');
+      if (animated) await this.shell.transitionPages(outgoing.frame, target.frame, 'pop');
     } finally {
-      if (animate) this.closePage(outgoing);
+      if (animated) this.closePage(outgoing);
     }
     await routeDone;
     return ok('navigateBack');
@@ -486,7 +487,7 @@ export class Host implements HostApi {
     }
   }
 
-  private activate(page: PageView, openType: OpenType): Promise<void> {
+  private activate(page: PageView, openType: OpenType, animated = false): Promise<void> {
     for (const other of this.pages.values()) {
       if (other !== page) this.hidePage(other);
     }
@@ -503,7 +504,7 @@ export class Host implements HostApi {
     this.emitToService('onAppRoute', data, page.id);
     // 基础库收到 routeDone 时会 blur 没有 focus 属性的已聚焦输入框；非转场路由立即发，
     // 否则页面已可点击而 routeDone 还没到，第一次聚焦会被这次 blur 吞掉。
-    const delay = routeDoneDelay(openType, this.info.pageTransition);
+    const delay = routeDoneDelay(animated);
     const routeDone = new Promise<void>(resolve => {
       setTimeout(() => {
         // 期间又发生了路由时，基础库会把迟到的 routeDone 当作错误
