@@ -1338,4 +1338,127 @@ footer {
   .nav-links li:last-child {
     display: none;
   }
+
+  .nav-links li.lang-switch {
+    display: flex;
+  }
+}
+
+/* ── Feedback page ──────────────────── */
+.feedback-page {
+  padding-top: 168px;
+  padding-bottom: 88px;
+}
+
+.feedback-hero {
+  text-align: center;
+  margin-bottom: 64px;
+}
+
+.feedback-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 6.5vw, 4.75rem);
+  font-weight: 600;
+  letter-spacing: var(--tracking-display);
+  line-height: 1.04;
+  margin-bottom: 22px;
+  text-wrap: balance;
+}
+
+/* Same signature as the landing hero: serif italic carries the emphasis. */
+.feedback-title em {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-synthesis: none;
+  font-weight: 400;
+  font-size: 1.02em;
+  color: var(--accent);
+  letter-spacing: 0.01em;
+}
+
+.feedback-lede {
+  font-size: 1.05rem;
+  line-height: 1.8;
+  color: var(--text-secondary);
+  max-width: 560px;
+  margin: 0 auto;
+  text-wrap: balance;
+}
+
+.feedback-comments {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.feedback-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.feedback-notice {
+  padding: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-bottom: 16px;
+}
+
+.feedback-thread {
+  margin-top: 8px;
+}
+
+.feedback-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-top: 20px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-meta a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-strong);
+  padding-bottom: 1px;
+  transition: color 150ms, border-color 150ms;
+}
+
+.feedback-meta a:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.feedback-noscript {
+  margin-top: 12px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.feedback-noscript a {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 768px) {
+  .feedback-page {
+    padding-top: 120px;
+    padding-bottom: 64px;
+  }
+
+  .feedback-hero {
+    margin-bottom: 48px;
+  }
 }

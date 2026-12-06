@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Docs
+- 官网新增产品建议页 `/suggestions.html`，首屏与导航加入入口：页面用 Giscus 嵌入 GitHub Discussions 评论区，评论需要 GitHub 账号；未配置时显示提示并保留 Discussions 链接，语言与浅色/深色主题跟随页面
+
 ## [0.3.130] - 2026-12-06
 
 ### Added
