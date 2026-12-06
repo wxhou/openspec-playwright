@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 200" role="img" aria-label="One OpenSpec change flows through the editor command into Playwright specs, the quality gate, and a per-change report">
+  <style>
+    .box { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+    .title { fill: #1f2328; font: 600 15px ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+    .path { fill: #57606a; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .arrow { stroke: #8c959f; stroke-width: 2; fill: none; }
+    .head { fill: #8c959f; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #21262d; stroke: #3d444d; }
+      .title { fill: #e6edf3; }
+      .path { fill: #9198a1; }
+      .arrow { stroke: #6e7681; }
+      .head { fill: #6e7681; }
+    }
+  </style>
+
+  <rect class="box" x="15" y="45" width="176" height="110" rx="10"/>
+  <text class="title" x="103" y="80" text-anchor="middle">OpenSpec change</text>
+  <text class="path" x="103" y="103" text-anchor="middle">openspec/changes/</text>
+  <text class="path" x="103" y="119" text-anchor="middle">&lt;name&gt;/specs/</text>
+
+  <rect class="box" x="221" y="45" width="176" height="110" rx="10"/>
+  <text class="title" x="309" y="80" text-anchor="middle">Editor command</text>
+  <text class="path" x="309" y="103" text-anchor="middle">/openspec-e2e</text>
+  <text class="path" x="309" y="119" text-anchor="middle">&lt;name&gt;</text>
+
+  <rect class="box" x="427" y="45" width="176" height="110" rx="10"/>
+  <text class="title" x="515" y="80" text-anchor="middle">Playwright specs</text>
+  <text class="path" x="515" y="103" text-anchor="middle">tests/playwright/</text>
+  <text class="path" x="515" y="119" text-anchor="middle">changes/&lt;name&gt;/</text>
+
+  <rect class="box" x="633" y="45" width="176" height="110" rx="10"/>
+  <text class="title" x="721" y="80" text-anchor="middle">Quality gate</text>
+  <text class="path" x="721" y="103" text-anchor="middle">test · flake · e2e</text>
+  <text class="path" x="721" y="119" text-anchor="middle">coverage · audit</text>
+
+  <rect class="box" x="839" y="45" width="146" height="110" rx="10"/>
+  <text class="title" x="912" y="80" text-anchor="middle">Report</text>
+  <text class="path" x="912" y="103" text-anchor="middle">openspec/</text>
+  <text class="path" x="912" y="119" text-anchor="middle">reports/</text>
+
+  <path class="arrow" d="M191 100 H211"/>
+  <path class="head" d="M221 100 l-10 -5 v10 z"/>
+  <path class="arrow" d="M397 100 H417"/>
+  <path class="head" d="M427 100 l-10 -5 v10 z"/>
+  <path class="arrow" d="M603 100 H623"/>
+  <path class="head" d="M633 100 l-10 -5 v10 z"/>
+  <path class="arrow" d="M809 100 H829"/>
+  <path class="head" d="M839 100 l-10 -5 v10 z"/>
+
+  <text class="path" x="500" y="182" text-anchor="middle">Each test carries // spec: capability#requirement — re-runs update it in place instead of regenerating</text>
+</svg>

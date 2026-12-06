@@ -6,10 +6,24 @@
 [![npm 下载量（月）](https://img.shields.io/npm/dm/openspec-playwright.svg)](https://www.npmjs.com/package/openspec-playwright)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Node >= 22](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
+[![CI](https://github.com/wxhou/openspec-playwright/actions/workflows/ci.yml/badge.svg)](https://github.com/wxhou/openspec-playwright/actions/workflows/ci.yml)
 
 在 AI 编辑器里把一份 OpenSpec change（`openspec/changes/<name>/` 下带 delta specs 的目录）变成 Playwright E2E 测试：一条命令完成规划、生成、执行与报告，无需手搭测试框架。
 
 `spec → plan → generate → run → heal → report`：测试来自 change spec（每条测试保留 `// spec: capability#requirement` 锚），每次运行以一份针对该 change 的报告收尾。
+
+![一次 change 的完整流程：change spec → 编辑器命令 → Playwright 用例 → 质量门禁 → 报告](https://raw.githubusercontent.com/wxhou/openspec-playwright/main/docs/assets/workflow.svg)
+
+## 为什么需要它
+
+Playwright 提供运行器，但不负责「行为」与「证明它的测试」之间的那根线。手写 E2E 会逐渐偏离 spec；让模型直接生成测试，得到的代码看似合理，却没有锚点指回原始意图。这里的每条测试都从 change delta spec 里的一条 requirement 出发，并保留 `// spec:` 锚：需求被删除时会成为 `audit` 的显式发现，而不是悄无声息地丢失覆盖。
+
+| | 裸 Playwright | 手写 E2E | 直接让模型生成 | openspec-pw |
+|---|---|---|---|---|
+| 依据 | 代码 | 代码 | 提示词 | change 的 delta spec |
+| 与行为的对应 | 命名与注释 | 命名与注释 | 默认没有 | 每条测试一个 `// spec:` 锚 |
+| 需求变更后 | 手工修改 | 手工修改 | 重新生成 | 原地更新；`audit` 找出孤儿用例 |
+| 运行结束 | 运行器报告 | 运行器报告 | 运行器报告 | coverage、audit、gate 与该 change 的报告 |
 
 ## 要求
 
@@ -172,6 +186,10 @@ npx playwright test --project=setup   # 录制一次登录状态
 - seed 测试失败：启动开发服务器、设置 `BASE_URL`，或修正 `playwright.config.ts` 的 `webServer`。
 - 小程序：按上文列出的依赖安装，并执行 `npx playwright install chrome`。
 - 认证：重跑 `npx playwright test --project=setup`，检查 `E2E_AUTH_*`。
+
+## 贡献与反馈
+
+问题与功能建议请开 [issue](https://github.com/wxhou/openspec-playwright/issues)。欢迎 PR：提交前先跑 `npm run lint`、`npm run typecheck` 与 `npm run test:run`。
 
 ## 许可
 

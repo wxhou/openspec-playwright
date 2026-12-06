@@ -6,10 +6,24 @@
 [![npm downloads](https://img.shields.io/npm/dm/openspec-playwright.svg)](https://www.npmjs.com/package/openspec-playwright)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Node >= 22](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
+[![CI](https://github.com/wxhou/openspec-playwright/actions/workflows/ci.yml/badge.svg)](https://github.com/wxhou/openspec-playwright/actions/workflows/ci.yml)
 
 Turn an OpenSpec change — the `openspec/changes/<name>/` folder with its delta specs — into Playwright E2E tests from your AI editor: one command plans, generates, runs, and reports the tests without hand-wiring a harness.
 
 `spec → plan → generate → run → heal → report`: tests come from the change spec (each keeps a `// spec: capability#requirement` anchor), and each run ends with a per-change report.
+
+![One change through the loop: change spec → editor command → Playwright specs → quality gate → report](https://raw.githubusercontent.com/wxhou/openspec-playwright/main/docs/assets/workflow.svg)
+
+## Why this exists
+
+Playwright gives you a runner, not the link between a behavior and the test that proves it. Hand-written E2E drifts from the spec, and asking a model for tests without that link produces plausible code with no anchor back to intent. Here every test starts from a requirement in the change's delta spec and keeps a `// spec:` anchor, so a deleted requirement becomes a visible audit finding instead of silent coverage loss.
+
+| | Bare Playwright | Hand-written E2E | Prompted tests | openspec-pw |
+|---|---|---|---|---|
+| Source of truth | your code | your code | the prompt | the change's delta spec |
+| Link back to behavior | naming and comments | naming and comments | none by default | one `// spec:` anchor per test |
+| Requirement changed | edit by hand | edit by hand | regenerate | update in place; `audit` flags orphans |
+| End of run | runner report | runner report | runner report | coverage, audit, gate and a per-change report |
 
 ## Requirements
 
@@ -172,6 +186,10 @@ Every later test reuses the saved session. On Windows PowerShell, set the same n
 - Seed test fails: start the dev server, set `BASE_URL`, or fix `webServer` in `playwright.config.ts`.
 - Mini program: install the dependencies listed above and run `npx playwright install chrome`.
 - Auth: rerun `npx playwright test --project=setup` and check the `E2E_AUTH_*` values.
+
+## Contributing and feedback
+
+Report bugs and propose features in [issues](https://github.com/wxhou/openspec-playwright/issues). Pull requests are welcome: run `npm run lint`, `npm run typecheck` and `npm run test:run` before sending one.
 
 ## License
 

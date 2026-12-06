@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - runner 副本的版本比较按 semver 处理预发布标识：`0.3.130-beta.2` 高于 `0.3.130-beta.1`，同号正式版高于预发布版
 
 ### Docs
+- README（中英）补充流水线示意图、选型对比表、CI 徽章与贡献/反馈入口，回答「与直接用 Playwright 有何不同」
 - README（中英）精简为使用指南：安装、快速开始、编辑器支持表、目标、命令、认证与故障排查，并指向项目站 / `--help` / `docs/llms.txt` 作为完整参考；架构与内部机制说明不再随包分发
 
 ### Internal
