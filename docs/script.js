@@ -506,7 +506,13 @@ function setProfile(profile) {
 }
 
 function setLanguage(lang) {
+  const languageChanged = currentLang !== lang;
   currentLang = lang;
+
+  if (languageChanged) {
+    const copyButton = document.getElementById('quickstart-copy');
+    if (copyButton) resetQuickstartCopyState(copyButton);
+  }
 
   // Update language buttons
   applyLanguageButtonState(document.querySelectorAll('.lang-btn'), lang);
@@ -574,24 +580,18 @@ function copyClaudeMd() {
 
 /* Quickstart commands: the first line keeps its full text in data-type while
    the typewriter is still running, so copying mid-animation stays complete. */
-let quickstartCopyTimer = null;
-
 function copyQuickstart() {
   const body = document.getElementById('terminal-body');
   const btn = document.getElementById('quickstart-copy');
   if (!body || !btn) return;
 
   const commands = collectQuickstartCommands(body);
-
-  function showState(state) {
-    applyQuickstartCopyState(btn, state);
-    if (quickstartCopyTimer) clearTimeout(quickstartCopyTimer);
-    quickstartCopyTimer = setTimeout(() => {
-      applyQuickstartCopyState(btn, 'idle');
-    }, 2000);
-  }
-
-  copyToClipboard(commands.join('\n'), () => showState('ok'), () => showState('fail'));
+  const generation = quickstartCopyGeneration;
+  copyToClipboard(
+    commands.join('\n'),
+    () => showQuickstartCopyState(btn, 'ok', generation),
+    () => showQuickstartCopyState(btn, 'fail', generation),
+  );
 }
 
 /* ── Whimsy: Terminal Cursor ─────────────── */

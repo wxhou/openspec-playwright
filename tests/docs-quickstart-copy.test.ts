@@ -10,6 +10,7 @@ const quickstartSource = readFileSync(
   join(root, "docs", "quickstart-copy.js"),
   "utf-8",
 );
+const landingSource = readFileSync(join(root, "docs", "script.js"), "utf-8");
 
 function slice(text: string, start: string, end: string): string {
   const from = text.indexOf(start);
@@ -42,6 +43,13 @@ interface QuickstartApi {
     onFailure: () => void,
   ) => void;
   applyQuickstartCopyState: (button: FakeButton, state: string) => void;
+  resetQuickstartCopyState: (button: FakeButton) => number;
+  showQuickstartCopyState: (
+    button: FakeButton,
+    state: string,
+    generation?: number,
+  ) => void;
+  quickstartCopyGeneration: number;
 }
 
 function command(
@@ -78,7 +86,11 @@ function button(): FakeButton {
 function loadQuickstartModule(
   globals: Record<string, unknown> = {},
 ): QuickstartApi {
-  const sandbox: Record<string, unknown> = { ...globals };
+  const sandbox: Record<string, unknown> = {
+    setTimeout,
+    clearTimeout,
+    ...globals,
+  };
   createContext(sandbox);
   runInContext(quickstartSource, sandbox);
   return sandbox as unknown as QuickstartApi;
@@ -170,6 +182,51 @@ describe("quickstart copy behavior", () => {
     expect(btn.classes.has("copied")).toBe(true);
 
     api.applyQuickstartCopyState(btn, "idle");
+    expect(btn.zh.textContent).toBe("复制");
+    expect(btn.en.textContent).toBe("Copy");
+    expect(btn.classes.has("copied")).toBe(false);
+  });
+
+  it("resets the copy state from setLanguage and both copy callbacks", () => {
+    const setLanguage = slice(landingSource, "function setLanguage(lang) {", "\n}\n");
+    expect(setLanguage).toMatch(/languageChanged\s*=\s*currentLang\s*!==\s*lang/);
+    expect(setLanguage).toContain("resetQuickstartCopyState(copyButton)");
+    expect(setLanguage).toContain("if (languageChanged)");
+
+    const copyQuickstart = slice(landingSource, "function copyQuickstart() {", "\n}\n");
+    expect(copyQuickstart).toContain("const generation = quickstartCopyGeneration");
+    expect(copyQuickstart).toContain("showQuickstartCopyState(btn, 'ok', generation)");
+    expect(copyQuickstart).toContain("showQuickstartCopyState(btn, 'fail', generation)");
+  });
+
+  it("ignores a pending copy callback after a reset", () => {
+    const btn = button();
+    const api = loadQuickstartModule();
+    const staleGeneration = api.quickstartCopyGeneration;
+    api.resetQuickstartCopyState(btn);
+    api.showQuickstartCopyState(btn, "ok", staleGeneration);
+
+    expect(btn.zh.textContent).toBe("复制");
+    expect(btn.en.textContent).toBe("Copy");
+    expect(btn.classes.has("copied")).toBe(false);
+    expect(btn.classes.has("copy-failed")).toBe(false);
+  });
+
+  it("resets the copy state and cancels a pending timer", async () => {
+    const btn = button();
+    const api = loadQuickstartModule();
+    api.applyQuickstartCopyState(btn, "ok");
+
+    api.resetQuickstartCopyState(btn);
+    api.applyQuickstartCopyState(btn, "ok");
+    api.resetQuickstartCopyState(btn);
+
+    expect(btn.zh.textContent).toBe("复制");
+    expect(btn.en.textContent).toBe("Copy");
+    expect(btn.classes.has("copied")).toBe(false);
+    expect(btn.classes.has("copy-failed")).toBe(false);
+
+    await new Promise((resolve) => setTimeout(resolve, 2100));
     expect(btn.zh.textContent).toBe("复制");
     expect(btn.en.textContent).toBe("Copy");
     expect(btn.classes.has("copied")).toBe(false);

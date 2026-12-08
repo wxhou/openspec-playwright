@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 官网新增产品建议页 `/suggestions.html`，首屏与导航加入入口：页面用 Giscus 嵌入 GitHub Discussions 评论区，评论需要 GitHub 账号；未配置时显示提示并保留 Discussions 链接，语言与浅色/深色主题跟随页面
 - 官网快速开始终端新增复制按钮：一次复制全部 shell 安装命令（按页面顺序，不含 `$` 提示与 `/openspec-e2e` 编辑器命令），动画未播完时也能复制完整命令，成功/失败提示跟随中英文切换
 - 官网首页与产品建议页的语言切换按钮补齐无障碍状态：按钮带可读名称和 `aria-pressed`，切换语言时与高亮同步更新，读屏能播报当前选中语言
+- 官网快速开始复制按钮在切换语言时立即复位：不再让旧的成功/失败提示在新语言里残留，已排队的旧定时器也不会覆盖复位状态
 
 ## [0.3.130] - 2026-12-06
 

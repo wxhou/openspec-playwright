@@ -49,3 +49,26 @@ function applyQuickstartCopyState(button, state) {
   button.classList.toggle('copied', state === 'ok');
   button.classList.toggle('copy-failed', state === 'fail');
 }
+
+let quickstartCopyTimer = null;
+var quickstartCopyGeneration = 0;
+
+function showQuickstartCopyState(button, state, generation = quickstartCopyGeneration) {
+  if (generation !== quickstartCopyGeneration) return;
+  applyQuickstartCopyState(button, state);
+  if (quickstartCopyTimer) clearTimeout(quickstartCopyTimer);
+  quickstartCopyTimer = setTimeout(() => {
+    quickstartCopyTimer = null;
+    applyQuickstartCopyState(button, 'idle');
+  }, 2000);
+}
+
+function resetQuickstartCopyState(button) {
+  quickstartCopyGeneration += 1;
+  if (quickstartCopyTimer) {
+    clearTimeout(quickstartCopyTimer);
+    quickstartCopyTimer = null;
+  }
+  applyQuickstartCopyState(button, 'idle');
+  return quickstartCopyGeneration;
+}
