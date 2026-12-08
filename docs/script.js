@@ -62,7 +62,7 @@ const CLAUDE_MD_ZH = `# 项目规范
 
 ## 大规模任务
 - 🟡 本节阶段边界与停止条件优先于 OpenSpec skill 的收尾建议。
-- 🔴 跨多个文件的代码修改（纯文档、注释、格式除外），或架构级变更（如新增服务/API 契约/数据模型重构，非穷举）必须走 OpenSpec 提案流程，禁止直接修改；命中 → 停下建议用户运行该流程（行数不作触发依据）
+- 🔴 跨多个文件的代码修改（纯文档、注释、格式除外）且改动超过 200 行（按增删合计），或架构级变更（如新增服务/API 契约/数据模型重构，非穷举）必须走 OpenSpec 提案流程；命中 → 停下并建议提案
 - 🟡 执行中发现走偏（方案不成立、前提变化、验证反复失败）或转场检查不通过（失败、需求歧义、写入超出声明范围）→ 立即停下重新评估并汇报；同一会话的「继续」从停下阶段续跑，跨会话需重新表达完成意图
 - 🟡 用户已请求的工作完成前不得自行收尾——普通障碍（报错、超时、空结果）先诊断，能用现有权限处理就继续，不要把剩余工作列成清单后等用户开口；刻意阻断（禁改文件、撤回的访问、安全护栏）照实说明并另找安全路径。
 
@@ -255,7 +255,7 @@ const CLAUDE_MD_EN = `# Project Guidelines
 
 ## Large-Scale Tasks
 - 🟡 This section's phase boundaries and stop conditions take precedence over OpenSpec skill end-of-phase suggestions.
-- 🔴 Code changes across multiple files (docs, comments and formatting excepted), or architecture changes (e.g. new services/API contracts/data model refactors — not exhaustive) must go through the OpenSpec proposal flow, no direct edits; on a hit, stop and suggest the user run that flow (line count is not a trigger)
+- 🔴 Code changes across multiple files (docs, comments and formatting excepted) with more than 200 changed lines (additions plus deletions), or architecture changes (e.g. new services/API contracts/data model refactors — not exhaustive) must go through the OpenSpec proposal flow; on a hit, stop and suggest a proposal
 - 🟡 If execution goes off track (plan untenable, premises changed, verification repeatedly failing) or a transition check fails (failure, ambiguity, out-of-scope writes), stop immediately, re-evaluate, and report; "continue" in the same session resumes from the stopped phase, while a new session requires renewed completion intent
 - 🟡 Do not wrap up before the work the user requested is done — diagnose ordinary obstacles (errors, timeouts, empty results) and continue with the access you have; do not list what remains and wait for the user to speak. For a deliberate blocker (a file marked not to be touched, access deliberately withheld, a safety guardrail), say plainly what you found and look for another safe way.
 
