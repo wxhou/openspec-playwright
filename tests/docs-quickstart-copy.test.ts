@@ -13,10 +13,11 @@ const quickstartSource = readFileSync(
 const landingSource = readFileSync(join(root, "docs", "script.js"), "utf-8");
 
 function slice(text: string, start: string, end: string): string {
-  const from = text.indexOf(start);
+  const normalized = text.replace(/\r\n/g, "\n");
+  const from = normalized.indexOf(start);
   if (from === -1) return "";
-  const to = text.indexOf(end, from);
-  return to === -1 ? "" : text.slice(from, to + end.length);
+  const to = normalized.indexOf(end, from);
+  return to === -1 ? "" : normalized.slice(from, to + end.length);
 }
 
 interface FakeCommand {
