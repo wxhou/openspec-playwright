@@ -77,20 +77,25 @@ export function printInitSummary(args: InitSummaryArgs): void {
       );
       console.log(
         chalk.gray(
-          "  2. Customize tests/playwright/credentials.yaml with your test user",
+          "  2. With your dev server running, smoke-test the scaffold: npx playwright test tests/playwright/seed.spec.ts",
         ),
       );
       console.log(
         chalk.gray(
-          "  3. Set credentials: export E2E_USERNAME=xxx E2E_PASSWORD=yyy",
+          "  3. Customize tests/playwright/credentials.yaml with your test user",
         ),
       );
       console.log(
-        chalk.gray("  4. Run auth setup: npx playwright test --project=setup"),
+        chalk.gray(
+          "  4. Set credentials: export E2E_USERNAME=xxx E2E_PASSWORD=yyy",
+        ),
+      );
+      console.log(
+        chalk.gray("  5. Run auth setup: npx playwright test --project=setup"),
       );
       console.log(
         chalk.gray(
-          "  5. Page objects: extend tests/playwright/pages/BasePage.ts for shared selectors",
+          "  6. Page objects: extend tests/playwright/pages/BasePage.ts for shared selectors",
         ),
       );
       if (withApi) {
@@ -166,7 +171,9 @@ export function printInitSummary(args: InitSummaryArgs): void {
           mode === "frontend"
             ? target === "api"
               ? 4
-              : 6
+              : target === "miniprogram"
+                ? 6
+                : 7
             : frontendSignal !== true
               ? 4
               : 3

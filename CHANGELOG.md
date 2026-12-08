@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `init` 的编辑器多选改为单列并按显示名 A–Z 排序，不再分成 Configured / Detected / Other；已配置项仍预勾选，探测提示行同样改用显示名并按 A–Z 排序
+- Web 目标（含 Web + API）的 `init` Next steps 在安装浏览器后新增 seed 冒烟测试：先启动开发服务器，再运行 `npx playwright test tests/playwright/seed.spec.ts`，后续步骤编号顺延；API 与小程序目标不变
+
 ### Docs
 - 官网新增产品建议页 `/suggestions.html`，首屏与导航加入入口：页面用 Giscus 嵌入 GitHub Discussions 评论区，评论需要 GitHub 账号；未配置时显示提示并保留 Discussions 链接，语言与浅色/深色主题跟随页面
+- 官网快速开始终端新增复制按钮：一次复制全部 shell 安装命令（按页面顺序，不含 `$` 提示与 `/openspec-e2e` 编辑器命令），动画未播完时也能复制完整命令，成功/失败提示跟随中英文切换
+- 官网首页与产品建议页的语言切换按钮补齐无障碍状态：按钮带可读名称和 `aria-pressed`，切换语言时与高亮同步更新，读屏能播报当前选中语言
 
 ## [0.3.130] - 2026-12-06
 

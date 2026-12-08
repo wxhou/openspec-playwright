@@ -947,16 +947,16 @@ describe("init output signals detected vs selected", () => {
     expect(existsSync(join(tmpRoot, ".opencode/commands/opsx-e2e.md"))).toBe(false);
   });
 
-  it("no --tools in non-TTY prints Detected (pre-select) and the fallback as Selected editors", async () => {
+  it("no --tools in non-TTY prints the detected summary and the fallback as Selected editors", async () => {
     mkdirSync(join(tmpRoot, ".claude"), { recursive: true });
     mkdirSync(join(tmpRoot, ".opencode"), { recursive: true });
     const { init } = await import("../../src/commands/init.js");
     await init({ mcp: false }, { isTTY: false, homeDir: blankHome });
-    expect(logs.some((l) => l.includes("Detected (pre-select): claude, opencode"))).toBe(true);
+    expect(logs.some((l) => l.includes("Detected in this project (pre-selected): Claude Code, OpenCode"))).toBe(true);
     expect(logs.some((l) => l.includes("Selected editors: claude, opencode"))).toBe(true);
   });
 
-  it("TTY override: Detected (pre-select) lists detection, Selected editors reflects the confirmation", async () => {
+  it("TTY override: the detected summary lists detection, Selected editors reflects the confirmation", async () => {
     mkdirSync(join(tmpRoot, ".cursor"), { recursive: true });
     const { init } = await import("../../src/commands/init.js");
     await init(
@@ -968,7 +968,7 @@ describe("init output signals detected vs selected", () => {
         confirm: async () => false,
       },
     );
-    expect(logs.some((l) => l.includes("Detected (pre-select): cursor"))).toBe(true);
+    expect(logs.some((l) => l.includes("Detected in this project (pre-selected): Cursor"))).toBe(true);
     expect(logs.some((l) => l.includes("Selected editors: claude"))).toBe(true);
   });
 
@@ -983,7 +983,7 @@ describe("init output signals detected vs selected", () => {
     await expect(
       init({ mcp: false }, { isTTY: false, homeDir: blankHome }),
     ).rejects.toThrow(/--tools/);
-    expect(logs.some((l) => l.includes("Detected: none"))).toBe(true);
+    expect(logs.some((l) => l.includes("Detected in this project: none"))).toBe(true);
     expect(logs.some((l) => l.includes("Selected editors: none"))).toBe(true);
   });
 

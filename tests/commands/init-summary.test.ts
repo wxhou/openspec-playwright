@@ -81,4 +81,87 @@ describe("printInitSummary basis line", () => {
     });
     expect(logs.join("\n")).toContain("Mode: minimal (--no-frontend)");
   });
+
+  describe("web next steps", () => {
+    const seed =
+      "2. With your dev server running, smoke-test the scaffold: npx playwright test tests/playwright/seed.spec.ts";
+
+    it("lists the seed smoke step second and numbers the rest continuously", () => {
+      printInitSummary({
+        ...base,
+        mode: "frontend",
+        target: "web",
+        frontendSignal: true,
+      });
+      const output = logs.join("\n");
+      const install = output.indexOf("1. Install Playwright browsers");
+      const smoke = output.indexOf(seed.trim());
+      const credentials = output.indexOf(
+        "3. Customize tests/playwright/credentials.yaml",
+      );
+
+      expect(install).toBeGreaterThanOrEqual(0);
+      expect(smoke).toBeGreaterThan(install);
+      expect(credentials).toBeGreaterThan(smoke);
+      expect(output).toContain("4. Set credentials");
+      expect(output).toContain("5. Run auth setup");
+      expect(output).toContain("6. Page objects");
+    });
+
+    it("keeps the API companion block after the renumbered web steps", () => {
+      printInitSummary({
+        ...base,
+        mode: "frontend",
+        target: "web",
+        frontendSignal: true,
+        withApi: true,
+      });
+      const output = logs.join("\n");
+      expect(output).toContain(seed.trim());
+      expect(output.indexOf("API companion next steps:")).toBeGreaterThan(
+        output.indexOf("6. Page objects"),
+      );
+    });
+
+    it("numbers the CodeGraph hint after the six web steps", () => {
+      mkdirSync(join(dir, ".codegraph"), { recursive: true });
+      printInitSummary({
+        ...base,
+        mode: "frontend",
+        target: "web",
+        frontendSignal: true,
+      });
+      const output = logs.join("\n");
+      expect(output).toContain("7. Refresh code index: codegraph sync");
+      expect(output).not.toContain("6. Refresh code index");
+    });
+
+    it("leaves the API target next steps unchanged", () => {
+      printInitSummary({
+        ...base,
+        mode: "frontend",
+        target: "api",
+        frontendSignal: true,
+      });
+      const output = logs.join("\n");
+      expect(output).toContain("1. Start the API:");
+      expect(output).toContain("3. Run tests:");
+      expect(output).not.toContain("seed.spec.ts");
+    });
+
+    it("leaves the mini-program target next steps unchanged", () => {
+      printInitSummary({
+        ...base,
+        mode: "frontend",
+        target: "miniprogram",
+        frontendSignal: true,
+      });
+      const output = logs.join("\n");
+      expect(output).toContain(
+        "1. Install deps: npm i -D @playwright/test@^1.65",
+      );
+      expect(output).toContain("2. Install Google Chrome");
+      expect(output).not.toContain("seed.spec.ts");
+    });
+  });
 });

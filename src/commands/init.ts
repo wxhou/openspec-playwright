@@ -70,7 +70,10 @@ import {
 } from "./editors/configured.js";
 import { cleanOptedOutCopies, ruleCopyPredicate } from "./init-rules-copy.js";
 import { maintainManagedGitignore } from "./init-gitignore-block.js";
-import { promptSelectEditors } from "./init-editor-prompt.js";
+import {
+  promptSelectEditors,
+  sortEditorChoices,
+} from "./init-editor-prompt.js";
 import { generateWebScaffoldAssets } from "./init-scaffold-assets.js";
 import {
   generateApiPlaywrightConfig,
@@ -439,25 +442,31 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   // With --tools the user has already expressed intent, so stay silent: the
   // line would be misread as the install set.
   if (options.tools === undefined) {
+    const displayNames = (editors: readonly EditorAdapter[]) =>
+      sortEditorChoices(editors)
+        .map((a) => a.displayName)
+        .join(", ");
     if (hasAnyState) {
+      const configuredAdapters = getAllAdapters().filter((a) =>
+        configuredIds.has(a.id),
+      );
       console.log(
-        configuredIds.size > 0
+        configuredAdapters.length > 0
           ? chalk.gray(
-              `  Configured (pre-select): ${[...configuredIds]
-                .map((id) => getAdapter(id)?.label ?? id)
-                .join(", ")}`,
+              `  Configured in this project (pre-selected): ${displayNames(configuredAdapters)}`,
             )
-          : chalk.gray("  Configured: none"),
+          : chalk.gray("  Configured in this project: none"),
       );
     } else {
+      const detectedAdapters = getAllAdapters().filter((a) =>
+        preselectHintIds.includes(a.id),
+      );
       console.log(
-        preselectHintIds.length > 0
+        detectedAdapters.length > 0
           ? chalk.gray(
-              `  Detected (pre-select): ${preselectHintIds
-                .map((id) => getAdapter(id)?.label ?? id)
-                .join(", ")}`,
+              `  Detected in this project (pre-selected): ${displayNames(detectedAdapters)}`,
             )
-          : chalk.gray("  Detected: none"),
+          : chalk.gray("  Detected in this project: none"),
       );
       // First-run tier only: editors installed on this machine (global home
       // dirs) but not pre-selected — the user can still check them.
@@ -465,9 +474,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
       if (globalOnly.length > 0) {
         console.log(
           chalk.gray(
-            `  Globally detected, not pre-selected: ${globalOnly
-              .map((a) => a.label)
-              .join(", ")} — check to include`,
+            `  Installed on this machine (not pre-selected): ${displayNames(globalOnly)} — check to include`,
           ),
         );
       }
@@ -505,12 +512,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   ) {
     interactiveSelection = true;
     try {
-      selectedIds = await prompt(
-        getAllAdapters(),
-        preselectedIds,
-        configuredIds,
-        new Set(detected.map((a) => a.id)),
-      );
+      selectedIds = await prompt(getAllAdapters(), preselectedIds);
     } catch (err) {
       if (!isPromptCancelled(err)) throw err;
       reportCancelled();

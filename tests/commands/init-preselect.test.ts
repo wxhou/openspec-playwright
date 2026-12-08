@@ -200,15 +200,12 @@ describe("init pre-select: artifact manifest tier", () => {
     mkdirSync(join(tmpRoot, ".cursor"), { recursive: true });
 
     let preselected: string[] = [];
-    let configuredSeen: string[] = [];
     await init(
       { mcp: false },
       {
         isTTY: true,
-        prompt: async (_allEditors, pre, configured) => {
-          if (!configured) throw new Error("configured set missing on re-init");
+        prompt: async (_allEditors, pre) => {
           preselected = [...pre];
-          configuredSeen = [...configured];
           return ["claude"];
         },
         confirm: async () => true,
@@ -216,7 +213,6 @@ describe("init pre-select: artifact manifest tier", () => {
     );
 
     expect(preselected).toEqual(["claude"]);
-    expect(configuredSeen).toEqual(["claude"]);
   });
 
   it("Codex alone is pre-selected from the shared skill artifact", async () => {
@@ -314,9 +310,9 @@ describe("init pre-select: artifact manifest tier", () => {
         },
       );
       expect(preselected).toEqual(["claude"]);
-      const gray = logs.filter((l) => l.includes("Globally detected, not pre-selected"));
+      const gray = logs.filter((l) => l.includes("Installed on this machine (not pre-selected)"));
       expect(gray).toHaveLength(1);
-      expect(gray[0]).toContain("pi, omp");
+      expect(gray[0]).toContain("Oh My Pi, Pi");
     } finally {
       logSpy.mockRestore();
       rmSync(home, { recursive: true, force: true });
@@ -390,7 +386,7 @@ describe("init pre-select: artifact manifest tier", () => {
     expect(existsSync(join(tmpRoot, ".claude", "commands", "opsx", "e2e.md"))).toBe(false);
   });
 
-  it("stateful project prints 'Configured (pre-select): <ids>'", async () => {
+  it("stateful project prints 'Configured in this project (pre-selected): <names>'", async () => {
     mkdirSync(join(tmpRoot, ".claude", "commands", "opsx"), { recursive: true });
     writeFileSync(join(tmpRoot, CLAUDE_COMMAND), "cmd");
 
@@ -406,13 +402,13 @@ describe("init pre-select: artifact manifest tier", () => {
     } finally {
       logSpy.mockRestore();
     }
-    expect(logs.some((l) => l.includes("Configured (pre-select): claude"))).toBe(true);
+    expect(logs.some((l) => l.includes("Configured in this project (pre-selected): Claude Code"))).toBe(true);
     expect(logs.some((l) => l.includes("Detected"))).toBe(false);
   });
 
-  it("marker-block-only state prints 'Configured: none'", async () => {
+  it("marker-block-only state prints 'Configured in this project: none'", async () => {
     // AGENTS.md marker block present, zero configured editors (products
-    // hand-deleted) — the pre-select hint fork reports Configured: none.
+    // hand-deleted) — the pre-select hint fork reports no configured editor.
     writeFileSync(
       join(tmpRoot, "AGENTS.md"),
       "ours\n\n<!-- OPENSPEC-PW:START -->\nstandards\n<!-- OPENSPEC-PW:END -->\n",
@@ -430,7 +426,7 @@ describe("init pre-select: artifact manifest tier", () => {
     } finally {
       logSpy.mockRestore();
     }
-    expect(logs.some((l) => l.includes("Configured: none"))).toBe(true);
+    expect(logs.some((l) => l.includes("Configured in this project: none"))).toBe(true);
   });
 
   it("after deselect-removal + confirm → removed editor no longer pre-selected", async () => {
@@ -481,7 +477,7 @@ describe("init pre-select: artifact manifest tier", () => {
       expect(preselected).not.toContain("pi");
       expect(preselected).toContain("claude");
       // Manifest tier never prints the global hint (first-run tier only).
-      expect(logs.some((l) => l.includes("Globally detected, not pre-selected"))).toBe(false);
+      expect(logs.some((l) => l.includes("Installed on this machine (not pre-selected)"))).toBe(false);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
