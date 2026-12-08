@@ -509,10 +509,7 @@ function setLanguage(lang) {
   currentLang = lang;
 
   // Update language buttons
-  document.querySelectorAll('.lang-btn').forEach(btn => {
-    if (btn.dataset.profile) return;
-    btn.classList.toggle('active', btn.dataset.lang === lang);
-  });
+  applyLanguageButtonState(document.querySelectorAll('.lang-btn'), lang);
 
   const isZh = lang === 'zh';
 
@@ -527,6 +524,9 @@ function setLanguage(lang) {
   document.querySelectorAll('.nav-copy-btn, .claude-copy-btn').forEach((btn) => {
     btn.title = copyTitle;
   });
+  document
+    .getElementById('quickstart-copy')
+    ?.setAttribute('title', isZh ? '复制安装命令' : 'Copy install commands');
   const liveTitle = isZh ? 'npm 官方统计 · 滚动 30 天窗口' : 'Official npm stats · rolling 30-day window';
   document.querySelector('[data-live-fact]')?.setAttribute('title', liveTitle);
   document
@@ -551,9 +551,10 @@ function setLanguage(lang) {
 
 function copyClaudeMd() {
   const content = currentStandards();
+  const buttons = document.querySelectorAll('.nav-copy-btn, .claude-copy-btn');
 
   function showCopied() {
-    document.querySelectorAll('.nav-copy-btn, .claude-copy-btn').forEach(btn => {
+    buttons.forEach(btn => {
       const originalHTML = btn.innerHTML;
       btn.classList.add('copied');
       btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg><span>' + (currentLang === 'zh' ? '已复制!' : 'Copied!') + '</span>';
@@ -564,26 +565,33 @@ function copyClaudeMd() {
     });
   }
 
-  function fallbackCopy() {
-    const textarea = document.createElement('textarea');
-    textarea.value = content;
-    textarea.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    try {
-      document.execCommand('copy');
-      showCopied();
-    } catch (e) {
-      alert(currentLang === 'zh' ? '复制失败，请手动选择复制' : 'Copy failed, please select and copy manually');
-    }
-    document.body.removeChild(textarea);
+  function reportFailure() {
+    alert(currentLang === 'zh' ? '复制失败，请手动选择复制' : 'Copy failed, please select and copy manually');
   }
 
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(content).then(showCopied).catch(fallbackCopy);
-  } else {
-    fallbackCopy();
+  copyToClipboard(content, showCopied, reportFailure);
+}
+
+/* Quickstart commands: the first line keeps its full text in data-type while
+   the typewriter is still running, so copying mid-animation stays complete. */
+let quickstartCopyTimer = null;
+
+function copyQuickstart() {
+  const body = document.getElementById('terminal-body');
+  const btn = document.getElementById('quickstart-copy');
+  if (!body || !btn) return;
+
+  const commands = collectQuickstartCommands(body);
+
+  function showState(state) {
+    applyQuickstartCopyState(btn, state);
+    if (quickstartCopyTimer) clearTimeout(quickstartCopyTimer);
+    quickstartCopyTimer = setTimeout(() => {
+      applyQuickstartCopyState(btn, 'idle');
+    }, 2000);
   }
+
+  copyToClipboard(commands.join('\n'), () => showState('ok'), () => showState('fail'));
 }
 
 /* ── Whimsy: Terminal Cursor ─────────────── */

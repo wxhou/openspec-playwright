@@ -63,8 +63,8 @@
       <li class="nav-link-item"><a href="#quickstart"><span class="nav-link-text quickstart-zh">快速开始</span><span class="nav-link-text quickstart-en" style="display:none;">Quick Start</span></a></li>
       <li class="nav-link-item"><a href="suggestions.html"><span class="nav-link-text feedback-nav-zh">产品建议</span><span class="nav-link-text feedback-nav-en" style="display:none;">Product feedback</span></a></li>
       <li class="lang-switch">
-        <button class="lang-btn active" data-lang="zh">中</button>
-        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn active" data-lang="zh" aria-label="中文" aria-pressed="true">中</button>
+        <button class="lang-btn" data-lang="en" aria-label="English" aria-pressed="false">EN</button>
       </li>
       <li><button class="nav-copy-btn" onclick="copyClaudeMd()" title="复制 CLAUDE.md 配置到剪贴板">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
@@ -172,6 +172,9 @@ by the entered keyword.
     <div class="terminal-bar">
       <span class="terminal-dot"></span><span class="terminal-dot"></span><span class="terminal-dot"></span>
       <span class="terminal-title">terminal</span>
+      <button class="terminal-copy-btn" id="quickstart-copy" type="button" onclick="copyQuickstart()" title="复制安装命令">
+        <span class="copy-text-zh">复制</span><span class="copy-text-en" style="display:none;">Copy</span>
+      </button>
     </div>
     <div class="terminal-body" id="terminal-body">
       <div><span class="terminal-prompt">$</span> <span class="terminal-cmd" data-type="npm install -g @fission-ai/openspec@latest">npm install -g @fission-ai/openspec@latest</span></div>
@@ -179,8 +182,8 @@ by the entered keyword.
       <div class="t-hidden"><span class="terminal-prompt">$</span> <span class="terminal-cmd">npm install -g openspec-playwright@latest</span></div>
       <div class="t-hidden"><span class="terminal-prompt">$</span> <span class="terminal-cmd">openspec-pw init</span></div>
       <div class="t-hidden"><span class="terminal-prompt">$</span> <span class="terminal-cmd">npx playwright install chromium</span></div>
-      <div class="t-hidden terminal-comment"># In Claude Code:</div>
-      <div class="t-hidden"><span class="terminal-prompt">$</span> <span class="terminal-cmd terminal-cmd-accent">/openspec-e2e &lt;change-name&gt;</span></div>
+      <div class="t-hidden terminal-comment" data-copy-exclude># In Claude Code:</div>
+      <div class="t-hidden" data-copy-exclude><span class="terminal-prompt">$</span> <span class="terminal-cmd terminal-cmd-accent" data-copy-exclude>/openspec-e2e &lt;change-name&gt;</span></div>
     </div>
   </div>
 
@@ -267,6 +270,8 @@ by the entered keyword.
   </div>
 </footer>
 
+<script src="language-toggle.js" defer></script>
+<script src="quickstart-copy.js" defer></script>
 <script src="script.js" defer></script>
 
 </body>

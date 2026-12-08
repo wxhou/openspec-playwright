@@ -13,6 +13,7 @@
   --accent-light: rgba(234, 88, 12, 0.12);
   --ok: #3fb950;
   --ok-dim: rgba(63, 185, 80, 0.15);
+  --err: #f85149;
 
   --font-display: 'Bricolage Grotesque', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-serif: 'Instrument Serif', 'Noto Serif SC', serif;
@@ -801,6 +802,40 @@ section[id],
   font-size: 0.7rem;
   color: var(--muted);
   letter-spacing: 0.06em;
+}
+
+.terminal-copy-btn {
+  margin-left: auto;
+  padding: 3px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 150ms, border-color 150ms, background 150ms;
+}
+
+.terminal-copy-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.terminal-copy-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.terminal-copy-btn.copied {
+  color: var(--ok);
+  border-color: var(--ok);
+  background: var(--ok-dim);
+}
+
+.terminal-copy-btn.copy-failed {
+  color: var(--err);
+  border-color: var(--err);
 }
 
 .terminal-body {

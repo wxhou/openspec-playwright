@@ -70,10 +70,10 @@ function setLanguage(lang) {
   const isZh = lang !== "en";
   document.documentElement.lang = isZh ? "zh-CN" : "en";
 
-  document.querySelectorAll(".lang-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lang === (isZh ? "zh" : "en"));
-  });
-
+  applyLanguageButtonState(
+    document.querySelectorAll(".lang-btn"),
+    isZh ? "zh" : "en",
+  );
   setTextPair(isZh ? "zh" : "en");
 
   document.title = isZh

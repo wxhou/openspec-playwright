@@ -66,8 +66,8 @@ describe("feedback page content", () => {
     expect(pageHtml).toContain('href="index.html" class="nav-logo"');
     expect(pageHtml).toContain('href="index.html#how"');
     expect(pageHtml).toContain('href="index.html#quickstart"');
-    expect(pageHtml).toContain('rel="canonical" href="https://openspec-playwright.pages.dev/suggestions.html"');
-    expect(pageHtml).toContain('property="og:url" content="https://openspec-playwright.pages.dev/suggestions.html"');
+    expect(pageHtml).toContain('rel="canonical" href="https://openspec-playwright.pages.dev/suggestions"');
+    expect(pageHtml).toContain('property="og:url" content="https://openspec-playwright.pages.dev/suggestions"');
   });
 });
 
