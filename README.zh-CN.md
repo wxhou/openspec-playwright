@@ -187,6 +187,10 @@ npx playwright test --project=setup   # 录制一次登录状态
 - 小程序：按上文列出的依赖安装，并执行 `npx playwright install chrome`。
 - 认证：重跑 `npx playwright test --project=setup`，检查 `E2E_AUTH_*`。
 
+## 相关工具
+
+- [cluede](https://github.com/dwisiswant0/cluede)：给 Claude Code 的无损会话记忆。它归档会话记录并通过 MCP 工具检索，让 agent 跨会话回忆之前的测试运行。可选，与本项目相互独立。
+
 ## 贡献与反馈
 
 问题与功能建议请开 [issue](https://github.com/wxhou/openspec-playwright/issues)。欢迎 PR：提交前先跑 `npm run lint`、`npm run typecheck` 与 `npm run test:run`。

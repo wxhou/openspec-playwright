@@ -187,6 +187,10 @@ Every later test reuses the saved session. On Windows PowerShell, set the same n
 - Mini program: install the dependencies listed above and run `npx playwright install chrome`.
 - Auth: rerun `npx playwright test --project=setup` and check the `E2E_AUTH_*` values.
 
+## Related tools
+
+- [cluede](https://github.com/dwisiswant0/cluede): lossless, searchable memory for Claude Code. It archives session transcripts and exposes them as MCP tools, so an agent can recall earlier test runs across sessions. Optional and independent of this project.
+
 ## Contributing and feedback
 
 Report bugs and propose features in [issues](https://github.com/wxhou/openspec-playwright/issues). Pull requests are welcome: run `npm run lint`, `npm run typecheck` and `npm run test:run` before sending one.

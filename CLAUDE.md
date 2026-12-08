@@ -14,7 +14,7 @@ Setup tool for OpenSpec + Playwright E2E integration.
 
 ## Key Files
 
-- `package.json` — ESM module, Node >= 20
+- `package.json` — ESM module, Node >= 22
 - `src/index.ts` — CLI entry with commander
 
 ## Build & Test
