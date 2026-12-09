@@ -121,20 +121,25 @@ jobs:
       # through it with backoff instead of failing and paging the owner.
       # Only transient registry errors retry; auth/publish-config errors
       # fail immediately. Total backoff covers ~58 minutes.
+      # A successful publish is not enough: npmjs can take minutes to serve the
+      # new version, and the runner's default registry may be a lagging mirror.
+      # Poll the official registry before declaring the release done.
       - name: Publish to npm
         run: |
+          VERSION="${GITHUB_REF#refs/tags/v}"
           ATTEMPTS=6
           DELAYS=(60 120 300 600 1200 1200)
           for i in $(seq 1 $ATTEMPTS); do
             ERR=$(npm publish --access public 2>&1) && {
+              echo "$ERR"
               echo "Published on attempt $i"
-              exit 0
+              break
             }
             echo "$ERR"
             # Re-runs after a successful publish must not go red (registry returns E403).
             if echo "$ERR" | grep -q "cannot publish over the previously published versions"; then
               echo "Version already published — treating as success"
-              exit 0
+              break
             fi
             if [ "$i" -eq "$ATTEMPTS" ]; then
               echo "All $ATTEMPTS attempts exhausted"
@@ -149,5 +154,18 @@ jobs:
               exit 1
             fi
           done
+
+          for i in $(seq 1 20); do
+            if npm view "openspec-playwright@$VERSION" version \
+              --registry=https://registry.npmjs.org --prefer-online 2>/dev/null \
+              | grep -Fqx "$VERSION"; then
+              echo "Official registry confirms openspec-playwright@$VERSION"
+              exit 0
+            fi
+            echo "Official registry does not serve $VERSION yet (attempt $i/20) — retrying in 20s"
+            sleep 20
+          done
+          echo "npm publish reported success but https://registry.npmjs.org does not show $VERSION"
+          exit 1
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
