@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `lint-guidelines.md` 的五语言规则补齐 Rust、Go、Java，并让 `doctor` 按构建文件或源码信号为 JavaScript/TypeScript、Python、Rust、Go、Java 给出可选提示；`--lint-config` 仍只生成 ESLint/ruff 配置
+
 ## [0.3.131] - 2026-12-08
 
 ### Changed

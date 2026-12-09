@@ -44,12 +44,69 @@ const template = readFileSync(
 const templateLf = normalizeEol(template);
 
 describe("lint-guidelines checklist data ↔ template pairing", () => {
+  function ruleRow(ruleId: string): string | undefined {
+    return templateLf
+      .split("\n")
+      .find(
+        (line) =>
+          line.startsWith("| `") && line.includes(`\`${ruleId}\``),
+      );
+  }
+
   it("template contains every rule id from the data source", () => {
     for (const rule of LINT_GUIDELINE_RULES) {
       expect(template.includes(`\`${rule.id}\``), `missing \`${rule.id}\``).toBe(
         true,
       );
     }
+  });
+
+  it("template groups rules across all five language stacks", () => {
+    expect(
+      [...new Set(LINT_GUIDELINE_RULES.map((rule) => rule.language))],
+    ).toEqual(["js-ts", "python", "rust", "go", "java"]);
+  });
+
+  it("each rule row sits under its language heading", () => {
+    const headings: Record<string, string> = {
+      "js-ts": "### JavaScript / TypeScript",
+      python: "### Python",
+      rust: "### Rust",
+      go: "### Go",
+      java: "### Java",
+    };
+    for (const rule of LINT_GUIDELINE_RULES) {
+      const heading = headings[rule.language];
+      const start = templateLf.indexOf(`${heading}\n`);
+      expect(start, `missing heading ${heading}`).toBeGreaterThanOrEqual(0);
+      const next = templateLf.indexOf("\n### ", start + heading.length);
+      const section = templateLf.slice(start, next === -1 ? undefined : next);
+      expect(section, `\`${rule.id}\` not under ${heading}`).toContain(
+        `\`${rule.id}\``,
+      );
+    }
+  });
+
+  it("each rule row carries the data category and default marker", () => {
+    for (const rule of LINT_GUIDELINE_RULES) {
+      const row = ruleRow(rule.id);
+      expect(row, `missing table row for \`${rule.id}\``).toBeDefined();
+      expect(row).toContain(`| ${rule.category} |`);
+      expect(row).toContain(rule.defaultOn ? "on by default" : "off by default");
+    }
+  });
+
+  it("Java checks stay opt-in until the project enables the tool", () => {
+    const javaRules = LINT_GUIDELINE_RULES.filter(
+      (rule) => rule.language === "java",
+    );
+    expect(javaRules.map((rule) => rule.id)).toEqual([
+      "EmptyCatchBlock",
+      "MissingJavadocType",
+      "MissingJavadocMethod",
+      "ReturnValueIgnored",
+    ]);
+    expect(javaRules.every((rule) => !rule.defaultOn)).toBe(true);
   });
 
   it("template checksum matches its body (tool-owned, refreshed safely)", () => {
@@ -69,7 +126,7 @@ describe("lint-guidelines checklist data ↔ template pairing", () => {
     expect(isChecklistUnmodified(crlf)).toBe(true);
   });
 
-  it("default-state contract: B904 and the docstring presence rules are off by default", () => {
+  it("default-state contract: opt-in rules stay off by default", () => {
     const offByDefault = LINT_GUIDELINE_RULES.filter((r) => !r.defaultOn);
     expect(offByDefault.map((r) => r.id)).toEqual([
       "B904",
@@ -78,6 +135,13 @@ describe("lint-guidelines checklist data ↔ template pairing", () => {
       "D102",
       "D103",
       "jsdoc/require-jsdoc",
+      "missing_docs",
+      "let_underscore_must_use",
+      "match_wild_err_arm",
+      "EmptyCatchBlock",
+      "MissingJavadocType",
+      "MissingJavadocMethod",
+      "ReturnValueIgnored",
     ]);
   });
 
@@ -89,7 +153,7 @@ describe("lint-guidelines checklist data ↔ template pairing", () => {
 
 describe("lint-guidelines install / refresh (content-based ownership)", () => {
   const staleBody = templateLf.replace(
-    "## Swallowed errors\n",
+    "## Rule catalogue\n",
     "## Swallowed errors (old)\n",
   );
 
@@ -149,7 +213,7 @@ describe("lint-guidelines install / refresh (content-based ownership)", () => {
     const root = mkdtempSync(join(tmpdir(), "ospw-lintguidelines-"));
     try {
       const handEdited = templateLf.replace(
-        "## Swallowed errors\n",
+        "## Rule catalogue\n",
         "## My Rules\n",
       );
       writeFileSync(join(root, LINT_GUIDELINES_RELPATH), handEdited);
@@ -217,7 +281,7 @@ describe("lint-guidelines removal (content-based ownership)", () => {
     const root = mkdtempSync(join(tmpdir(), "ospw-lintguidelines-rm-"));
     try {
       const handEdited = templateLf.replace(
-        "## Swallowed errors\n",
+        "## Rule catalogue\n",
         "## My Rules\n",
       );
       writeFileSync(join(root, LINT_GUIDELINES_RELPATH), handEdited);
@@ -285,6 +349,23 @@ describe("findSourceFile (bounded scan)", () => {
       expect(findSourceFile(root, [".ts", ".mjs"])).toBeNull();
       writeFileSync(join(root, "app.mjs"), "export {};\n");
       expect(findSourceFile(root, [".ts", ".mjs"])).toBe(join(root, "app.mjs"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("skips Rust/Go/Java build output dirs during source fallback", () => {
+    const root = mkdtempSync(join(tmpdir(), "ospw-findsource-"));
+    try {
+      for (const [dir, file] of [
+        ["target", "out.rs"],
+        ["vendor", "dep.go"],
+        [".gradle", "generated.java"],
+      ]) {
+        mkdirSync(join(root, dir));
+        writeFileSync(join(root, dir, file), "");
+      }
+      expect(findSourceFile(root, [".rs", ".go", ".java"])).toBeNull();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

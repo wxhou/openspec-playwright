@@ -21,14 +21,32 @@ import { readTextFileCapped } from "./file-read.js";
 import { normalizeEol } from "../commands/editors/agents.js";
 import { isPathInsideProjectRoot } from "./path-guard.js";
 
+export type LintLanguage = "js-ts" | "python" | "rust" | "go" | "java";
+
+export type LintCategory = "swallowed-errors" | "docstrings";
+
 export interface LintRuleEntry {
   /** Rule id as written in linter config/docs. */
   id: string;
+  /** Language stack the rule belongs to. */
+  language: LintLanguage;
+  /** Employee-standards clause family the rule supports. */
+  category: LintCategory;
   /** Linter that owns the rule. */
-  tool: "ESLint" | "ruff" | "pylint";
+  tool:
+    | "ESLint"
+    | "ruff"
+    | "pylint"
+    | "rustc"
+    | "clippy"
+    | "errcheck"
+    | "revive"
+    | "PMD"
+    | "Checkstyle"
+    | "Error Prone";
   /** What shape the rule fires on. */
   semantics: string;
-  /** Enabled by the linter's default rule set (no config needed). */
+  /** On once the owning tool runs without project-level rule selection. */
   defaultOn: boolean;
   /** Trigger scope — what the rule deliberately does NOT flag. */
   scope: string;
@@ -37,6 +55,8 @@ export interface LintRuleEntry {
 export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   {
     id: "no-empty",
+    language: "js-ts",
+    category: "swallowed-errors",
     tool: "ESLint",
     semantics: "empty catch block with no comment",
     defaultOn: true,
@@ -44,6 +64,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "E722",
+    language: "python",
+    category: "swallowed-errors",
     tool: "ruff",
     semantics: "bare `except:`",
     defaultOn: true,
@@ -51,6 +73,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "S110",
+    language: "python",
+    category: "swallowed-errors",
     tool: "ruff",
     semantics: "`except Exception: pass`",
     defaultOn: true,
@@ -58,6 +82,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "S112",
+    language: "python",
+    category: "swallowed-errors",
     tool: "ruff",
     semantics: "`except Exception: continue`",
     defaultOn: true,
@@ -65,6 +91,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "BLE001",
+    language: "python",
+    category: "swallowed-errors",
     tool: "ruff",
     semantics: "blind `except Exception` / `except BaseException`",
     defaultOn: true,
@@ -72,6 +100,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "B904",
+    language: "python",
+    category: "swallowed-errors",
     tool: "ruff",
     semantics: "`raise` inside an except handler without `from` (dropped causality; rethrown as-is exempt)",
     defaultOn: false,
@@ -79,6 +109,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "W0702",
+    language: "python",
+    category: "swallowed-errors",
     tool: "pylint",
     semantics: "bare-except",
     defaultOn: true,
@@ -86,6 +118,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "W0718",
+    language: "python",
+    category: "swallowed-errors",
     tool: "pylint",
     semantics: "broad-exception-caught",
     defaultOn: true,
@@ -93,6 +127,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "W0707",
+    language: "python",
+    category: "swallowed-errors",
     tool: "pylint",
     semantics: "raise-missing-from (dropped causality)",
     defaultOn: true,
@@ -100,6 +136,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "D100",
+    language: "python",
+    category: "docstrings",
     tool: "ruff",
     semantics: "public module without a docstring",
     defaultOn: false,
@@ -107,6 +145,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "D101",
+    language: "python",
+    category: "docstrings",
     tool: "ruff",
     semantics: "public class without a docstring",
     defaultOn: false,
@@ -114,6 +154,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "D102",
+    language: "python",
+    category: "docstrings",
     tool: "ruff",
     semantics: "public method without a docstring",
     defaultOn: false,
@@ -121,6 +163,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "D103",
+    language: "python",
+    category: "docstrings",
     tool: "ruff",
     semantics: "public function without a docstring",
     defaultOn: false,
@@ -128,6 +172,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "jsdoc/require-jsdoc",
+    language: "js-ts",
+    category: "docstrings",
     tool: "ESLint",
     semantics: "function declaration without a JSDoc block",
     defaultOn: false,
@@ -135,6 +181,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "C0114",
+    language: "python",
+    category: "docstrings",
     tool: "pylint",
     semantics: "missing-module-docstring",
     defaultOn: true,
@@ -142,6 +190,8 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "C0115",
+    language: "python",
+    category: "docstrings",
     tool: "pylint",
     semantics: "missing-class-docstring",
     defaultOn: true,
@@ -149,10 +199,102 @@ export const LINT_GUIDELINE_RULES: LintRuleEntry[] = [
   },
   {
     id: "C0116",
+    language: "python",
+    category: "docstrings",
     tool: "pylint",
     semantics: "missing-function-docstring",
     defaultOn: true,
     scope: "pylint's default rule set; disabled only by project config",
+  },
+  {
+    id: "unused_must_use",
+    language: "rust",
+    category: "swallowed-errors",
+    tool: "rustc",
+    semantics: "unused `#[must_use]` return value",
+    defaultOn: true,
+    scope: "warn by default; `let _ =` silences it; only `#[must_use]` values",
+  },
+  {
+    id: "missing_docs",
+    language: "rust",
+    category: "docstrings",
+    tool: "rustc",
+    semantics: "public item without documentation",
+    defaultOn: false,
+    scope: "allow by default; opt in with `#![warn(missing_docs)]` or `-W missing_docs`; checks presence, not content; `clippy::missing_errors_doc` / `missing_panics_doc` are supplemental contracts",
+  },
+  {
+    id: "let_underscore_must_use",
+    language: "rust",
+    category: "swallowed-errors",
+    tool: "clippy",
+    semantics: "`let _ =` on a `#[must_use]` value",
+    defaultOn: false,
+    scope: "Clippy restriction lint; opt in via `-W clippy::let_underscore_must_use` or Cargo `[lints.clippy]`",
+  },
+  {
+    id: "match_wild_err_arm",
+    language: "rust",
+    category: "swallowed-errors",
+    tool: "clippy",
+    semantics: "`Err(_)` arm that panics instead of using the error value",
+    defaultOn: false,
+    scope: "Clippy pedantic lint; allow by default; only `Result` matches whose wildcard `Err(_)` / `Err(_e)` arm immediately panics; does not catch `if let Err(_)` or `unwrap_or`",
+  },
+  {
+    id: "errcheck",
+    language: "go",
+    category: "swallowed-errors",
+    tool: "errcheck",
+    semantics: "unchecked error return",
+    defaultOn: true,
+    scope: "unchecked errors when errcheck runs; `check-blank: true` also flags `_ = err`; not part of `go vet`",
+  },
+  {
+    id: "exported",
+    language: "go",
+    category: "docstrings",
+    tool: "revive",
+    semantics: "exported identifier without a doc comment",
+    defaultOn: true,
+    scope: "revive's default rule set; comments on exported types, functions, methods, vars and consts; content is not checked",
+  },
+  {
+    id: "EmptyCatchBlock",
+    language: "java",
+    category: "swallowed-errors",
+    tool: "PMD",
+    semantics: "empty catch block",
+    defaultOn: false,
+    scope: "PMD rule; opt in via a ruleset; `allowCommentedBlocks=false` also flags commented blocks",
+  },
+  {
+    id: "MissingJavadocType",
+    language: "java",
+    category: "docstrings",
+    tool: "Checkstyle",
+    semantics: "public type without Javadoc",
+    defaultOn: false,
+    scope: "Checkstyle check; opt in; default public types; content is not checked",
+  },
+  {
+    id: "MissingJavadocMethod",
+    language: "java",
+    category: "docstrings",
+    tool: "Checkstyle",
+    semantics: "public method without Javadoc",
+    defaultOn: false,
+    scope: "Checkstyle check; opt in; default public methods; `@Override` methods are exempt; content is not checked",
+  },
+  {
+    id: "ReturnValueIgnored",
+    language: "java",
+    category: "swallowed-errors",
+    tool: "Error Prone",
+    semantics: "ignored return value that must be used (`@CheckReturnValue` or a known JDK/library method)",
+    defaultOn: false,
+    scope: "Error Prone checker; opt in by enabling the compiler plugin; checks annotated and known JDK/library methods; ERROR once the plugin runs; compile-time",
   },
 ];
 
@@ -449,7 +591,8 @@ export function findRuffConfig(projectRoot: string): FoundLintConfig | null {
   return null;
 }
 
-const SCAN_SKIP_DIRS = new Set([
+/** Directory names skipped by bounded source scans (build output, deps, caches). */
+export const SCAN_SKIP_DIRS = new Set([
   "node_modules",
   "dist",
   "build",
@@ -461,6 +604,9 @@ const SCAN_SKIP_DIRS = new Set([
   ".next",
   ".turbo",
   ".cache",
+  "target",
+  "vendor",
+  ".gradle",
 ]);
 const SCAN_MAX_ENTRIES = 200;
 const SCAN_MAX_DEPTH = 4;

@@ -1065,12 +1065,26 @@ describe("doctor lint probes", () => {
     expect(parsed.ok).toBe(true);
   });
 
+  it("Rust build file → optional lint-rust row and neutral no-config advice", async () => {
+    mockProjectFiles({ "Cargo.toml": "[package]\nname = 'fixture'\n" });
+    const parsed = await runLintDoctorJson();
+    const rows = lintRows(parsed);
+    const rust = rows.find((c) => c.name === "lint-rust");
+    expect(rust?.ok).toBe(true);
+    expect(rust?.message).toContain("unused_must_use");
+    const info = rows.find((c) => c.name === "lint-config");
+    expect(info?.message).toContain("no ESLint or ruff config found");
+    expect(info?.message).not.toContain("JavaScript/TypeScript/Python");
+    expect(parsed.ok).toBe(true);
+  });
+
   it("bare pyproject.toml without [tool.ruff] does not count as a ruff config", async () => {
     mockProjectFiles({ "pyproject.toml": "[project]\nname = 'x'\n" });
     const parsed = await runLintDoctorJson();
     const rows = lintRows(parsed);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].name).toBe("lint-config");
+    expect(rows.map((c) => c.name)).toEqual(["lint-python", "lint-config"]);
+    expect(rows[0].message).toContain("ruff/pylint");
+    expect(parsed.ok).toBe(true);
   });
 
   it("longer rule ids do not count as no-empty coverage", async () => {

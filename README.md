@@ -161,7 +161,7 @@ Target flags: `--api`, `--miniprogram`, `--with-api`, `--frontend` / `--no-front
 
 **CI.** `init --ci` writes a GitHub Actions workflow; `--auto-pipeline` adds the headless agent workflow (started by the `openspec:auto` label or a manual dispatch), which needs the `ANTHROPIC_API_KEY` secret (plus the E2E auth secrets for authenticated apps).
 
-**Hooks and lint.** `--hook[=static|full]` installs a Claude Code Stop hook that runs `gate` and blocks the agent on failure. `--lint-config` adds an ESLint/ruff config for the swallow-error checklist.
+**Hooks and lint.** `--hook[=static|full]` installs a Claude Code Stop hook that runs `gate` and blocks the agent on failure. `--lint-config` adds an ESLint/ruff config for the swallow-error checklist. The installed `lint-guidelines.md` also covers JavaScript/TypeScript, Python, Rust, Go and Java rules; `doctor` points to them when it detects those projects, while configuration stays project-owned.
 
 **Reference.** The [project site](https://openspec-playwright.pages.dev/) covers features and workflows; [`docs/llms.txt`](https://github.com/wxhou/openspec-playwright/blob/main/docs/llms.txt) is a compact index; [`CHANGELOG.md`](https://github.com/wxhou/openspec-playwright/blob/main/CHANGELOG.md) records behavior changes.
 

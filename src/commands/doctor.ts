@@ -41,6 +41,7 @@ import {
 import { hasRuleFileMarkers, wrapperRulesFile, fullRulesFile, wrapperHasMarkers } from "./editors/project-rules.js";
 import { companionDoctorChecks, invalidShapeChecks } from "./doctor-api-suite.js";
 import { miniProgramRunnerCheck, miniProgramRuntimeChecks } from "./doctor-miniprogram.js";
+import { languageLintChecks, lintConfigAdvice } from "./doctor-lint-languages.js";
 
 /** One line describing how the API target's server is provided. */
 function apiStartupMessage(startup: ApiStartup): string {
@@ -106,6 +107,11 @@ const OPTIONAL_NAMES = new Set([
   "playwright-cli",
   "lint-config",
   "lint-eslint",
+  "lint-js-ts",
+  "lint-python",
+  "lint-rust",
+  "lint-go",
+  "lint-java",
   "lint-ruff",
   "lint-ruff-cli",
   "lint-pylint-cli",
@@ -1323,13 +1329,15 @@ export async function doctor(options: DoctorOptions = {}) {
     });
   }
 
+  const languageChecks = languageLintChecks(projectRoot);
+  checks.push(...languageChecks);
+
   if (!eslintConfig && !ruffConfig && !pyLintConfigFile) {
     checks.push({
       category: "Lint",
       name: "lint-config",
       ok: true,
-      message:
-        "no ESLint or ruff config found — see lint-guidelines.md if you add one",
+      message: lintConfigAdvice(languageChecks),
     });
   }
 
