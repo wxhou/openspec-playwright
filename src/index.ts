@@ -437,6 +437,19 @@ program
   });
 
 program
+  .command("report [change]")
+  .description("Generate a spec-to-test traceability report for a change")
+  .option("--json", "Emit JSON instead of Markdown")
+  .option("--out <path>", "Write the report to a path inside the project")
+  .option("--ledger <path>", "Read test status from an explicit scenario ledger")
+  .option("--report <path>", "Read test status from an explicit Playwright report")
+  .option("--force", "Overwrite an existing --out file")
+  .action(async (change, opts) => {
+    const { report } = await import("./commands/report.js");
+    process.exitCode = await report(change, opts);
+  });
+
+program
   .command("explore")
   .description("Explore app routes with Playwright")
   .option(

@@ -146,6 +146,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。 |
 | `openspec-pw add api` | 为已有 Web 项目追加零浏览器 API 套件。 |
 | `openspec-pw coverage <change>` | 报告 spec 与测试的覆盖情况。`--fail-under <pct>` 设阈值；`--plan <file>` 校验测试计划；`--require-mapped` 作为确定性门禁。 |
+| `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供证据；`--force` 覆盖已有输出。 |
 | `openspec-pw audit` | 列出 spec 锚已失效的测试；`--gate` 有发现时退出 1。 |
 | `openspec-pw flake` | 检测不稳定模式；`--gate <severity>`（HIGH、MEDIUM 或 ALL）有发现时退出非零。 |
 | `openspec-pw migrate` | 迁移旧测试文件到当前目录结构。 |

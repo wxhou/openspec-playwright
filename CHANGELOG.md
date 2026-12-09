@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `openspec-pw report [change]` 生成只读的 spec → scenario → test 追溯矩阵：省略 change 时列出并选择；复用确定性映射规则，状态与证据只来自显式传入的 ledger/Playwright 报告，支持 JSON、项目内输出路径与 `--force` 覆盖
 - `lint-guidelines.md` 的五语言规则补齐 Rust、Go、Java，并让 `doctor` 按构建文件或源码信号为 JavaScript/TypeScript、Python、Rust、Go、Java 给出可选提示；`--lint-config` 仍只生成 ESLint/ruff 配置
 
 ## [0.3.131] - 2026-12-08

@@ -146,6 +146,7 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 | `openspec-pw gate [change]` | Run every quality check: validate → lint → typecheck → test → flake → e2e. |
 | `openspec-pw add api` | Add a browserless API suite to an existing Web project. |
 | `openspec-pw coverage <change>` | Report spec–test coverage. `--fail-under <pct>` sets a threshold; `--plan <file>` checks a test plan; `--require-mapped` makes it a deterministic gate. |
+| `openspec-pw report [change]` | Print a read-only spec → scenario → test traceability matrix; prompts for a change when omitted. `--json` emits structured data; `--out <path>` writes inside the project; `--ledger` / `--report` supply evidence; `--force` overwrites an existing output. |
 | `openspec-pw audit` | List tests whose spec anchors no longer match; `--gate` exits 1 on findings. |
 | `openspec-pw flake` | Detect flake patterns; `--gate <severity>` (HIGH, MEDIUM or ALL) exits non-zero on findings. |
 | `openspec-pw migrate` | Migrate old test files to the current layout. |
