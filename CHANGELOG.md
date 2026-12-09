@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.132] - 2026-12-09
 
 ### Added
 - `openspec-pw report [change]` 生成只读的 spec → scenario → test 追溯矩阵：省略 change 时列出并选择；复用确定性映射规则，状态与证据只来自显式传入的 ledger/Playwright 报告，支持 JSON、项目内输出路径与 `--force` 覆盖
