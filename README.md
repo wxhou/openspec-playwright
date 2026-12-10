@@ -140,7 +140,7 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 |---|---|
 | `openspec-pw -v` | Print the version. |
 | `openspec-pw init` | Install the integration and scaffold a target. |
-| `openspec-pw update` | Update the CLI and refresh generated files; your edits to tool files are kept. |
+| `openspec-pw update` | Update the CLI and refresh generated files; your edits to tool files are kept. A project that was never initialized stops with an `init` hint. |
 | `openspec-pw doctor` | Check prerequisites; exits non-zero when a required check fails. `--json` for machine output. |
 | `openspec-pw mini-dev [project]` | Start the mini-program dev server for page exploration; `--path <page>` opens a page, `--open` launches the browser. |
 | `openspec-pw gate [change]` | Run every quality check: validate → lint → typecheck → test → flake → e2e. |

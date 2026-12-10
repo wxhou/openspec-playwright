@@ -953,6 +953,12 @@ describe("update: OpenSpec CLI version", () => {
     vi.mocked(openSpecCliStatus).mockReturnValue({ ok: true, major: 2 });
     const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-cli2-"));
     mkdirSync(join(projectDir, "openspec"), { recursive: true });
+    // An openspec-pw rules block marks the project initialized; without one
+    // update stops before the CLI-status check under test.
+    writeFileSync(
+      join(projectDir, "AGENTS.md"),
+      "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n",
+    );
     const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
     const logs: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
@@ -968,6 +974,44 @@ describe("update: OpenSpec CLI version", () => {
       rmSync(projectDir, { recursive: true, force: true });
     }
     expect(logs.join("\n")).not.toContain("⚠ OpenSpec");
+    // Positive proof the gate let the run through: --no-skill announces its
+    // phase, which only prints after the initialization gate.
+    expect(logs.join("\n")).toContain("--no-skill");
+  });
+});
+
+// ─── Initialization gate ──────────────────────────────────────────────────
+
+describe("update: initialization gate", () => {
+  it("does not count a user-installed playwright MCP entry as initialization", async () => {
+    const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-gate-mcp-"));
+    mkdirSync(join(projectDir, "openspec"), { recursive: true });
+    mkdirSync(join(projectDir, ".claude"), { recursive: true });
+    writeFileSync(
+      join(projectDir, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          "playwright-test": { command: "npx", args: ["-y", "@playwright/mcp"] },
+        },
+      }),
+    );
+    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
+      logs.push(args.join(" "));
+    });
+    let checklistCreated = true;
+    try {
+      const { update } = await import("../../src/commands/update.js");
+      await update({ cli: false, skill: false, mcp: false });
+      checklistCreated = existsSync(join(projectDir, "lint-guidelines.md"));
+    } finally {
+      logSpy.mockRestore();
+      cwdSpy.mockRestore();
+      rmSync(projectDir, { recursive: true, force: true });
+    }
+    expect(logs.join("\n")).toContain("not initialized");
+    expect(checklistCreated).toBe(false);
   });
 });
 

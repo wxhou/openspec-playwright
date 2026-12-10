@@ -247,6 +247,12 @@ describe("syncProjectTemplates: legacy command names", () => {
     const seedPath = join(testsDir, "seed.spec.ts");
     writeFileSync(seedPath, `throw new Error(\`${LEGACY_SEED_HINT}\`);\n`);
     mkdirSync(join(projectDir, "openspec"), { recursive: true });
+    // An openspec-pw rules block marks the project initialized; without one
+    // update stops before the --no-skill path under test.
+    writeFileSync(
+      join(projectDir, "AGENTS.md"),
+      "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n",
+    );
     const { openSpecCliStatus } = await import(
       "../../src/shared/openspec-version.js"
     );
@@ -262,5 +268,7 @@ describe("syncProjectTemplates: legacy command names", () => {
 
     expect(readFileSync(seedPath, "utf-8")).toContain(LEGACY_SEED_HINT);
     expect(logs.join("\n")).not.toContain("Migrated");
+    // Positive proof the initialization gate let the run through.
+    expect(logs.join("\n")).toContain("--no-skill");
   });
 });

@@ -41,6 +41,7 @@ vi.mock("../src/commands/editors.js", async (importOriginal) => {
 import {
   existsSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
   lstatSync,
 } from "fs";
@@ -55,6 +56,7 @@ import { OPENSPEC_START, OPENSPEC_END } from "../src/shared/drift.js";
 
 const existsSyncMock = vi.mocked(existsSync);
 const readFileSyncMock = vi.mocked(readFileSync);
+const readdirSyncMock = vi.mocked(readdirSync);
 const lstatSyncMock = vi.mocked(lstatSync);
 const execFileMock = vi.mocked(execFileAsync);
 const installOpenSpecBlockMock = vi.mocked(installOpenSpecBlock);
@@ -77,6 +79,8 @@ describe("update() early return", () => {
     cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(root);
     logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     existsSyncMock.mockReturnValue(false);
+    // Editor detection walks directories; the mocked fs has none.
+    readdirSyncMock.mockReturnValue([]);
   });
 
   afterEach(() => {
@@ -95,6 +99,35 @@ describe("update() early return", () => {
     expect(logText()).toContain("openspec-pw init");
     // No CLI update attempted after the early return
     expect(execFileMock).not.toHaveBeenCalled();
+  });
+
+  it("prints only the init hint when openspec/ exists but openspec-pw was never initialized", async () => {
+    existsSyncMock.mockImplementation((p: unknown) => String(p).endsWith("openspec"));
+    await update({ cli: false, skill: false, mcp: false });
+
+    expect(logText()).toContain("not initialized");
+    // No project writes: neither templates nor the checklist path ran.
+    expect(logText()).not.toContain("Commands & templates");
+    expect(logText()).not.toContain("Generated:");
+    expect(logText()).not.toContain("Update complete!");
+  });
+
+  it("still updates when a rules block proves a past init", async () => {
+    existsSyncMock.mockImplementation((p: unknown) => {
+      const s = String(p);
+      return s.endsWith("openspec") || s.endsWith("AGENTS.md");
+    });
+    readFileSyncMock.mockImplementation((p: unknown) => {
+      if (String(p).endsWith("AGENTS.md")) {
+        return "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n";
+      }
+      return "checklist template body";
+    });
+    await update({ cli: false, skill: false, mcp: false });
+
+    expect(logText()).not.toContain("not initialized");
+    // Positive proof the gate let the run through.
+    expect(logText()).toContain("Generated:");
   });
 });
 

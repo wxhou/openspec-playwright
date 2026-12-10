@@ -32,6 +32,15 @@ function addCompanion(root: string, withConfig = true): void {
   }
 }
 
+/** An openspec-pw rules block marks a project openspec-pw already initialized. */
+function markInitialized(root: string): void {
+  write(
+    root,
+    "AGENTS.md",
+    "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n",
+  );
+}
+
 describe("update: API companion", () => {
   let root: string;
 
@@ -175,10 +184,14 @@ describe("update: API companion", () => {
 
   it("--no-skill skips companion repair", async () => {
     mkdirSync(join(root, "openspec"), { recursive: true });
+    markInitialized(root);
     addWebScaffold(root);
     addCompanion(root, false);
     const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(root);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      logs.push(String(line));
+    });
     try {
       const { update } = await import("../../src/commands/update.js");
       await update({ cli: false, skill: false, mcp: false });
@@ -187,5 +200,7 @@ describe("update: API companion", () => {
       cwdSpy.mockRestore();
     }
     expect(existsSync(join(root, "playwright.api.config.ts"))).toBe(false);
+    // Positive proof the initialization gate let the run through.
+    expect(logs.join("\n")).toContain("--no-skill");
   });
 });

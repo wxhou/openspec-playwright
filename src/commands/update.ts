@@ -31,6 +31,8 @@ import {
   opencodeAdapter,
   syncVendoredAgents,
   normalizeEol,
+  hasAnyCommandArtifacts,
+  projectHasOpenSpecPwState,
 } from "./editors.js";
 import { syncAndPrintRunner } from "./miniprogram.js";
 import {
@@ -164,20 +166,6 @@ export function isGlobalInstall(
   return process.platform === "win32"
     ? running.toLowerCase() === global.toLowerCase()
     : running === global;
-}
-
-/** Any openspec-pw command artifact in either naming family exists. */
-function hasAnyCommandArtifacts(projectRoot: string): boolean {
-  for (const style of ["opsx", "openspec"] as const) {
-    if (
-      getAllAdapters(style).some((adapter) =>
-        hasCommandArtifacts(projectRoot, adapter),
-      )
-    ) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /** Editors whose project rules file is a thin wrapper (not AGENTS.md), with their installers. */
@@ -325,7 +313,21 @@ export async function update(options: UpdateOptions) {
     }
   }
 
-  // 1b. Sync local devDependency if present
+  // 1b. A project can have OpenSpec (`openspec/`) without openspec-pw.
+  // update maintains openspec-pw products; with none in the project there is
+  // nothing to refresh, and the phases below would write (managed
+  // .gitignore block, lint checklist) into a project that never opted in.
+  // The CLI self-update above already ran — it is global state, not
+  // project state.
+  if (!projectHasOpenSpecPwState(projectRoot)) {
+    console.log(chalk.yellow("  ⚠ openspec-pw is not initialized in this project."));
+    console.log(
+      chalk.gray('  Run "openspec-pw init" first to set up the integration.\n'),
+    );
+    return;
+  }
+
+  // 1c. Sync local devDependency if present
   const pkgJsonPath = join(projectRoot, "package.json");
   if (existsSync(pkgJsonPath)) {
     let devDepVersion: string | undefined;
