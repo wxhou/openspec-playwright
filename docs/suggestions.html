@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-lang="zh">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -25,92 +25,12 @@
 <link rel="preload" href="fonts/noto-sans-sc-subset-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/noto-sans-sc-subset-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="style.css">
 <!-- Cloudflare Web Analytics -->
 <script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "aac35fa51290412eadfd2e9623b3aec6"}'></script>
 <!-- End Cloudflare Web Analytics -->
 </head>
 <body>
-
-<!-- ── Nav ── -->
-<nav>
-  <div class="nav-inner">
-    <a href="index.html" class="nav-logo">
-      <div class="nav-logo-mark">OP</div>
-      <span class="nav-logo-text">openspec-playwright</span>
-    </a>
-    <ul class="nav-links">
-      <li class="nav-link-item"><a href="index.html#how"><span class="nav-link-text fb-nav-how-zh">工作方式</span><span class="nav-link-text fb-nav-how-en" style="display:none;">How it works</span></a></li>
-      <li class="nav-link-item"><a href="index.html#quickstart"><span class="nav-link-text fb-nav-quickstart-zh">快速开始</span><span class="nav-link-text fb-nav-quickstart-en" style="display:none;">Quick Start</span></a></li>
-      <li class="nav-link-item"><a href="suggestions.html" aria-current="page"><span class="nav-link-text fb-nav-feedback-zh">产品建议</span><span class="nav-link-text fb-nav-feedback-en" style="display:none;">Product feedback</span></a></li>
-      <li class="lang-switch">
-        <button class="lang-btn active" data-lang="zh" aria-label="中文" aria-pressed="true">中</button>
-        <button class="lang-btn" data-lang="en" aria-label="English" aria-pressed="false">EN</button>
-      </li>
-    </ul>
-  </div>
-</nav>
-
-<main>
-<section class="section feedback-page">
-  <header class="feedback-hero">
-    <h1 class="feedback-title">
-      <span class="fb-title-zh">想<em>加点什么</em>？</span>
-      <span class="fb-title-en" style="display:none;">What should we <em>add</em>?</span>
-    </h1>
-    <p class="feedback-lede">
-      <span class="fb-lede-zh">功能建议、体验问题和文档缺口，都可以在这里说。</span>
-      <span class="fb-lede-en" style="display:none;">Feature ideas, friction, and missing docs — tell us here.</span>
-    </p>
-  </header>
-
-  <section class="feedback-comments" aria-labelledby="feedback-comments-title">
-    <h2 class="feedback-sr" id="feedback-comments-title"><span class="fb-comments-title-zh">讨论区</span><span class="fb-comments-title-en" style="display:none;">Discussion</span></h2>
-    <p class="feedback-notice" id="feedback-notice" role="status" hidden>
-      <span class="fb-notice-zh">评论暂未配置，可先前往 GitHub Discussions。</span>
-      <span class="fb-notice-en" style="display:none;">Comments are not configured yet — use GitHub Discussions.</span>
-    </p>
-    <p class="feedback-notice" id="feedback-load-error" role="status" hidden>
-      <span class="fb-error-zh">评论加载失败，请刷新重试。</span>
-      <span class="fb-error-en" style="display:none;">Comments failed to load — refresh to retry.</span>
-    </p>
-    <div class="feedback-thread" id="feedback-thread"></div>
-    <p class="feedback-meta">
-      <span class="fb-meta-zh">评论与账号信息由 GitHub 存储和处理 · 需 GitHub 账号 · <a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement" target="_blank" rel="noopener">隐私声明</a> · <a href="https://github.com/wxhou/openspec-playwright/discussions" target="_blank" rel="noopener">GitHub Discussions ↗</a></span>
-      <span class="fb-meta-en" style="display:none;">Comments and profiles are stored and processed by GitHub · GitHub account required · <a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement" target="_blank" rel="noopener">Privacy</a> · <a href="https://github.com/wxhou/openspec-playwright/discussions" target="_blank" rel="noopener">GitHub Discussions ↗</a></span>
-    </p>
-    <noscript>
-      <p class="feedback-noscript"><span class="fb-noscript-zh">启用 JavaScript 后显示评论，也可直接前往 <a href="https://github.com/wxhou/openspec-playwright/discussions">GitHub Discussions</a>。</span><span class="fb-noscript-en" style="display:none;">JavaScript is required for comments. Join the discussion on <a href="https://github.com/wxhou/openspec-playwright/discussions">GitHub Discussions</a>.</span></p>
-    </noscript>
-  </section>
-</section>
-</main>
-
-<!-- ── Footer ── -->
-<footer>
-  <div class="footer-inner">
-    <div>
-      <div class="footer-brand">
-        <div class="footer-brand-mark">OP</div>
-        openspec-playwright
-      </div>
-      <p class="footer-desc"><span class="footer-desc-zh">自动化 E2E 测试框架，专为 OpenSpec 规范驱动开发设计。</span><span class="footer-desc-en" style="display:none;">Automated E2E testing framework, designed for OpenSpec spec-driven development.</span></p>
-    </div>
-    <div class="footer-links">
-      <a href="https://github.com/wxhou/openspec-playwright" target="_blank">GitHub</a>
-      <a href="https://github.com/wxhou/openspec-playwright#readme" target="_blank"><span class="footer-link-zh">文档</span><span class="footer-link-en" style="display:none;">Docs</span></a>
-      <a href="https://www.npmjs.com/package/openspec-playwright" target="_blank">npm</a>
-      <a href="https://openspec.dev/" target="_blank">OpenSpec</a>
-      <a href="mailto:hooupythonic@gmail.com">hooupythonic@gmail.com</a>
-    </div>
-  </div>
-  <div class="footer-copy">
-    MIT License · Built with Claude Code + Playwright + OpenSpec
-  </div>
-</footer>
-
-<script src="language-toggle.js"></script>
-<script type="module" src="suggestions.js"></script>
-
+<div id="root" data-page="feedback"></div>
+<script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

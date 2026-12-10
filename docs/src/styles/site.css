@@ -1,0 +1,110 @@
+/* Bilingual visibility: the active page language lives on <html data-lang>. */
+html[data-lang="zh"] [class$="-en"],
+html[data-lang="en"] [class$="-zh"] {
+  display: none !important;
+}
+
+/* Glass host layout; the vendored layer strips the host's fill once it draws. */
+.glass-surface {
+  position: relative;
+  isolation: isolate;
+}
+.glass-surface--panel {
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 20px;
+  background: rgba(22, 22, 22, 0.42);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+
+/* The nav keeps its fixed bar; the glass host only adds positioning for the canvas. */
+nav.glass-surface {
+  position: fixed;
+}
+
+/* Standard material for content surfaces; Liquid Glass stays on the functional layer. */
+.surface-panel {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+/* Brand-color field in the content layer: the glass needs something to refract. */
+.hero {
+  background:
+    radial-gradient(760px 480px at 50% 4%, rgba(234, 88, 12, 0.18), transparent 52%),
+    radial-gradient(420px 260px at 50% 64%, rgba(234, 88, 12, 0.1), transparent 55%),
+    radial-gradient(520px 340px at 32% 74%, rgba(234, 88, 12, 0.08), transparent 52%);
+}
+.how-section {
+  background: radial-gradient(560px 360px at 72% 32%, rgba(234, 88, 12, 0.1), transparent 52%);
+}
+
+/* Scroll edge: fade the last 24px so a line is never sliced at the card edge;
+   the extra bottom padding keeps the final line out of the fade at rest. */
+.claude-config-rendered {
+  padding-bottom: 44px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-surface--panel {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-surface,
+  .surface-panel,
+  .qs-terminal,
+  .transformation {
+    border-color: rgba(255, 255, 255, 0.4);
+  }
+}
+
+@media (pointer: coarse) {
+  .nav-links {
+    gap: 4px;
+  }
+  .nav-links a {
+    padding-block: 8px;
+  }
+}
+
+/* Match the quickstart header's centered block. */
+.how-header {
+  margin-left: auto;
+  margin-right: auto;
+}
+.how-header .section-desc {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (max-width: 600px) {
+  .hero {
+    background:
+      radial-gradient(300px 320px at 50% 5%, rgba(234, 88, 12, 0.16), transparent 55%),
+      radial-gradient(240px 200px at 50% 68%, rgba(234, 88, 12, 0.08), transparent 55%),
+      radial-gradient(260px 240px at 50% 74%, rgba(234, 88, 12, 0.07), transparent 55%);
+  }
+  .how-section {
+    background: radial-gradient(280px 260px at 50% 30%, rgba(234, 88, 12, 0.09), transparent 55%);
+  }
+}
+
+@media (max-width: 480px) {
+  .glass-surface--panel {
+    padding: 6px;
+    border-radius: 16px;
+  }
+  .surface-panel {
+    padding: 6px;
+    border-radius: 16px;
+  }
+}

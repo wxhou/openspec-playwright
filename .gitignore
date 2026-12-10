@@ -103,3 +103,7 @@ app-exploration.md
 opencode.json
 playwright/.auth/
 # openspec-pw: end managed block
+
+# Docs site build output
+docs/dist/
+docs/dist-ssr/

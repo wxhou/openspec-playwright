@@ -15,11 +15,14 @@ const IGNORED_DIRS = new Set([
   "node_modules",
   ".opencode",
   "dist",
+  "dist-ssr",
   "coverage",
   ".git",
   "tmp",
   // Upstream snapshot: fixed style, not ours to reformat.
   "miniprogram-runner",
+  // Vendored liquid-glass engine snapshot (MIT): upstream file layout.
+  "liquid-glass",
 ]);
 // Append-only release log: grows by design.
 const IGNORED_FILES = new Set(["CHANGELOG.md"]);

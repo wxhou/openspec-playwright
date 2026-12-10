@@ -196,6 +196,16 @@ Every later test reuses the saved session. On Windows PowerShell, set the same n
 
 Report bugs and propose features in [issues](https://github.com/wxhou/openspec-playwright/issues). Pull requests are welcome: run `npm run lint`, `npm run typecheck` and `npm run test:run` before sending one.
 
+### Docs site
+
+The marketing site under `docs/` builds with Vite and deploys `docs/dist`:
+
+```bash
+npm run dev:docs        # live preview
+npm run typecheck:docs  # type-check docs/src
+npm run build:docs      # static output in docs/dist
+```
+
 ## License
 
 MIT

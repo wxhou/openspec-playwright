@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Regenerate the CJK subsets in docs/fonts/ from the page's charset.
+"""Regenerate the CJK subsets in docs/public/fonts/ from the page's charset.
 
 The landing page self-hosts Noto Serif SC 400 (hero emphasis) and Noto Sans
 SC 400/600 (Chinese body + display), subset to exactly the CJK characters
-used in docs/index.html + docs/script.js (including the CLAUDE_MD_*
-copy-button embeds). Editing landing copy can introduce characters a subset
-lacks — re-run this script after any copy change:
+used in the docs shell HTML and the React sources under docs/src/. Editing
+landing copy can introduce characters a subset lacks — re-run this script
+after any copy change:
 
     npm run fonts:subset
 
 Requires: python3 with `fonttools` and `brotli` (`python3 -m pip install fonttools brotli`),
-plus `npm` (fetches the @fontsource packages). Latin fonts in docs/fonts.css are
-full-coverage variable files and never need re-subsetting.
+plus `npm` (fetches the @fontsource packages). Latin fonts in
+docs/public/fonts.css are full-coverage variable files and never need
+re-subsetting.
 """
 import glob
 import os
@@ -57,8 +58,14 @@ def fail(msg: str):
 
 def collect_charset() -> str:
     chars: set[str] = set()
-    for name in ("index.html", "script.js"):
-        with open(os.path.join(DOCS, name), encoding="utf-8") as fh:
+    sources = [os.path.join(DOCS, name) for name in ("index.html", "suggestions.html")]
+    for root, dirs, files in os.walk(os.path.join(DOCS, "src")):
+        dirs.sort()
+        for name in sorted(files):
+            if name.endswith((".ts", ".tsx", ".css")):
+                sources.append(os.path.join(root, name))
+    for path in sources:
+        with open(path, encoding="utf-8") as fh:
             chars.update(fh.read())
     cjk = "".join(sorted(c for c in chars if ord(c) > 0x2E80))
     if not cjk:
@@ -123,7 +130,7 @@ def build_font(
     pkg_dir: str, charset: str, spec: dict, work: str, index: int, text_path: str
 ) -> str:
     weight = spec["weight"]
-    out_path = os.path.join(DOCS, "fonts", f"{spec['slug']}-subset-{weight}.woff2")
+    out_path = os.path.join(DOCS, "public", "fonts", f"{spec['slug']}-subset-{weight}.woff2")
     slices = select_slices(pkg_dir, charset, weight)
     if not slices:
         fail(f"no source slices matched the charset for {spec['family']} {weight}")
@@ -168,7 +175,7 @@ def main() -> None:
             outputs.append(build_font(pkg_dir, charset, spec, work, index, text_path))
 
     # Rewrite the fonts.css CJK section deterministically.
-    css_path = os.path.join(DOCS, "fonts.css")
+    css_path = os.path.join(DOCS, "public", "fonts.css")
     with open(css_path, encoding="utf-8") as fh:
         css = fh.read()
     head = re.split(r"/\* ── (?:CJK subsets|Noto Serif SC|Noto Sans SC)", css)[0].rstrip()
@@ -193,7 +200,7 @@ def main() -> None:
     for spec, out_path in zip(FONTS, outputs):
         size = os.path.getsize(out_path)
         print(f"written: {os.path.relpath(out_path, REPO)} ({size / 1024:.0f} KB)")
-    print("done — commit docs/fonts/ + docs/fonts.css if changed")
+    print("done — commit docs/public/fonts/ + docs/public/fonts.css if changed")
 
 
 if __name__ == "__main__":

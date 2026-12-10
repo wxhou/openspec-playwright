@@ -65,10 +65,10 @@ Before each release action, confirm the target version has already been explicit
 
 **`npm run release` does (patch-bump path only):**
 1. `npm version patch` — bumps `package.json` and commits
-2. `node scripts/bump-docs.js` — updates the `docs/index.html` badge
+2. `node scripts/bump-docs.js` — archives `CHANGELOG.md` `## [Unreleased]` under the new version
 3. `npm run build` — compiles TypeScript
-4. `git add docs/index.html CHANGELOG.md` — stages the badge and changelog; commits if either changed
-5. `git push && git push --tags` — pushes main + tag → CI publishes
+4. `git add CHANGELOG.md` — stages the changelog; commits if it changed
+5. `git push && git push --tags` — pushes main + tag → CI publishes; the Pages workflow rebuilds the site badge from `package.json`
 
 > ⚠️ **Publish via CI only — never run `npm publish` manually.** A local npm publish conflicts with the CI publish ("cannot publish over the previously published versions"). Release flow: `git push --tags` locally → CI verify passes → CI publishes to npm + creates the GitHub Release.
 

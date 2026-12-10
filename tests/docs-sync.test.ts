@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { renderMarkdown } from "../docs/src/content/markdown";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -9,13 +10,15 @@ const standards = readFileSync(join(root, "standards", "employee-standards.md"),
 const standardsEn = readFileSync(join(root, "standards", "employee-standards.en.md"), "utf-8");
 const standardsMl = readFileSync(join(root, "standards", "employee-standards.ml.md"), "utf-8");
 const standardsMlEn = readFileSync(join(root, "standards", "employee-standards.ml.en.md"), "utf-8");
-const scriptJs = readFileSync(join(root, "docs", "script.js"), "utf-8");
+const standardsTs = readFileSync(join(root, "docs", "src", "content", "standards.ts"), "utf-8");
+const markdownTs = readFileSync(join(root, "docs", "src", "content", "markdown.ts"), "utf-8");
 
-// Extract the CLAUDE_MD_ZH / CLAUDE_MD_EN template bodies from script.js.
-// docs/script.js embeds a condensed copy of the standards (ZH + EN) for the
-// landing page "Copy config" button; nothing forces it to follow
-// employee-standards.md, and it has drifted before (fixed in 0.3.65).
-// These anchors fail loudly when a standards change forgets the docs copy.
+// Extract the CLAUDE_MD_ZH / CLAUDE_MD_EN template bodies from the content
+// module. docs/src/content/standards.ts embeds a condensed copy of the
+// standards (ZH + EN) for the landing page "Copy config" button; nothing
+// forces it to follow employee-standards.md, and it has drifted before
+// (fixed in 0.3.65). These anchors fail loudly when a standards change
+// forgets the docs copy.
 //
 // The end of each literal is marked by a `// spec-embed:<tag>` sentinel rather
 // than by the closing backtick: the body may legitimately contain a
@@ -34,12 +37,12 @@ function extractEmbed(
   return end === -1 ? "" : script.slice(bodyStart, end);
 }
 
-const zh = extractEmbed(scriptJs, "CLAUDE_MD_ZH", "zh");
-const en = extractEmbed(scriptJs, "CLAUDE_MD_EN", "en");
+const zh = extractEmbed(standardsTs, "CLAUDE_MD_ZH", "zh");
+const en = extractEmbed(standardsTs, "CLAUDE_MD_EN", "en");
 // The ML profile ships as a standalone embed (`# 项目规范 · ML`), not a delta
 // appended to the general one.
-const mlZh = extractEmbed(scriptJs, "ML_DELTA_ZH", "ml-zh");
-const mlEn = extractEmbed(scriptJs, "ML_DELTA_EN", "ml-en");
+const mlZh = extractEmbed(standardsTs, "ML_DELTA_ZH", "ml-zh");
+const mlEn = extractEmbed(standardsTs, "ML_DELTA_EN", "ml-en");
 
 const ZH_ANCHORS: [string, string][] = [
   ["§0 openspec help", "npx openspec --help"],
@@ -347,7 +350,7 @@ function catchSubBullets(text: string, startMarker: string): string[] {
     .map((l) => l.slice(4));
 }
 
-describe("docs/script.js embedded standards stay in sync", () => {
+describe("docs content module embedded standards stay in sync", () => {
   it("anchors exist in employee-standards.md (guard against stale anchors)", () => {
     for (const [label, phrase] of ZH_ANCHORS) {
       expect(standards, `${label} anchor missing from standards`).toContain(phrase);
@@ -355,11 +358,11 @@ describe("docs/script.js embedded standards stay in sync", () => {
   });
 
   it.each(ZH_ANCHORS)("ZH embed contains %s", (_label, phrase) => {
-    expect(zh, `docs/script.js CLAUDE_MD_ZH missing: ${phrase}`).toContain(phrase);
+    expect(zh, `docs/src/content/standards.ts CLAUDE_MD_ZH missing: ${phrase}`).toContain(phrase);
   });
 
   it.each(EN_ANCHORS)("EN embed contains %s", (_label, phrase) => {
-    expect(en, `docs/script.js CLAUDE_MD_EN missing: ${phrase}`).toContain(phrase);
+    expect(en, `docs/src/content/standards.ts CLAUDE_MD_EN missing: ${phrase}`).toContain(phrase);
   });
 
   it("ML anchors exist in employee-standards.ml.md (guard against stale anchors)", () => {
@@ -375,11 +378,11 @@ describe("docs/script.js embedded standards stay in sync", () => {
   });
 
   it.each(ML_ZH_ANCHORS)("ML ZH embed contains %s", (_label, phrase) => {
-    expect(mlZh, `docs/script.js ML_DELTA_ZH missing: ${phrase}`).toContain(phrase);
+    expect(mlZh, `docs/src/content/standards.ts ML_DELTA_ZH missing: ${phrase}`).toContain(phrase);
   });
 
   it.each(ML_EN_ANCHORS)("ML EN embed contains %s", (_label, phrase) => {
-    expect(mlEn, `docs/script.js ML_DELTA_EN missing: ${phrase}`).toContain(phrase);
+    expect(mlEn, `docs/src/content/standards.ts ML_DELTA_EN missing: ${phrase}`).toContain(phrase);
   });
 
   it("keeps the ML preview standalone (ML-first, not general + appendix)", () => {
@@ -444,36 +447,24 @@ describe("docs/script.js embedded standards stay in sync", () => {
     expect(standardsEn).toContain("This codebase is yours");
   });
 
-  // Landing-page rendering contracts in script.js (beyond the embed text):
-  // the dark preview renders priority emoji as single-voice glyphs, and the
-  // embed's headings are demoted so the page keeps exactly one h1. Both were
+  // Landing-page rendering contracts (beyond the embed text): the dark
+  // preview renders priority emoji as single-voice glyphs, and the embed's
+  // headings are demoted so the page keeps exactly one h1. Both were
   // deliberate (0.3.90-era tuning) and are easy to lose in a rewrite.
   it("renders priority emoji as monochrome prio spans, not raw emoji", () => {
-    expect(scriptJs).toContain(".replace(/🔴/g, '<span class=\"prio prio-critical\"></span>')");
-    expect(scriptJs).toContain(".replace(/🟡/g, '<span class=\"prio prio-important\"></span>')");
-    expect(scriptJs).toContain(".replace(/⚪/g, '<span class=\"prio prio-standard\"></span>')");
+    expect(markdownTs).toContain(".replace(/🔴/g, '<span class=\"prio prio-critical\"></span>')");
+    expect(markdownTs).toContain(".replace(/🟡/g, '<span class=\"prio prio-important\"></span>')");
+    expect(markdownTs).toContain(".replace(/⚪/g, '<span class=\"prio prio-standard\"></span>')");
   });
 
   it("demotes embed headings (renderMarkdown never emits an h1)", () => {
-    expect(scriptJs).not.toMatch(/<h1>/);
-    expect(scriptJs).toContain('h${level + offset}');
+    expect(markdownTs).not.toMatch(/<h1>/);
+    expect(markdownTs).toContain('h${level + offset}');
   });
 });
 
-// The renderer lives in a plain browser script, so it cannot be imported.
-// Extract the two functions it needs and run them here: the standards use
-// nested lists (2-space indent) for sub-rules, and flattening them would
-// drop the structure the embed is read for.
-function loadRenderer(): (md: string) => string {
-  const start = scriptJs.indexOf("function processInline");
-  const end = scriptJs.indexOf("\nfunction setLanguage");
-  const source = scriptJs.slice(start, end);
-  const factory = new Function(`${source}\nreturn renderMarkdown;`) as () => (md: string) => string;
-  return factory();
-}
-
 describe("landing-page markdown renderer", () => {
-  const render = loadRenderer();
+  const render = renderMarkdown;
 
   it("renders indented items as a nested <ul> inside the parent <li>", () => {
     const html = render("- parent\n  - child\n- sibling");

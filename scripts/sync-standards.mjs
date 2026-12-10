@@ -8,10 +8,10 @@
  * sync). Bytes outside the blocks — the title, the CodeGraph section,
  * CRLF line endings — are preserved verbatim.
  *
- * The CLAUDE_MD_ZH/EN embeds in docs/script.js are intentionally NOT
- * generated: they are a hand-condensed editorial copy for the landing
- * page (a UX decision, not a mechanical transform of the SSOT), and
- * tests/docs-sync.test.ts guards their sync instead.
+ * The standards copy embedded in docs/src/content/standards.ts is
+ * intentionally NOT generated: it is a hand-condensed editorial copy for
+ * the landing page (a UX decision, not a mechanical transform of the
+ * SSOT), and tests/docs-sync.test.ts guards its sync instead.
  *
  * Usage:
  *   npm run standards:sync            # rewrite AGENTS.md when drifted

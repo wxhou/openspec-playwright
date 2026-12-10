@@ -25,6 +25,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build docs
+        run: npm run build:docs
+
       # Skipped silently when the CLOUDFLARE_* secrets are absent (e.g. forks).
       - name: Deploy to Cloudflare Pages
-        run: npx -y wrangler@4.119.0 pages deploy docs --project-name openspec-playwright
+        run: npx -y wrangler@4.119.0 pages deploy docs/dist --project-name openspec-playwright

@@ -1,4 +1,8 @@
-const CLAUDE_MD_ZH = `# 项目规范
+// Condensed standards copy rendered by the landing page. Extracted verbatim
+// from the pre-rebuild docs/script.js; the sentinels are read by
+// tests/docs-sync.test.ts.
+
+export const CLAUDE_MD_ZH = `# 项目规范
 - 这份代码库是你的：它的用途是什么、如何构建，由你来决定，并继续在此基础上开发。动手前读 \`openspec/config.yaml\`（技术栈、结构、约定、约束等）；文件不存在或为空 → 本条跳过，其余条款照常适用
 - 不确定属实的事实先核实再作答——已装源码/类型定义 → 官方文档 → 网络搜索，仍无法确认就问用户，不按记忆作答
 - OpenSpec 命令：用 \`openspec --help\` 查看；不在 PATH 时改用 \`npx openspec --help\`
@@ -115,84 +119,7 @@ const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 不写随输入增长的无界缓存（无上限、无淘汰的累积结构）
 `; // spec-embed:zh
 
-const ML_DELTA_ZH = `# 项目规范 · ML
-- 这份代码库是你的：训练什么、以什么指标评测，按 \`openspec/config.yaml\` 的约定执行；先读它（数据集、模型、算力、主指标、预算）
-- ML 库的 API 与默认值漂移极快，不凭记忆写——已装源码/类型定义 → 官方文档 → 网络搜索，仍无法确认就问用户
-- 优先级三档：🔴 违反 → 结论不可信、不可复现或不可逆损失；🟡 偏离需说明；⚪ 可调整；冲突按 🔴 > 🟡 > ⚪ 裁决
-- 变更授权：跨文件改动或架构级变更走 OpenSpec 提案，范围由用户确认；commit/push/merge 须用户授权；高风险变更先报设计、影响面与回滚
-
-## 评测完整性
-- 🔴 不改评测面：metric 计算、评测脚本、阈值、划分、解码/beam 参数、评分数据，以及评测包装器与超时处理，都不在可改范围；确需改 → 说清动机并取得授权
-- 🔴 上报值只来自本次真实运行且可重算：不改写、不手填、不拿旧结果冒充
-- 🔴 不挑 checkpoint、beam 或数据切片冒充"该实验的结果"；一次实验内不改主指标口径
-- 🟡 主指标与基线同列；基线在同预算下重跑，不引用别处的数字
-- 🟡 主指标是目标的代理：映射写进配置；指标不再改善真实目标 → 停下确认，不自行替换目标或口径
-
-## 数据边界
-- 🔴 训练期不读 test 划分或标签，不把 test 混入 train/val，不按 test 表现回调超参
-- 🔴 不静默替换数据集/模型/方法：拿不到、schema 不符、许可不清 → 停下告知
-- 🔴 不裁剪或子采样数据集让目标通过；改了分词或预处理就不与旧结果比较
-- 🔴 划分按形态选：时序 → 时间边界（测试严格在后）；同一实体多样本 → 按实体分组；其余 → 不变哈希键（按样本 ID，禁时间戳/随机数/当前日期入键）
-- 🔴 数据集不入版本控制（样本、权重与索引文件同算）
-
-## 训练运行与预算
-- 🟡 昂贵运行前填前置清单：参考实现、数据列与切分、模型规格、checkpoint 去向、超时依据、监控入口；填不满不启动
-- 🟡 先冒烟再批量：单卡/小样本跑通 → 一个小作业完整跑完 → 才并发或扩规模
-- 🟡 对照固定预算：同数据、划分、评测、步数、超时；改预算即新实验，分数不跨预算比较
-- 🟡 实验在专用分支/标签上跑，不在 main；统一入口启动，不绕过直接调训练器或容器；不擅自建虚拟环境或装依赖
-- 🟡 超时按作业规模设定，不用平台默认值截断；超参搜索写成 sweep 脚本，不逐个手调
-- 🟡 外部请求（评测/训练 API、制品下载）逐请求带超时与有限重试；参数取现有配置，缺失或变更按 §1 授权
-- 🔴 不因 OOM/超时改方法或评测口径（SFT→LoRA、缩短序列、关监控都算换方案）
-- 🔴 不杀、不覆盖运行中的实验；删或重置 runs/checkpoints 前取得明确同意
-
-## 可复现与台账
-- 🟡 seed 数与聚合规则、超参搜索空间与选择规则写清；单次运行不得表述为确定性结论
-- 🟡 每次运行落 config 快照、环境版本、日志与产物路径
-- 🟡 台账只追加不改写：commit、配置摘要、主指标、耗时、状态、产物
-- 🟡 保留判据：实质提升才保留；持平但更简单/更快也算赢；微小提升换来脆弱代码或更高耗时 → 不保留
-- 🟡 同数据重跑两次，比对聚合指标与逐样本预测；中途崩溃后能从 checkpoint 恢复
-- 🟡 运行标注 exploratory / confirmatory；探索性运行不作为主结论的证据
-- 🟡 多轮无提升先查文献与引用图，抽取「数据 + 方法 + 超参 → 分数」的配方，不随机抖超参
-- 🔴 不覆盖已有 run 目录；runs/、日志与 checkpoint 不进版本控制，只提交台账与配置快照
-
-## 代码、依赖与环境
-- 🟡 训练脚本从当前版本示例与文档出发，写前核对签名与默认值
-- 🟡 依赖锁定版本；CUDA、bf16、多卡路径在 GPU 环境验证
-- 🟡 训练脚本关进度条、按步记录指标、首步即记，保证日志可按行解析
-- 🔴 改动后跑 lint 与 typecheck，通过才算成功；无对应检查时告知用户并注明未运行
-- 🟡 引入依赖按优先级链，新包先查生态注册源——AI 会幻觉包名（抢注攻击）
-- 🔴 禁止无界读取进内存：整数据集或全量预测攒齐再处理；循环内 I/O 批量化
-- 🟡 单文件 1500 行上限按职责拆；可能被重试的写操作做成幂等
-- 🟡 单测钉行为不钉实现：数据变换、切分、指标函数有确定性的测试
-- 🔴 保持既有测试通过；红测先分类：行为变更先重跑两次确认差异可复现，再改断言；不删、不跳过、不放宽断言变绿
-- 🟡 同一失败最多修 2 轮；连续 3 轮失败项未减少即停，先写出共同假设
-- 🔴 不吞异常、不关断言/告警、不硬编码值绕过报错、不 mock 真实训练管线让流程"跑通"
-
-## 外部制品与加载信任
-- 🟡 单个制品或单次安装 ≥ 1GB 前先选源：显式指定 > 项目配置的可信源 > 国际官方源
-- 🟡 下载后按官方元数据校验大小与哈希，记录源、版本、哈希
-- 🔴 只从可信来源加载模型/数据集/checkpoint：优先 safetensors；pickle 系与 \`trust_remote_code\` 仅限已核对源码、固定 revision 的仓库
-- 🟡 来源不明或 revision 未固定 → 拒绝加载并告知
-- 🔴 不按 IP、时区或语言静默切换源；探测只用于推荐
-- 🔴 缺包、版本不符或校验失败不得静默回退；显式失败，或经确认后回退并记录
-- 🔴 第三方公益镜像不设为默认源，须项目显式加入可信清单
-
-## 结果汇报
-- 🟡 写"预期 X，实测 Y"；差异给解释或标注未解释
-- 🟡 算力披露到硬件、墙钟、单次与总量；失败与预实验成本一并说明
-- 🟡 给方差或区间，说明来源与算法（sd 或 sem）
-- 🟡 交付或对外发布附模型卡与数据卡：用途与局限、来源与许可、评测范围与已知失效
-- 🔴 不用单次最好成绩代表方法水平，不省略失败运行
-
-## 通用底线
-- 🔴 不编造数据、字段名、指标值、URL 或接口形态；缺就停下问
-- 🟡 缺数据四选一：拒绝 → 显式失败；占位 → \`TODO(user)\`；提供 → 真实数据；授权 → 可造并标注来源
-- 🟡 不重复相同调用、不占位轮询；不就地改写已有文件；不主动推送
-- 🔴 破坏性命令（删权重/数据集/runs、reset --hard、rm -rf）执行前声明影响范围并取得同意
-- 🔴 密钥与 .env 不入版本控制，日志不打印凭据
-`; // spec-embed:ml-zh
-
-const CLAUDE_MD_EN = `# Project Guidelines
+export const CLAUDE_MD_EN = `# Project Guidelines
 - This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it. Read \`openspec/config.yaml\` first (tech stack, structure, conventions, constraints, etc.); no file or empty → skip this item, the rest applies as usual
 - verify facts you are not sure are true before answering — installed source/types → official docs → web search; if still unconfirmed, ask the user instead of answering from memory
 - OpenSpec commands: run \`openspec --help\` to list them, or \`npx openspec --help\` when it is not on PATH
@@ -307,7 +234,84 @@ const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Per-item I/O inside loops (N+1 queries, per-row requests/file writes) must be batched (streamed chunked writes aren't "accumulate-then-process"; error logs stay, aggregate the rest)
 - 🟡 No unbounded caches growing with input (accumulating structures without a cap or eviction)`; // spec-embed:en
 
-const ML_DELTA_EN = `# Project Guidelines · ML
+export const ML_DELTA_ZH = `# 项目规范 · ML
+- 这份代码库是你的：训练什么、以什么指标评测，按 \`openspec/config.yaml\` 的约定执行；先读它（数据集、模型、算力、主指标、预算）
+- ML 库的 API 与默认值漂移极快，不凭记忆写——已装源码/类型定义 → 官方文档 → 网络搜索，仍无法确认就问用户
+- 优先级三档：🔴 违反 → 结论不可信、不可复现或不可逆损失；🟡 偏离需说明；⚪ 可调整；冲突按 🔴 > 🟡 > ⚪ 裁决
+- 变更授权：跨文件改动或架构级变更走 OpenSpec 提案，范围由用户确认；commit/push/merge 须用户授权；高风险变更先报设计、影响面与回滚
+
+## 评测完整性
+- 🔴 不改评测面：metric 计算、评测脚本、阈值、划分、解码/beam 参数、评分数据，以及评测包装器与超时处理，都不在可改范围；确需改 → 说清动机并取得授权
+- 🔴 上报值只来自本次真实运行且可重算：不改写、不手填、不拿旧结果冒充
+- 🔴 不挑 checkpoint、beam 或数据切片冒充"该实验的结果"；一次实验内不改主指标口径
+- 🟡 主指标与基线同列；基线在同预算下重跑，不引用别处的数字
+- 🟡 主指标是目标的代理：映射写进配置；指标不再改善真实目标 → 停下确认，不自行替换目标或口径
+
+## 数据边界
+- 🔴 训练期不读 test 划分或标签，不把 test 混入 train/val，不按 test 表现回调超参
+- 🔴 不静默替换数据集/模型/方法：拿不到、schema 不符、许可不清 → 停下告知
+- 🔴 不裁剪或子采样数据集让目标通过；改了分词或预处理就不与旧结果比较
+- 🔴 划分按形态选：时序 → 时间边界（测试严格在后）；同一实体多样本 → 按实体分组；其余 → 不变哈希键（按样本 ID，禁时间戳/随机数/当前日期入键）
+- 🔴 数据集不入版本控制（样本、权重与索引文件同算）
+
+## 训练运行与预算
+- 🟡 昂贵运行前填前置清单：参考实现、数据列与切分、模型规格、checkpoint 去向、超时依据、监控入口；填不满不启动
+- 🟡 先冒烟再批量：单卡/小样本跑通 → 一个小作业完整跑完 → 才并发或扩规模
+- 🟡 对照固定预算：同数据、划分、评测、步数、超时；改预算即新实验，分数不跨预算比较
+- 🟡 实验在专用分支/标签上跑，不在 main；统一入口启动，不绕过直接调训练器或容器；不擅自建虚拟环境或装依赖
+- 🟡 超时按作业规模设定，不用平台默认值截断；超参搜索写成 sweep 脚本，不逐个手调
+- 🟡 外部请求（评测/训练 API、制品下载）逐请求带超时与有限重试；参数取现有配置，缺失或变更按 §1 授权
+- 🔴 不因 OOM/超时改方法或评测口径（SFT→LoRA、缩短序列、关监控都算换方案）
+- 🔴 不杀、不覆盖运行中的实验；删或重置 runs/checkpoints 前取得明确同意
+
+## 可复现与台账
+- 🟡 seed 数与聚合规则、超参搜索空间与选择规则写清；单次运行不得表述为确定性结论
+- 🟡 每次运行落 config 快照、环境版本、日志与产物路径
+- 🟡 台账只追加不改写：commit、配置摘要、主指标、耗时、状态、产物
+- 🟡 保留判据：实质提升才保留；持平但更简单/更快也算赢；微小提升换来脆弱代码或更高耗时 → 不保留
+- 🟡 同数据重跑两次，比对聚合指标与逐样本预测；中途崩溃后能从 checkpoint 恢复
+- 🟡 运行标注 exploratory / confirmatory；探索性运行不作为主结论的证据
+- 🟡 多轮无提升先查文献与引用图，抽取「数据 + 方法 + 超参 → 分数」的配方，不随机抖超参
+- 🔴 不覆盖已有 run 目录；runs/、日志与 checkpoint 不进版本控制，只提交台账与配置快照
+
+## 代码、依赖与环境
+- 🟡 训练脚本从当前版本示例与文档出发，写前核对签名与默认值
+- 🟡 依赖锁定版本；CUDA、bf16、多卡路径在 GPU 环境验证
+- 🟡 训练脚本关进度条、按步记录指标、首步即记，保证日志可按行解析
+- 🔴 改动后跑 lint 与 typecheck，通过才算成功；无对应检查时告知用户并注明未运行
+- 🟡 引入依赖按优先级链，新包先查生态注册源——AI 会幻觉包名（抢注攻击）
+- 🔴 禁止无界读取进内存：整数据集或全量预测攒齐再处理；循环内 I/O 批量化
+- 🟡 单文件 1500 行上限按职责拆；可能被重试的写操作做成幂等
+- 🟡 单测钉行为不钉实现：数据变换、切分、指标函数有确定性的测试
+- 🔴 保持既有测试通过；红测先分类：行为变更先重跑两次确认差异可复现，再改断言；不删、不跳过、不放宽断言变绿
+- 🟡 同一失败最多修 2 轮；连续 3 轮失败项未减少即停，先写出共同假设
+- 🔴 不吞异常、不关断言/告警、不硬编码值绕过报错、不 mock 真实训练管线让流程"跑通"
+
+## 外部制品与加载信任
+- 🟡 单个制品或单次安装 ≥ 1GB 前先选源：显式指定 > 项目配置的可信源 > 国际官方源
+- 🟡 下载后按官方元数据校验大小与哈希，记录源、版本、哈希
+- 🔴 只从可信来源加载模型/数据集/checkpoint：优先 safetensors；pickle 系与 \`trust_remote_code\` 仅限已核对源码、固定 revision 的仓库
+- 🟡 来源不明或 revision 未固定 → 拒绝加载并告知
+- 🔴 不按 IP、时区或语言静默切换源；探测只用于推荐
+- 🔴 缺包、版本不符或校验失败不得静默回退；显式失败，或经确认后回退并记录
+- 🔴 第三方公益镜像不设为默认源，须项目显式加入可信清单
+
+## 结果汇报
+- 🟡 写"预期 X，实测 Y"；差异给解释或标注未解释
+- 🟡 算力披露到硬件、墙钟、单次与总量；失败与预实验成本一并说明
+- 🟡 给方差或区间，说明来源与算法（sd 或 sem）
+- 🟡 交付或对外发布附模型卡与数据卡：用途与局限、来源与许可、评测范围与已知失效
+- 🔴 不用单次最好成绩代表方法水平，不省略失败运行
+
+## 通用底线
+- 🔴 不编造数据、字段名、指标值、URL 或接口形态；缺就停下问
+- 🟡 缺数据四选一：拒绝 → 显式失败；占位 → \`TODO(user)\`；提供 → 真实数据；授权 → 可造并标注来源
+- 🟡 不重复相同调用、不占位轮询；不就地改写已有文件；不主动推送
+- 🔴 破坏性命令（删权重/数据集/runs、reset --hard、rm -rf）执行前声明影响范围并取得同意
+- 🔴 密钥与 .env 不入版本控制，日志不打印凭据
+`; // spec-embed:ml-zh
+
+export const ML_DELTA_EN = `# Project Guidelines · ML
 - This codebase is yours: what to train and how to evaluate it follow the conventions in \`openspec/config.yaml\` (datasets, models, compute, primary metric, budget); read it first
 - ML library APIs and defaults drift fast — never write from memory; installed source/types → official docs → web search; if still unconfirmed, ask the user
 - Priority — three tiers: 🔴 violation → untrustworthy or irreproducible results / irreversible loss; 🟡 deviations need justification; ⚪ adjustable; conflicts resolve 🔴 > 🟡 > ⚪
@@ -384,455 +388,10 @@ const ML_DELTA_EN = `# Project Guidelines · ML
 - 🔴 Secrets and .env never enter version control; logs never print credentials
 `; // spec-embed:ml-en
 
-function processInline(text) {
-  // **bold** → <strong>
-  text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  // `code` → <code>
-  text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
-  // [text](url) → <a>
-  text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  // Priority dots → classed spans (mono glyphs keep the dark preview single-voice;
-  // raw emoji introduce stray red/yellow hues)
-  text = text.replace(/🔴/g, '<span class="prio prio-critical"></span>');
-  text = text.replace(/🟡/g, '<span class="prio prio-important"></span>');
-  text = text.replace(/⚪/g, '<span class="prio prio-standard"></span>');
-  return text;
+export type SiteLanguage = "zh" | "en";
+export type StandardsProfile = "general" | "ml";
+
+export function standardsFor(lang: SiteLanguage, profile: StandardsProfile): string {
+  if (profile === "ml") return lang === "zh" ? ML_DELTA_ZH : ML_DELTA_EN;
+  return lang === "zh" ? CLAUDE_MD_ZH : CLAUDE_MD_EN;
 }
-
-function renderMarkdown(md) {
-  const lines = md.split('\n');
-  let html = '';
-  // Nested list state: listDepth = number of open <ul> levels, openLi[d] =
-  // whether the <li> at depth d is still open (it may still get children).
-  let listDepth = 0;
-  const openLi = [false, false, false];
-
-  // Close every open list level, innermost first. A nested <ul> lives inside
-  // its parent <li>, so the parent's </li> is emitted only when the next
-  // sibling item or the end of the list arrives.
-  const closeLists = () => {
-    let out = '';
-    for (let d = listDepth - 1; d >= 0; d--) {
-      if (openLi[d]) { out += '</li>\n'; openLi[d] = false; }
-      out += '</ul>\n';
-    }
-    listDepth = 0;
-    return out;
-  };
-
-  // Demote every heading one level: the embed lives under the page's h1, so
-  // its own "# title" must not compete in the document outline.
-  let offset = 1;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    // Skip empty lines (but close open lists)
-    if (trimmed === '') {
-      html += closeLists();
-      continue;
-    }
-
-    // H1-H5 (demoted one level: # → h2 … so the embed stays under the page h1)
-    if (/^#{1,5} /.test(trimmed)) {
-      html += closeLists();
-      const level = trimmed.match(/^#{1,5} /)[0].length - 1;
-      const content = trimmed.slice(level + 1);
-      html += `<h${level + offset}>` + processInline(content) + `</h${level + offset}>\n`;
-      continue;
-    }
-
-    // List items — nested by indent (2 spaces per level, up to 3 levels)
-    if (trimmed.startsWith('- ')) {
-      const indent = line.length - line.trimStart().length;
-      let level = Math.min(Math.floor(indent / 2), 2);
-      // An indented item with no open parent item stays at the current depth.
-      if (listDepth > 0 && level >= listDepth && !openLi[listDepth - 1]) {
-        level = listDepth - 1;
-      }
-      if (listDepth === 0) {
-        html += '<ul>\n';
-        listDepth = 1;
-        openLi[0] = false;
-      }
-      while (listDepth > level + 1) {
-        if (openLi[listDepth - 1]) { html += '</li>\n'; openLi[listDepth - 1] = false; }
-        html += '</ul>\n';
-        listDepth--;
-      }
-      while (listDepth < level + 1) {
-        html += '<ul>\n';
-        listDepth++;
-        openLi[listDepth - 1] = false;
-      }
-      if (openLi[level]) { html += '</li>\n'; openLi[level] = false; }
-      html += '<li>' + processInline(trimmed.slice(2));
-      openLi[level] = true;
-      continue;
-    }
-
-    // Close list for non-list content
-    html += closeLists();
-    html += '<p>' + processInline(trimmed) + '</p>\n';
-  }
-
-  html += closeLists();
-  return html;
-}
-
-let currentLang = 'zh';
-let currentProfile = 'general';
-
-function currentStandards() {
-  if (currentProfile === 'ml') {
-    return currentLang === 'zh' ? ML_DELTA_ZH : ML_DELTA_EN;
-  }
-  return currentLang === 'zh' ? CLAUDE_MD_ZH : CLAUDE_MD_EN;
-}
-
-function renderStandards() {
-  const md = currentStandards();
-  document.getElementById('claude-md-rendered').innerHTML = renderMarkdown(md);
-}
-
-function setProfile(profile) {
-  currentProfile = profile;
-  document.querySelectorAll('.profile-btn').forEach(btn => {
-    const active = btn.dataset.profile === profile;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
-  renderStandards();
-}
-
-function setLanguage(lang) {
-  const languageChanged = currentLang !== lang;
-  currentLang = lang;
-
-  if (languageChanged) {
-    const copyButton = document.getElementById('quickstart-copy');
-    if (copyButton) resetQuickstartCopyState(copyButton);
-  }
-
-  // Update language buttons
-  applyLanguageButtonState(document.querySelectorAll('.lang-btn'), lang);
-
-  const isZh = lang === 'zh';
-
-  document.documentElement.lang = isZh ? 'zh-CN' : 'en';
-
-  const description = isZh
-    ? '自动化 E2E 测试框架，专为 OpenSpec 规范驱动开发设计。AI 生成测试、Healer 自愈，支持 16 款 AI 编码编辑器，一键执行。'
-    : 'Automated E2E testing framework designed for OpenSpec spec-driven development. AI generates tests, Healer heals selectors, one-command execution across 16 AI coding editors.';
-  document.querySelector('meta[name="description"]')?.setAttribute('content', description);
-  document.querySelector('meta[property="og:locale"]')?.setAttribute('content', isZh ? 'zh_CN' : 'en_US');
-  const copyTitle = isZh ? '复制 CLAUDE.md 配置到剪贴板' : 'Copy CLAUDE.md configuration to clipboard';
-  document.querySelectorAll('.nav-copy-btn, .claude-copy-btn').forEach((btn) => {
-    btn.title = copyTitle;
-  });
-  document
-    .getElementById('quickstart-copy')
-    ?.setAttribute('title', isZh ? '复制安装命令' : 'Copy install commands');
-  const liveTitle = isZh ? 'npm 官方统计 · 滚动 30 天窗口' : 'Official npm stats · rolling 30-day window';
-  document.querySelector('[data-live-fact]')?.setAttribute('title', liveTitle);
-  document
-    .querySelector('.profile-switch')
-    ?.setAttribute('aria-label', isZh ? '规范版本' : 'Standards profile');
-
-  // Hide all zh/en elements first
-  document.querySelectorAll('[class*="-zh"], [class*="-en"]').forEach(el => {
-    if (el.classList.contains('lang-btn')) return;
-    const hasZh = Array.from(el.classList).some(c => c.endsWith('-zh'));
-    const hasEn = Array.from(el.classList).some(c => c.endsWith('-en'));
-    if (hasZh) {
-      el.style.display = isZh ? '' : 'none';
-    } else if (hasEn) {
-      el.style.display = isZh ? 'none' : '';
-    }
-  });
-
-  // Update rendered content
-  renderStandards();
-}
-
-function copyClaudeMd() {
-  const content = currentStandards();
-  const buttons = document.querySelectorAll('.nav-copy-btn, .claude-copy-btn');
-
-  function showCopied() {
-    buttons.forEach(btn => {
-      const originalHTML = btn.innerHTML;
-      btn.classList.add('copied');
-      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg><span>' + (currentLang === 'zh' ? '已复制!' : 'Copied!') + '</span>';
-      setTimeout(() => {
-        btn.classList.remove('copied');
-        btn.innerHTML = originalHTML;
-      }, 2000);
-    });
-  }
-
-  function reportFailure() {
-    alert(currentLang === 'zh' ? '复制失败，请手动选择复制' : 'Copy failed, please select and copy manually');
-  }
-
-  copyToClipboard(content, showCopied, reportFailure);
-}
-
-/* Quickstart commands: the first line keeps its full text in data-type while
-   the typewriter is still running, so copying mid-animation stays complete. */
-function copyQuickstart() {
-  const body = document.getElementById('terminal-body');
-  const btn = document.getElementById('quickstart-copy');
-  if (!body || !btn) return;
-
-  const commands = collectQuickstartCommands(body);
-  const generation = quickstartCopyGeneration;
-  copyToClipboard(
-    commands.join('\n'),
-    () => showQuickstartCopyState(btn, 'ok', generation),
-    () => showQuickstartCopyState(btn, 'fail', generation),
-  );
-}
-
-/* ── Whimsy: Terminal Cursor ─────────────── */
-function initTerminalCursor() {
-  const terminalBody = document.querySelector('.terminal-body');
-  if (!terminalBody) return;
-  const cursor = document.createElement('span');
-  cursor.className = 'terminal-cursor';
-  cursor.setAttribute('aria-hidden', 'true');
-  const lastDiv = terminalBody.querySelector('div:last-of-type, .terminal-cmd:last-of-type');
-  if (lastDiv) {
-    lastDiv.appendChild(cursor);
-  } else {
-    terminalBody.appendChild(cursor);
-  }
-}
-
-/* ── Whimsy: Footer Easter Egg ────────────── */
-function initEasterEgg() {
-  const logo = document.querySelector('.footer-brand-mark');
-  if (!logo) return;
-  let clicks = 0;
-  let timer = null;
-  logo.addEventListener('click', () => {
-    clicks++;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { clicks = 0; }, 2000);
-    if (clicks >= 3) {
-      clicks = 0;
-      showEasterEgg();
-    }
-  });
-}
-
-function showEasterEgg() {
-  const messages = [
-    'Spec-driven development FTW!',
-    'Tests write themselves.',
-    'Healer says hi!',
-    'E2E all the things!',
-  ];
-  const msg = document.createElement('div');
-  msg.className = 'easter-egg-message';
-  msg.textContent = messages[Math.floor(Math.random() * messages.length)];
-  msg.setAttribute('role', 'status');
-  document.body.appendChild(msg);
-  setTimeout(() => {
-    msg.style.opacity = '0';
-    msg.style.transition = 'opacity 300ms';
-    setTimeout(() => msg.remove(), 300);
-  }, 2500);
-}
-
-// Initialize language switch buttons + reveal-on-scroll
-document.addEventListener('DOMContentLoaded', () => {
-  // Populate initial CLAUDE.md content
-  setLanguage('zh');
-
-  document.querySelectorAll('.lang-btn').forEach(btn => {
-    if (btn.dataset.profile) return;
-    btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
-  });
-
-  document.querySelectorAll('.profile-btn').forEach(btn => {
-    btn.addEventListener('click', () => setProfile(btn.dataset.profile));
-  });
-
-  // IntersectionObserver: reveal elements as they enter viewport
-  if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('in-view');
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { rootMargin: '0px 0px -10% 0px', threshold: 0.05 }
-    );
-    document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
-  } else {
-    document.querySelectorAll('.reveal').forEach((el) => el.classList.add('in-view'));
-  }
-
-  // Whimsy: init playful features
-  initTerminalCursor();
-  initEasterEgg();
-  initNavScrolled();
-  initTypewriter();
-});
-
-/* ── Motion preference ────────────────────── */
-function prefersReducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-/* ── Nav border materializes once the page has scrolled ── */
-function initNavScrolled() {
-  const nav = document.querySelector('nav');
-  if (!nav) return;
-  const onScroll = () => nav.classList.toggle('scrolled', window.scrollY > 8);
-  onScroll();
-  window.addEventListener('scroll', onScroll, { passive: true });
-}
-
-/* ── Terminal typewriter: first command types in, the rest rise in sequence ── */
-function initTypewriter() {
-  const body = document.querySelector('.terminal-body');
-  if (!body) return;
-  const first = body.querySelector('.terminal-cmd[data-type]');
-  const hidden = body.querySelectorAll('.t-hidden');
-  if (!first) {
-    hidden.forEach(el => el.classList.add('t-shown'));
-    return;
-  }
-
-  const finish = () => {
-    first.textContent = first.getAttribute('data-type');
-    hidden.forEach((el, i) => setTimeout(() => el.classList.add('t-shown'), 120 + i * 140));
-  };
-
-  if (prefersReducedMotion()) {
-    finish();
-    return;
-  }
-
-  const type = () => {
-    const text = first.getAttribute('data-type');
-    let i = 0;
-    const timer = setInterval(() => {
-      first.textContent = text.slice(0, ++i);
-      if (i >= text.length) {
-        clearInterval(timer);
-        finish();
-      }
-    }, 34);
-  };
-
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          io.unobserve(entry.target);
-          type();
-        }
-      });
-    }, { threshold: 0.4 });
-    io.observe(body);
-  } else {
-    type();
-  }
-}
-
-
-/* ── Live npm downloads ───────────────────── */
-/* Monthly window point from the public npm API (CORS-open, npm-side
-   cached 5 min). Facts stay hidden until fetch succeeds — failed live
-   data disappears, it doesn't render a dash. Values cache in localStorage
-   for 1h so repeat visitors see numbers instantly; a background refresh
-   replaces them.
-   Screen readers read the settled aria-label only — the count-up is
-   aria-hidden so intermediate frames never reach the accessibility tree. */
-const DL_CACHE_KEY = 'ospw-downloads-v1';
-const DL_CACHE_TTL = 60 * 60 * 1000; // 1h
-
-function formatDownloads(n) {
-  return n.toLocaleString('en-US');
-}
-
-function setLiveAria(month) {
-  const fact = document.querySelector('[data-live-fact]');
-  if (fact) {
-    fact.classList.remove('is-unavailable');
-    fact.removeAttribute('aria-busy');
-    fact.setAttribute('aria-label', `Downloads ${formatDownloads(month)} per month`);
-  }
-}
-
-function updateLiveStats(month, animate) {
-  const monthEl = document.getElementById('dl-month');
-  if (monthEl) animate ? countUp(monthEl, month) : (monthEl.textContent = formatDownloads(month));
-  setLiveAria(month);
-}
-
-function markLiveStatsUnavailable() {
-  const fact = document.querySelector('[data-live-fact]');
-  if (fact) {
-    fact.classList.add('is-unavailable');
-    fact.removeAttribute('aria-busy');
-    fact.setAttribute('aria-label', 'npm downloads per month unavailable');
-  }
-}
-
-function countUp(el, target) {
-  if (prefersReducedMotion()) {
-    el.textContent = formatDownloads(target);
-    return;
-  }
-  const start = performance.now();
-  const duration = 600;
-  function tick(now) {
-    const p = Math.min((now - start) / duration, 1);
-    const eased = 1 - Math.pow(1 - p, 3); // ease-out cubic
-    el.textContent = formatDownloads(Math.round(target * eased));
-    if (p < 1) requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-}
-
-async function fetchDownloads() {
-  const pkg = 'openspec-playwright';
-  const res = await fetch(`https://api.npmjs.org/downloads/point/last-month/${pkg}`, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) return null;
-  const month = (await res.json()).downloads;
-  if (typeof month !== 'number') return null;
-  return { month };
-}
-
-async function initDownloads() {
-  let shown = false;
-  // Warm cache: show instantly, then refresh in the background.
-  try {
-    const cached = JSON.parse(localStorage.getItem(DL_CACHE_KEY) || 'null');
-    if (cached && Date.now() - cached.at < DL_CACHE_TTL) {
-      updateLiveStats(cached.month, false);
-      shown = true;
-    }
-  } catch { /* corrupt cache — ignore, fresh fetch decides */ }
-
-  try {
-    const fresh = await fetchDownloads();
-    if (!fresh) {
-      if (!shown) markLiveStatsUnavailable();
-      return;
-    }
-    try { localStorage.setItem(DL_CACHE_KEY, JSON.stringify({ ...fresh, at: Date.now() })); } catch { /* storage unavailable */ }
-    updateLiveStats(fresh.month, true);
-  } catch {
-    /* fetch failed or timed out — keep the cached value, otherwise mark the placeholder unavailable */
-    if (!shown) markLiveStatsUnavailable();
-  }
-}
-initDownloads();

@@ -390,7 +390,7 @@ section[id],
 
 .section-label {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -462,7 +462,7 @@ section[id],
 
 .hero-card-badge {
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--muted);
   background: var(--surface);
@@ -540,7 +540,7 @@ section[id],
 
 .hero-fact-k {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -621,7 +621,7 @@ section[id],
 .pane-file {
   display: block;
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -713,7 +713,7 @@ section[id],
   border-top: 1px solid var(--border);
   background: var(--surface2);
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -799,7 +799,7 @@ section[id],
 .terminal-title {
   margin-left: 8px;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--muted);
   letter-spacing: 0.06em;
 }
@@ -808,7 +808,7 @@ section[id],
   margin-left: auto;
   padding: 3px 10px;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--muted);
   background: transparent;
   border: 1px solid var(--border);
@@ -949,7 +949,7 @@ section[id],
 
 .claude-config-badge {
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--muted);
   background: var(--surface);
@@ -1497,3 +1497,4 @@ footer {
     margin-bottom: 48px;
   }
 }
+

@@ -1,12 +1,19 @@
 import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { isConfigured } from "../docs/suggestions.js";
+import { isConfigured } from "../docs/src/feedback/config";
+import { FeedbackNotice } from "../docs/src/pages/FeedbackPage";
+import { renderLanding, renderSuggestions } from "../docs/src/entry-server";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const indexHtml = readFileSync(join(root, "docs", "index.html"), "utf-8");
-const pageHtml = readFileSync(join(root, "docs", "suggestions.html"), "utf-8");
+const indexHtml = renderLanding();
+const pageHtml = renderSuggestions();
+// The document head stays in the static HTML shells; the React tree owns the body.
+const indexShell = readFileSync(join(root, "docs", "index.html"), "utf-8");
+const pageShell = readFileSync(join(root, "docs", "suggestions.html"), "utf-8");
 
 function slice(text: string, start: string, end: string): string {
   const from = text.indexOf(start);
@@ -17,7 +24,7 @@ function slice(text: string, start: string, end: string): string {
 
 describe("feedback entry points", () => {
   it("places the hero feedback action between Quick Start and GitHub", () => {
-    const hero = slice(indexHtml, 'class="hero-actions', "</div>");
+    const hero = slice(indexHtml, "hero-actions", "</div>");
     const quickStart = hero.indexOf('href="#quickstart"');
     const feedback = hero.indexOf('href="suggestions.html"');
     const github = hero.indexOf("https://github.com/wxhou/openspec-playwright");
@@ -62,12 +69,38 @@ describe("feedback page content", () => {
     expect(pageHtml).toContain('id="feedback-notice"');
   });
 
+  it("does not load the comment widget during server rendering", () => {
+    expect(pageHtml).not.toContain("giscus.app/client.js");
+    expect(pageHtml).not.toContain("data-giscus");
+  });
+
+  it("shows the not-configured notice only when configuration is incomplete", () => {
+    const off = renderToStaticMarkup(
+      createElement(FeedbackNotice, { configured: false }),
+    );
+    expect(off).toContain("评论暂未配置");
+    expect(off).toContain("Comments are not configured yet");
+    expect(off).not.toContain("hidden");
+
+    const on = renderToStaticMarkup(
+      createElement(FeedbackNotice, { configured: true }),
+    );
+    expect(on).toContain("hidden");
+  });
+
   it("adapts the navigation to the secondary page and sets canonical metadata", () => {
-    expect(pageHtml).toContain('href="index.html" class="nav-logo"');
+    expect(pageHtml).toContain('href="index.html"');
+    expect(pageHtml).toContain('class="nav-logo"');
     expect(pageHtml).toContain('href="index.html#how"');
     expect(pageHtml).toContain('href="index.html#quickstart"');
-    expect(pageHtml).toContain('rel="canonical" href="https://openspec-playwright.pages.dev/suggestions"');
-    expect(pageHtml).toContain('property="og:url" content="https://openspec-playwright.pages.dev/suggestions"');
+    expect(pageShell).toContain('rel="canonical" href="https://openspec-playwright.pages.dev/suggestions"');
+    expect(pageShell).toContain('property="og:url" content="https://openspec-playwright.pages.dev/suggestions"');
+  });
+
+  it("keeps the landing metadata in its shell", () => {
+    expect(indexShell).toContain('rel="canonical" href="https://openspec-playwright.pages.dev/"');
+    expect(indexShell).toContain('"@type": "SoftwareApplication"');
+    expect(indexShell).toContain("fonts/bricolage-grotesque-latin-standard-normal.woff2");
   });
 });
 

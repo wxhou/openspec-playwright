@@ -1,0 +1,16 @@
+@theme {
+  --color-surface: #161616;
+  --color-surface-2: #1f1f1f;
+  --color-border-base: #262626;
+  --color-border-strong: #333333;
+  --color-text-base: #ededed;
+  --color-text-secondary: #a1a1a1;
+  --color-accent: #ea580c;
+  --color-accent-bright: #f97316;
+  --font-display: "Bricolage Grotesque", "Noto Sans SC", "PingFang SC",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "Outfit", "Noto Sans SC", "PingFang SC", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Noto Sans SC", monospace;
+  --radius-glass: 20px;
+}
