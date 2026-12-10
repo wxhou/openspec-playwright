@@ -1105,17 +1105,6 @@ section[id],
   margin-right: auto;
 }
 
-/* ── Closing action ─────────────────── */
-.closing {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 0 32px 88px;
-  display: flex;
-  justify-content: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
 /* ── Footer ─────────────────────────── */
 footer {
   border-top: 1px solid var(--border);
@@ -1340,10 +1329,6 @@ footer {
 
   .claude-config-rendered {
     padding: 18px 16px 20px;
-  }
-
-  .closing {
-    padding: 0 20px 72px;
   }
 }
 
