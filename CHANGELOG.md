@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.133] - 2026-12-11
 
 ### Changed
 - Playwright test-runner MCP 改为默认不安装（90+ 工具会进入每个编辑器会话）：`init` / `update` 用 `--mcp` 显式开启，已有安装保持不变，`doctor` 与 e2e 模板给出开启提示；未安装时 e2e 工作流优先使用 chrome-devtools，未配置再回退 explore/CLI；`--no-mcp` 保留为兼容别名
