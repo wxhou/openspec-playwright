@@ -149,8 +149,9 @@ export interface DetectionSpec {
  *   - none               → no MCP client (Pi).
  *   - mcp-servers-file   → `{ "mcpServers": { ... } }` JSON file; `path` may
  *                          be shared with other adapters (project `.mcp.json`).
- *   - claude-cli         → the file is read directly but written through
- *                          `claude mcp add/remove --scope project`.
+ *   - claude-cli         → the entry is managed through
+ *                          `claude mcp add --scope project`; this tool only
+ *                          reads the file.
  *   - opencode-json      → exclusive `opencode.json(c)` (`mcp.<server>`).
  */
 export type McpSpec =
@@ -208,8 +209,6 @@ export interface AdapterDeclaration {
   invocationHint?: string;
   /** Invocation hint for the 2.x artifacts (e.g. `$openspec-e2e`). */
   invocationHint2?: string;
-  /** Consent-gated, ownership-aware extra files (Claude's vendored agents). */
-  optionalArtifacts?: (install: boolean) => ExtraArtifact[];
 }
 
 export interface EditorAdapter {
@@ -240,8 +239,8 @@ export interface EditorAdapter {
    */
   projectSignal(projectRoot: string): boolean;
   /**
-   * True when this editor has an MCP client to configure. False skips all
-   * MCP install/check/remove phases (Pi has no MCP client).
+   * True when this editor has an MCP client to check. False skips MCP
+   * presence checks (Pi has no MCP client).
    */
   supportsMcp?: boolean;
   /** Relative path of the command file inside the project. */
@@ -262,23 +261,13 @@ export interface EditorAdapter {
   isMcpInstalled(projectRoot: string, serverName: string): boolean;
   /**
    * Optional: the entry exists under `serverName` even when its shape drifted
-   * (e.g. a legacy entry without `type: "stdio"`). Removal paths use this so
-   * old entries stay reachable; install and detection keep the strict check.
+   * (e.g. a legacy entry without `type: "stdio"`). Presence checks use this
+   * so old entries are still reported.
    */
   isMcpEntryPresent?(projectRoot: string, serverName: string): boolean;
-  /** Install MCP server config in this editor. */
-  installMcp(projectRoot: string, serverName: string, command: string[]): void;
-  /** Remove MCP server config from this editor. */
-  removeMcp(projectRoot: string, serverName: string): void;
   /**
-   * Optional: absolute path of the MCP config file this adapter reads and
-   * writes. Declared by every adapter that owns an MCP config file, so the
-   * init deselect-removal phase can tell whether an MCP entry is shared with
-   * a still-selected editor (see `retainedMcpConfigFiles` in removal.ts).
-   *
-   * Two adapters declare none: pi (no MCP client at all) and opencode, whose
-   * `opencode.json(c)` is exclusive to OpenCode — nothing can share its
-   * entries, so the shared-file guard never applies to it.
+   * Optional: absolute path of the MCP config file this adapter reads.
+   * `remove` uses it to warn about leftover credentials; nothing writes here.
    */
   mcpConfigPath?(projectRoot: string): string;
   /** Optional: register project rules file path in editor config. */
@@ -287,14 +276,6 @@ export interface EditorAdapter {
   extraArtifacts?(meta: CommandMeta): ExtraArtifact[];
   /** Relative paths of this style's artifacts that another adapter also writes. */
   sharedArtifactPaths?(meta: CommandMeta): string[];
-  /**
-   * Optional: consent-gated secondary files (claude's vendored Playwright
-   * agents). Only written when `install` is true — the caller resolves
-   * consent (the `--agents` flag or the interactive confirm). Unlike
-   * extraArtifacts, these paths NEVER enter listCommandArtifactPaths, so
-   * they confer no configured status and no write authorization.
-   */
-  optionalArtifacts?(install: boolean): ExtraArtifact[];
   /**
    * The declaration this adapter was compiled from. Read by
    * `preselectAdapters()` for the intent tier.

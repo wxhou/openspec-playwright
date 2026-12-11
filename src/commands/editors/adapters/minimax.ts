@@ -35,7 +35,7 @@ export function getMinimaxSkillPath2(id: string): string {
 /**
  * Path to the MCP config file MiniMax Code loads from the project workspace.
  * Shared with the Claude Code and CodeBuddy CLI adapters — all three read
- * and write the project-root `.mcp.json`.
+ * the project-root `.mcp.json`.
  */
 export function minimaxMcpPath(projectRoot: string): string {
   return join(projectRoot, ".mcp.json");

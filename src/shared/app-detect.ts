@@ -390,7 +390,7 @@ function findMiniProgramInDirs(
  * consumers select init's minimal mode for that case (init-minimal-mode) and
  * print an informational line; "false" means no signal at all. The signal
  * also selects init mode (frontend | minimal) and gates the Playwright MCP
- * / vendored-agents installs — see explainFrontendSignal for attribution.
+ * attachment and scaffold — see explainFrontendSignal for attribution.
  */
 export type TemplateTarget = "web" | "miniprogram" | "api";
 

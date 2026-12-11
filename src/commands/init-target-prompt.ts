@@ -24,7 +24,6 @@ export interface TargetMenuOptions {
   frontend?: boolean;
   /** `--with-api` (fresh Web + companion; no menu) */
   withApi?: boolean;
-  agents?: boolean;
   autoPipeline?: boolean;
   ci?: boolean;
 }
@@ -80,9 +79,6 @@ export function targetChoiceDisabled(
   choice: TargetChoice,
   options: TargetMenuOptions,
 ): string | null {
-  if (choice === "api") {
-    if (options.agents) return "--agents needs the browser MCP";
-  }
   if (choice === "minimal") {
     if (options.frontend) return "--frontend forces frontend mode";
     if (options.ci) return "--ci generates a Playwright workflow (frontend only)";

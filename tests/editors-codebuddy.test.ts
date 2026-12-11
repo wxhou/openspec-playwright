@@ -75,66 +75,38 @@ describe("codebuddyAdapter", () => {
 
 // ─── MCP (.mcp.json at project root) ─────────────────────────────────────
 
-describe("codebuddyAdapter MCP", () => {
+describe("codebuddyAdapter MCP detection", () => {
   const mcpJson = () => join(tmpRoot, ".mcp.json");
 
   it("isMcpInstalled returns false when .mcp.json is missing", () => {
-    expect(codebuddyAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(false);
+    expect(codebuddyAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 
-  it("installMcp writes mcpServers entry at project root", () => {
-    codebuddyAdapter.installMcp(tmpRoot, "playwright-test", [
-      "npx",
-      "playwright",
-      "run-test-mcp-server",
-    ]);
-    expect(existsSync(mcpJson())).toBe(true);
-    const parsed = JSON.parse(readFileSync(mcpJson(), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["playwright", "run-test-mcp-server"],
-    });
-    expect(codebuddyAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(true);
-  });
-
-  it("installMcp preserves the user's own server entries", () => {
+  it("detects a user-configured entry at the project root", () => {
     writeFileSync(
       mcpJson(),
-      JSON.stringify(
-        { mcpServers: { "user-server": { command: "uvx", args: ["foo"] } } },
-        null,
-        2,
-      ) + "\n",
+      JSON.stringify({
+        mcpServers: {
+          "playwright": {
+            type: "stdio",
+            command: "npx",
+            args: ["playwright"],
+          },
+        },
+      }),
     );
-    codebuddyAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    const parsed = JSON.parse(readFileSync(mcpJson(), "utf-8"));
-    expect(parsed.mcpServers["user-server"]).toEqual({ command: "uvx", args: ["foo"] });
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["pw"],
-    });
+    expect(codebuddyAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
+    expect(codebuddyAdapter.mcpConfigPath?.(tmpRoot)).toBe(mcpJson());
   });
 
-  it("removeMcp deletes only its own entry and keeps others", () => {
-    codebuddyAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    codebuddyAdapter.installMcp(tmpRoot, "user-server", ["uvx", "foo"]);
-    codebuddyAdapter.removeMcp(tmpRoot, "playwright-test");
-    const parsed = JSON.parse(readFileSync(mcpJson(), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toBeUndefined();
-    expect(parsed.mcpServers["user-server"]).toEqual({
-      type: "stdio",
-      command: "uvx",
-      args: ["foo"],
-    });
-  });
-
-  it("removeMcp is a no-op when the server or file is missing", () => {
-    expect(() => codebuddyAdapter.removeMcp(tmpRoot, "playwright-test")).not.toThrow();
-    codebuddyAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    expect(() => codebuddyAdapter.removeMcp(tmpRoot, "playwright-test")).not.toThrow();
-    expect(codebuddyAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(false);
+  it("ignores unrelated user servers", () => {
+    writeFileSync(
+      mcpJson(),
+      JSON.stringify({
+        mcpServers: { "user-server": { command: "uvx", args: ["foo"] } },
+      }),
+    );
+    expect(codebuddyAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 });
 

@@ -16,7 +16,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join, relative, sep } from "path";
 import ignore from "ignore";
-import { normalizeEol } from "../commands/editors/agents.js";
+import { normalizeEol } from "./text.js";
 import { execFileSync } from "./exec.js";
 import { readTextFileCapped } from "./file-read.js";
 import { isPathInsideProjectRoot } from "./path-guard.js";

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -50,17 +50,14 @@ describe("Trae adapter", () => {
     expect(traeAdapter.projectSignal(root)).toBe(true);
   });
 
-  it("installs and removes MCP in .trae/mcp.json", () => {
-    traeAdapter.installMcp(root, "playwright-test", ["npx", "pw"]);
-    const config = JSON.parse(
-      readFileSync(join(root, ".trae", "mcp.json"), "utf-8"),
+  it("detects MCP in .trae/mcp.json", () => {
+    mkdirSync(join(root, ".trae"), { recursive: true });
+    writeFileSync(
+      join(root, ".trae", "mcp.json"),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: ["pw"] } } }),
     );
-    expect(config.mcpServers["playwright-test"]).toEqual({
-      command: "npx",
-      args: ["pw"],
-    });
-    traeAdapter.removeMcp(root, "playwright-test");
-    expect(traeAdapter.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(traeAdapter.isMcpInstalled(root, "playwright")).toBe(true);
+    expect(traeAdapter.isMcpInstalled(root, "other-server")).toBe(false);
   });
 
   it("uses .trae/rules/project_rules.md in full mode", () => {

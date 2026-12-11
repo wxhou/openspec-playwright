@@ -22,10 +22,8 @@ import {
   enumerateAdapterArtifacts,
   isInventoryEmpty,
   removeAdapterCommandArtifacts,
-  removeAdapterMcp,
   removeWrapper,
   retainedCommandArtifactPaths,
-  OPENSPEC_PW_MCP_SERVERS,
 } from "../src/commands/editors/removal.js";
 
 let projectRoot: string;
@@ -48,7 +46,6 @@ describe("enumerateAdapterArtifacts", () => {
     try {
       const inv = enumerateAdapterArtifacts(cursorAdapter, projectRoot);
       expect(inv.commandPaths).toEqual([]);
-      expect(inv.mcpServers).toEqual([]);
       expect(isInventoryEmpty(inv)).toBe(true);
     } finally {
       console.log = logSpy;
@@ -56,7 +53,7 @@ describe("enumerateAdapterArtifacts", () => {
     expect(printed).toBe(0);
   });
 
-  it("detects existing cursor command artifact, skill artifact, and mcp entry", () => {
+  it("detects existing cursor command and skill artifacts", () => {
     mkdirSync(join(projectRoot, ".cursor", "commands"), { recursive: true });
     writeFileSync(
       join(projectRoot, ".cursor", "commands", "opsx-e2e.md"),
@@ -67,13 +64,6 @@ describe("enumerateAdapterArtifacts", () => {
       join(projectRoot, ".cursor", "skills", "opsx-e2e", "SKILL.md"),
       "skill",
     );
-    mkdirSync(join(projectRoot, ".cursor"), { recursive: true });
-    writeFileSync(
-      join(projectRoot, ".cursor", "mcp.json"),
-      JSON.stringify({
-        mcpServers: { "playwright-test": { command: "npx", args: ["playwright"] } },
-      }),
-    );
 
     const inv = enumerateAdapterArtifacts(cursorAdapter, projectRoot);
 
@@ -81,29 +71,13 @@ describe("enumerateAdapterArtifacts", () => {
       join(".cursor", "commands", "opsx-e2e.md"),
       join(".cursor", "skills", "opsx-e2e", "SKILL.md"),
     ]);
-    expect(inv.mcpServers).toEqual(["playwright-test"]);
     expect(isInventoryEmpty(inv)).toBe(false);
   });
 
-  it("returns no mcp servers for adapters without an MCP client (pi)", () => {
+  it("reports nothing for adapters without an MCP client (pi)", () => {
     expect(piAdapter.supportsMcp).toBe(false);
     const inv = enumerateAdapterArtifacts(piAdapter, projectRoot);
-    expect(inv.mcpServers).toEqual([]);
-    expect(OPENSPEC_PW_MCP_SERVERS).toContain("playwright-test");
-  });
-
-  it("lists both openspec-pw server names, current and legacy", () => {
-    mkdirSync(join(projectRoot, ".cursor"), { recursive: true });
-    writeFileSync(
-      join(projectRoot, ".cursor", "mcp.json"),
-      JSON.stringify({
-        mcpServers: {
-          playwright: { command: "npx", args: ["@playwright/mcp"] },
-        },
-      }),
-    );
-    const inv = enumerateAdapterArtifacts(cursorAdapter, projectRoot);
-    expect(inv.mcpServers).toEqual(["playwright"]);
+    expect(isInventoryEmpty(inv)).toBe(true);
   });
 
   it("flags claude wrapper markers and skips symlinked CLAUDE.md", () => {
@@ -152,30 +126,22 @@ describe("removeAdapterCommandArtifacts", () => {
   });
 });
 
-describe("removeAdapterMcp", () => {
-  it("deletes only the openspec-pw entry from a mixed mcp.json", () => {
+describe("MCP entries are user-owned", () => {
+  it("never lists MCP entries in the removal inventory", () => {
     mkdirSync(join(projectRoot, ".cursor"), { recursive: true });
     const mcpJson = join(projectRoot, ".cursor", "mcp.json");
-    writeFileSync(
-      mcpJson,
-      JSON.stringify({
-        mcpServers: {
-          "playwright-test": { command: "npx", args: ["playwright"] },
-          "user-server": { command: "node", args: ["user.js"] },
-        },
-      }),
-    );
+    const config = {
+      mcpServers: {
+        "playwright": { command: "npx", args: ["playwright"] },
+        "user-server": { command: "node", args: ["user.js"] },
+      },
+    };
+    writeFileSync(mcpJson, JSON.stringify(config));
 
-    removeAdapterMcp(cursorAdapter, projectRoot, ["playwright-test"]);
-
-    const config = JSON.parse(readFileSync(mcpJson, "utf-8"));
-    expect(config.mcpServers["playwright-test"]).toBeUndefined();
-    expect(config.mcpServers["user-server"]).toBeDefined();
-  });
-
-  it("does nothing for adapters without an MCP client (pi)", () => {
-    removeAdapterMcp(piAdapter, projectRoot, ["playwright-test"]);
-    expect(existsSync(join(projectRoot, ".pi", "mcp.json"))).toBe(false);
+    const inv = enumerateAdapterArtifacts(cursorAdapter, projectRoot);
+    expect(isInventoryEmpty(inv)).toBe(true);
+    // Read-only enumeration leaves the user's config byte-identical.
+    expect(readFileSync(mcpJson, "utf-8")).toBe(JSON.stringify(config));
   });
 });
 
@@ -247,7 +213,6 @@ describe("shared command artifacts (Codex + MiniMax)", () => {
     const inv = enumerateAdapterArtifacts(
       codexAdapter,
       projectRoot,
-      undefined,
       retained,
     );
     expect(inv.commandPaths).toEqual([]);

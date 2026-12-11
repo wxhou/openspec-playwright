@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -56,18 +56,14 @@ describe("Gemini CLI adapter", () => {
     expect(geminiAdapter.projectSignal(root)).toBe(true);
   });
 
-  it("installs and removes MCP in .gemini/settings.json", () => {
-    geminiAdapter.installMcp(root, "playwright-test", ["npx", "pw"]);
-    const settings = JSON.parse(
-      readFileSync(join(root, ".gemini", "settings.json"), "utf-8"),
+  it("detects MCP in .gemini/settings.json", () => {
+    mkdirSync(join(root, ".gemini"), { recursive: true });
+    writeFileSync(
+      join(root, ".gemini", "settings.json"),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: ["pw"] } } }),
     );
-    expect(settings.mcpServers["playwright-test"]).toEqual({
-      command: "npx",
-      args: ["pw"],
-    });
-    expect(geminiAdapter.isMcpInstalled(root, "playwright-test")).toBe(true);
-    geminiAdapter.removeMcp(root, "playwright-test");
-    expect(geminiAdapter.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(geminiAdapter.isMcpInstalled(root, "playwright")).toBe(true);
+    expect(geminiAdapter.isMcpInstalled(root, "other-server")).toBe(false);
   });
 
   it("uses GEMINI.md in full-standards mode", () => {

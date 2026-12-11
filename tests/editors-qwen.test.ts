@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -47,17 +47,14 @@ describe("Qwen Code adapter", () => {
     expect(qwenAdapter.projectSignal(root)).toBe(true);
   });
 
-  it("installs and removes MCP in .qwen/settings.json", () => {
-    qwenAdapter.installMcp(root, "playwright-test", ["npx", "pw"]);
-    const settings = JSON.parse(
-      readFileSync(join(root, ".qwen", "settings.json"), "utf-8"),
+  it("detects MCP in .qwen/settings.json", () => {
+    mkdirSync(join(root, ".qwen"), { recursive: true });
+    writeFileSync(
+      join(root, ".qwen", "settings.json"),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: ["pw"] } } }),
     );
-    expect(settings.mcpServers["playwright-test"]).toEqual({
-      command: "npx",
-      args: ["pw"],
-    });
-    qwenAdapter.removeMcp(root, "playwright-test");
-    expect(qwenAdapter.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(qwenAdapter.isMcpInstalled(root, "playwright")).toBe(true);
+    expect(qwenAdapter.isMcpInstalled(root, "other-server")).toBe(false);
   });
 
   it("uses QWEN.md in full-standards mode", () => {

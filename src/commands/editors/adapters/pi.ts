@@ -1,7 +1,7 @@
 /**
  * Pi adapter: native prompt at `.pi/prompts/opsx-<id>.md` (description +
  * argument-hint frontmatter, hyphenated command references). Pi has no MCP
- * client, so the MCP phases are skipped entirely. Detected via `.pi/` or
+ * client, so MCP presence checks report false. Detected via `.pi/` or
  * the global `~/.pi/agent/`, but the global dir never authorizes writes.
  */
 import { join } from "path";
@@ -48,7 +48,7 @@ const piDeclaration: AdapterDeclaration = {
     // authorization.
     globalPaths: [join(".pi", "agent")],
   },
-  // Pi has no MCP client — shared MCP phases skip this adapter.
+  // Pi has no MCP client — MCP presence checks report false.
   mcp: { kind: "none" },
   // Pi loads AGENTS.md natively (walking up from cwd) — that's the default.
 };

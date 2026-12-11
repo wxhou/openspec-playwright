@@ -11,11 +11,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   buildCommandMeta,
-  enumerateVendoredAgents,
   getAllAdapters,
   hasRuleFileMarkers,
-  installedAgentsSnapshotDir,
-  knownAgentRelPaths,
   listCommandArtifactPaths,
   normalizeEol,
 } from "../commands/editors.js";
@@ -115,9 +112,8 @@ export function hasOpenspecPwTerritory(projectRoot: string): boolean {
     }
   }
 
-  // An MCP entry alone is NOT a signal: `playwright-test` is also the server
-  // name Playwright's own agent init writes, and the legacy `playwright` name
-  // is indistinguishable from a user-configured server. Projects that carry
+  // An MCP entry alone is NOT a signal: the `playwright` name is
+  // indistinguishable from a user-configured server. Projects that carry
   // other openspec-pw territory are found regardless; a lone entry is left
   // for the explicit single-project `remove`.
 
@@ -172,24 +168,8 @@ function hasContentOwnedTerritory(projectRoot: string): boolean {
 
   // Vendored agents are content-owned; an edited copy alone is not a signal
   // because remove leaves it in place.
-  if (hasOwnedVendoredAgent(projectRoot)) return true;
 
   return isStopHookInstalled(projectRoot);
-}
-
-/** True when at least one tool-owned vendored agent file is installed. */
-function hasOwnedVendoredAgent(projectRoot: string): boolean {
-  if (!knownAgentRelPaths().some((rel) => existsSync(join(projectRoot, rel)))) {
-    return false;
-  }
-  try {
-    return (
-      enumerateVendoredAgents(projectRoot, installedAgentsSnapshotDir())
-        .owned.length > 0
-    );
-  } catch {
-    return false;
-  }
 }
 
 /** Scan for openspec-pw projects under the given (or default) roots. */

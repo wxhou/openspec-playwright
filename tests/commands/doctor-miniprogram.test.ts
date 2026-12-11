@@ -50,7 +50,7 @@ describe("doctor mini-program checks", () => {
     expect(checks.find((c) => c.name === "chokidar-version")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "ws-version")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "esbuild-version")?.ok).toBe(true);
-    expect(checks.find((c) => c.name === "playwright-test-version")?.ok).toBe(true);
+    expect(checks.find((c) => c.name === "playwright-framework-version")?.ok).toBe(true);
     expect(checks.find((c) => c.name === "wxa-project")?.ok).toBe(true);
   });
 
@@ -92,7 +92,7 @@ describe("doctor mini-program checks", () => {
 
   it("fails the version check below 1.64 and names the requirement", () => {
     writePackage("@playwright/test", "1.63.0");
-    const check = miniProgramChecks(tmpDir).find((c) => c.name === "playwright-test-version");
+    const check = miniProgramChecks(tmpDir).find((c) => c.name === "playwright-framework-version");
     expect(check?.ok).toBe(false);
     expect(check?.message).toContain("requires >=1.64");
   });
@@ -192,7 +192,7 @@ describe("doctor mini-program checks", () => {
 
   it("names the upgrade command when the Playwright version is too low", () => {
     writePackage("@playwright/test", "1.63.0");
-    const check = miniProgramChecks(tmpDir).find((c) => c.name === "playwright-test-version");
+    const check = miniProgramChecks(tmpDir).find((c) => c.name === "playwright-framework-version");
     expect(check?.message).toContain("npm i -D @playwright/test@^1.65");
   });
 });

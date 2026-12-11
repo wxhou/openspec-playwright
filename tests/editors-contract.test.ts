@@ -13,7 +13,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "fs";
@@ -36,7 +35,6 @@ import {
   ompAdapter,
   opencodeAdapter,
   piAdapter,
-  retainedMcpConfigFiles,
   slashCommandForAdapter,
   type EditorAdapter,
 } from "../src/commands/editors.js";
@@ -495,68 +493,65 @@ describe("detection tiers", () => {
 
 // ─── 1.3 MCP carriers ────────────────────────────────────────────────────
 
-describe("MCP carriers", () => {
-  const command = ["npx", "playwright", "run-test-mcp-server"];
-
-  it("own-file adapters write their own mcp.json", () => {
+describe("MCP carriers (read-only detection)", () => {
+  it("own-file adapters detect a user-configured entry", () => {
     for (const [adapter, rel] of [
       [clineAdapter, join(".cline", "mcp.json")],
       [cursorAdapter, join(".cursor", "mcp.json")],
       [ompAdapter, join(".omp", "mcp.json")],
     ] as const) {
       const proj = projectDir("mcp", adapter.id);
-      adapter.installMcp(proj, "playwright-test", command);
-      const parsed = JSON.parse(readFileSync(join(proj, rel), "utf-8"));
-      expect(parsed.mcpServers["playwright-test"]).toEqual({
-        command: "npx",
-        args: ["playwright", "run-test-mcp-server"],
-      });
-      expect(adapter.isMcpInstalled(proj, "playwright-test")).toBe(true);
-      adapter.removeMcp(proj, "playwright-test");
-      expect(adapter.isMcpInstalled(proj, "playwright-test")).toBe(false);
+      mkdirSync(join(proj, rel, ".."), { recursive: true });
+      writeFileSync(
+        join(proj, rel),
+        JSON.stringify({
+          mcpServers: {
+            "playwright": { command: "npx", args: ["playwright"] },
+          },
+        }),
+      );
+      expect(adapter.isMcpInstalled(proj, "playwright")).toBe(true);
     }
   });
 
-  it("project-root .mcp.json is shared by claude / codebuddy / minimax", () => {
+  it("project-root .mcp.json is read by claude / codebuddy / minimax", () => {
     const proj = projectDir("mcp", "shared");
-    minimaxAdapter.installMcp(proj, "playwright-test", command);
+    writeFileSync(
+      join(proj, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          "playwright": { type: "stdio", command: "npx", args: ["playwright"] },
+        },
+      }),
+    );
 
-    expect(codebuddyAdapter.isMcpInstalled(proj, "playwright-test")).toBe(true);
-    expect(claudeAdapter.isMcpInstalled(proj, "playwright-test")).toBe(true);
+    expect(codebuddyAdapter.isMcpInstalled(proj, "playwright")).toBe(true);
+    expect(claudeAdapter.isMcpInstalled(proj, "playwright")).toBe(true);
     expect(minimaxAdapter.mcpConfigPath!(proj)).toBe(join(proj, ".mcp.json"));
-
-    const retained = retainedMcpConfigFiles([claudeAdapter], proj);
-    expect(retained.has(join(proj, ".mcp.json"))).toBe(true);
-
-    const inv = enumerateAdapterArtifacts(minimaxAdapter, proj, retained);
-    expect(inv.mcpServers).toEqual([]);
-    expect(inv.retainedMcpServers).toEqual(["playwright-test"]);
   });
 
-  it("opencode keeps MCP inside opencode.json(c)", () => {
+  it("opencode reads MCP from opencode.json(c)", () => {
     const proj = projectDir("mcp", "opencode");
-    opencodeAdapter.installMcp(proj, "playwright-test", command);
-    const parsed = JSON.parse(readFileSync(join(proj, "opencode.jsonc"), "utf-8"));
-    expect(parsed.mcp["playwright-test"]).toEqual({
-      type: "local",
-      command,
-    });
-    expect(opencodeAdapter.isMcpInstalled(proj, "playwright-test")).toBe(true);
-    opencodeAdapter.removeMcp(proj, "playwright-test");
-    expect(opencodeAdapter.isMcpInstalled(proj, "playwright-test")).toBe(false);
+    writeFileSync(
+      join(proj, "opencode.jsonc"),
+      JSON.stringify({
+        mcp: { "playwright": { type: "local", command: ["npx"] } },
+      }),
+    );
+    expect(opencodeAdapter.isMcpInstalled(proj, "playwright")).toBe(true);
   });
 
   it("pi has no MCP client", () => {
     expect(piAdapter.supportsMcp).toBe(false);
     const proj = projectDir("mcp", "pi");
-    expect(piAdapter.isMcpInstalled(proj, "playwright-test")).toBe(false);
+    expect(piAdapter.isMcpInstalled(proj, "playwright")).toBe(false);
   });
 
   it("dsh has no project-level MCP carrier", () => {
     // MCP lives in per-user profile patch layers under $DSH_HOME.
     expect(dshAdapter.supportsMcp).toBe(false);
     const proj = projectDir("mcp", "dsh");
-    expect(dshAdapter.isMcpInstalled(proj, "playwright-test")).toBe(false);
+    expect(dshAdapter.isMcpInstalled(proj, "playwright")).toBe(false);
     expect(existsSync(join(proj, ".mcp.json"))).toBe(false);
   });
 });
@@ -564,16 +559,17 @@ describe("MCP carriers", () => {
 // ─── 1.4 Removal inventory + slash hints ─────────────────────────────────
 
 describe("removal inventory", () => {
-  it("lists command artifacts and MCP entries", () => {
+  it("lists command artifacts, not MCP entries", () => {
     const proj = projectDir("inventory");
     installCommand(claudeAdapter, META, proj);
-    minimaxAdapter.installMcp(proj, "playwright-test", ["npx", "pw"]);
+    writeFileSync(
+      join(proj, ".mcp.json"),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx" } } }),
+    );
 
     const inv = enumerateAdapterArtifacts(claudeAdapter, proj);
     expect({
       commandPaths: inv.commandPaths.map(posix),
-      mcpServers: inv.mcpServers,
-      retainedMcpServers: inv.retainedMcpServers,
       hasWrapper: inv.hasWrapper,
     }).toMatchInlineSnapshot(`
       {
@@ -581,10 +577,6 @@ describe("removal inventory", () => {
           ".claude/commands/opsx/e2e.md",
         ],
         "hasWrapper": false,
-        "mcpServers": [
-          "playwright-test",
-        ],
-        "retainedMcpServers": [],
       }
     `);
   });

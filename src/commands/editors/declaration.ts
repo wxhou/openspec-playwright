@@ -153,14 +153,11 @@ export function defineAdapter(
     projectRulesPath: rulesPath,
     isMcpInstalled: mcp.isMcpInstalled,
     isMcpEntryPresent: mcp.isMcpEntryPresent,
-    installMcp: mcp.installMcp,
-    removeMcp: mcp.removeMcp,
     mcpConfigPath: mcp.mcpConfigPath,
     registerInstructions,
     extraArtifacts: compileExtraArtifacts(secondary, style),
     sharedArtifactPaths: (meta) =>
       sharedSpecs.map((spec) => spec.path(meta.id)),
-    optionalArtifacts: decl.optionalArtifacts,
     invocationHint:
       style === "openspec"
         ? (decl.invocationHint2 ?? decl.invocationHint)

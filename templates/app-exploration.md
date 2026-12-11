@@ -1,7 +1,7 @@
 # App Exploration — <change-name>
 
 BASE_URL: <from env or seed.spec.ts>   (required in change mode; optional at the project root — `openspec-pw explore` then falls back to env/detection)
-Browser tools: <server> (rung <n>) — <degradation reason, or "none">   (required in change mode; optional at the project root. Records the tool that produced this exploration — a reused file keeps it, a re-exploration that switches tools replaces it and updates Generated:. write "none (rung <n>)" when no browser tool is attached; keep the line through section reshaping)
+Browser tools: <server> — <degradation reason, or "none">   (required in change mode; optional at the project root. Records the tool that produced this exploration — a reused file keeps it, a re-exploration that switches tools replaces it and updates Generated:. write "none" when no browser tool is attached; keep the line through section reshaping)
 Generated: <timestamp>
 
 ## Exploration Summary

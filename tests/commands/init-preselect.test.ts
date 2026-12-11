@@ -90,13 +90,13 @@ describe("configured predicates (isEditorConfigured)", () => {
     expect(isEditorConfigured(cursorAdapter, projectRoot)).toBe(false);
   });
 
-  it("openspec-pw MCP entry counts as configured", () => {
+  it("an MCP entry alone does not count as configured (user-owned)", () => {
     mkdirSync(join(projectRoot, ".cursor"), { recursive: true });
     writeFileSync(
       join(projectRoot, ".cursor", "mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx", args: [] } } }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: [] } } }),
     );
-    expect(isEditorConfigured(cursorAdapter, projectRoot)).toBe(true);
+    expect(isEditorConfigured(cursorAdapter, projectRoot)).toBe(false);
   });
 
   it("shared skill is attributed to Codex when no declarer owns a project signal", () => {
@@ -129,7 +129,7 @@ describe("configured predicates (isEditorConfigured)", () => {
     writeFileSync(join(projectRoot, CLAUDE_COMMAND), "cmd");
     writeFileSync(
       join(projectRoot, ".mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx", args: [] } } }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: [] } } }),
     );
     expect(isEditorConfigured(claudeAdapter, projectRoot)).toBe(true);
     expect(isEditorConfigured(codebuddyAdapter, projectRoot)).toBe(false);
@@ -137,13 +137,13 @@ describe("configured predicates (isEditorConfigured)", () => {
     expect(isEditorConfigured(githubCopilotAdapter, projectRoot)).toBe(false);
   });
 
-  it("a shared .mcp.json entry counts when the editor has its own project marker", () => {
+  it("a project marker plus a shared MCP entry still does not count (no product)", () => {
     mkdirSync(join(projectRoot, ".codebuddy"), { recursive: true });
     writeFileSync(
       join(projectRoot, ".mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx", args: [] } } }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: [] } } }),
     );
-    expect(isEditorConfigured(codebuddyAdapter, projectRoot)).toBe(true);
+    expect(isEditorConfigured(codebuddyAdapter, projectRoot)).toBe(false);
   });
 
   it("anyEditorConfigured + agentsFileHasMarkers", () => {
@@ -201,7 +201,7 @@ describe("init pre-select: artifact manifest tier", () => {
 
     let preselected: string[] = [];
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async (_allEditors, pre) => {
@@ -221,7 +221,7 @@ describe("init pre-select: artifact manifest tier", () => {
 
     let preselected: string[] = [];
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async (_allEditors, pre) => {
@@ -245,7 +245,7 @@ describe("init pre-select: artifact manifest tier", () => {
     let configuredSeen: string[] = [];
     try {
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           homeDir: home,
@@ -273,7 +273,7 @@ describe("init pre-select: artifact manifest tier", () => {
       // rendered and waited forever. Injected so the test does not depend on
       // the runner's stdin.
       await init(
-        { mcp: false, frontend: true },
+        { frontend: true },
         { isTTY: true, stdinIsTTY: false, homeDir: home, confirm: async () => true },
       );
     } finally {
@@ -298,7 +298,7 @@ describe("init pre-select: artifact manifest tier", () => {
     try {
       let preselected: string[] = [];
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           homeDir: home,
@@ -326,7 +326,7 @@ describe("init pre-select: artifact manifest tier", () => {
     try {
       let preselected: string[] = [];
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           homeDir: home,
@@ -357,7 +357,7 @@ describe("init pre-select: artifact manifest tier", () => {
         writeFileSync(join(tmpRoot, file), `# ${label}`);
         let preselected: string[] = [];
         await init(
-          { mcp: false },
+          {},
           {
             isTTY: true,
             homeDir: home,
@@ -380,7 +380,7 @@ describe("init pre-select: artifact manifest tier", () => {
     writeFileSync(join(tmpRoot, "CLAUDE.md"), "# project memory");
 
     await expect(
-      init({ mcp: false }, { isTTY: false }),
+      init({}, { isTTY: false }),
     ).rejects.toThrow(/--tools/);
     // No editor received anything: no command file, no project rules write.
     expect(existsSync(join(tmpRoot, ".claude", "commands", "opsx", "e2e.md"))).toBe(false);
@@ -396,7 +396,7 @@ describe("init pre-select: artifact manifest tier", () => {
     });
     try {
       await init(
-        { mcp: false },
+        {},
         { isTTY: true, prompt: async () => ["claude"], confirm: async () => true },
       );
     } finally {
@@ -420,7 +420,7 @@ describe("init pre-select: artifact manifest tier", () => {
     });
     try {
       await init(
-        { mcp: false },
+        {},
         { isTTY: true, prompt: async () => ["claude"], confirm: async () => true },
       );
     } finally {
@@ -435,14 +435,14 @@ describe("init pre-select: artifact manifest tier", () => {
     mkdirSync(join(tmpRoot, ".cursor"), { recursive: true });
     writeFileSync(
       join(tmpRoot, ".cursor", "mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx", args: ["p"] } } }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: ["p"] } } }),
     );
     mkdirSync(join(tmpRoot, ".claude"), { recursive: true });
 
-    await init({ mcp: false }, { isTTY: true, prompt: async () => ["claude"], confirm: async () => true });
+    await init({}, { isTTY: true, prompt: async () => ["claude"], confirm: async () => true });
 
     let preselectedNext: string[] = [];
-    await init({ mcp: false }, { isTTY: true, prompt: async (_a, pre) => { preselectedNext = [...pre]; return ["claude"]; }, confirm: async () => true });
+    await init({}, { isTTY: true, prompt: async (_a, pre) => { preselectedNext = [...pre]; return ["claude"]; }, confirm: async () => true });
     expect(preselectedNext).not.toContain("cursor");
   });
 
@@ -462,7 +462,7 @@ describe("init pre-select: artifact manifest tier", () => {
         logs.push(args.join(" "));
       });
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           homeDir: home,
@@ -494,12 +494,12 @@ describe("init pre-select: artifact manifest tier", () => {
       "user content\n\n<!-- OPENSPEC-PW:START -->\ns\n<!-- OPENSPEC-PW:END -->\n",
     );
 
-    await init({ mcp: false }, { isTTY: true, prompt: async () => [], confirm: async () => true });
+    await init({}, { isTTY: true, prompt: async () => [], confirm: async () => true });
     // Full-cancel removal cleared products AND the shared block
     expect(agentsFileHasMarkers(tmpRoot)).toBe(false);
 
     let preselectedNext: string[] = [];
-    await init({ mcp: false }, { isTTY: true, prompt: async (_a, pre) => { preselectedNext = [...pre]; return []; }, confirm: async () => true });
+    await init({}, { isTTY: true, prompt: async (_a, pre) => { preselectedNext = [...pre]; return []; }, confirm: async () => true });
     // Zero state left on disk = indistinguishable from first run: bypass re-fires
     // and pre-checks every detected editor (incl. the foreign-content cursor)
     expect(preselectedNext).toContain("cursor");
@@ -518,7 +518,7 @@ describe("init pre-select: artifact manifest tier", () => {
 
     let preselected: string[] = [];
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async (_a, pre, _c) => { preselected = [...pre]; return []; },

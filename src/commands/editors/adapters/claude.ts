@@ -2,8 +2,9 @@
  * Claude Code adapter: `.claude/commands/opsx/<id>.md` with description +
  * argument-hint frontmatter (subdirectory colon naming → `/opsx:e2e`);
  * reads CLAUDE.md directly (thin wrapper installed by project-rules).
- * Playwright MCP installs at project scope — written to the project-root
- * `.mcp.json` via `claude mcp add --scope project`.
+ * Playwright MCP is installed at project scope by the user — Claude Code's
+ * `claude mcp add --scope project` writes the project-root `.mcp.json`,
+ * which this adapter only reads.
  */
 import { join } from "path";
 import type {
@@ -14,7 +15,6 @@ import type {
 import { defineAdapter } from "../declaration.js";
 import { formatArtifact } from "../shared.js";
 import { registerAdapter } from "../registry.js";
-import { installedAgentsSnapshotDir, loadAgentSnapshots } from "../agents.js";
 
 // ─── Claude Code adapter ─────────────────────────────────────────────────
 
@@ -66,16 +66,10 @@ const claudeDeclaration: AdapterDeclaration = {
     intentPaths: ["CLAUDE.md"],
   },
   // Claude Code's project scope IS the project-root .mcp.json — the same
-  // file CodeBuddy CLI and MiniMax Code read and write. Writes go through
-  // the CLI (`claude mcp add --scope project`), reads hit the file directly.
+  // file CodeBuddy CLI and MiniMax Code read. The user creates entries with
+  // `claude mcp add --scope project`; this tool only reads the file.
   mcp: { kind: "claude-cli", configPath: (root) => join(root, ".mcp.json") },
   rules: { path: (root) => join(root, "CLAUDE.md") },
-  // Vendored official Playwright agents (init --agents). Read lazily from
-  // the installed package templates; byte-identity with the official
-  // init-agents output is load-bearing (content-based ownership), so the
-  // files are shipped and written unmodified.
-  optionalArtifacts: (install) =>
-    install ? loadAgentSnapshots(installedAgentsSnapshotDir()) : [],
 };
 
 export const claudeAdapter = defineAdapter(claudeDeclaration);

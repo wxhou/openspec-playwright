@@ -40,21 +40,6 @@ function hasExclusiveProjectSignal(
   return paths.some((rel) => existsSync(pathResolve(projectRoot, rel)));
 }
 
-/** True when another adapter resolves its MCP config to the same file. */
-export function isSharedMcpConfigPath(
-  adapter: EditorAdapter,
-  projectRoot: string,
-): boolean {
-  const own = adapter.mcpConfigPath?.(projectRoot);
-  if (!own) return false;
-  const ownResolved = pathResolve(own);
-  return getAllAdapters().some((other) => {
-    if (other.id === adapter.id) return false;
-    const otherPath = other.mcpConfigPath?.(projectRoot);
-    return otherPath !== undefined && pathResolve(otherPath) === ownResolved;
-  });
-}
-
 /**
  * Shared artifact ownership: attribute a shared path to the adapter only when
  * no other declarer has an exclusive project signal; when none does, the file
@@ -86,19 +71,18 @@ function hasAttributedSharedArtifact(
 
 /**
  * True when openspec-pw has configured this editor in the project: any
- * command/extraArtifacts product, any openspec-pw MCP entry, a rules/wrapper
- * block, or a shared artifact attributable to this adapter.
+ * command/extraArtifacts product, a rules/wrapper block, or a shared
+ * artifact attributable to this adapter. MCP entries are user-owned and
+ * deliberately not a signal: init never writes them and deselect never
+ * removes them, so counting one would pre-select an editor forever.
  *
  * Shared paths are attributed by ownership: a shared command artifact counts
- * only when no other declarer owns it via an exclusive project signal; a
- * shared MCP config file's entry counts only when the adapter also has an
- * exclusive project signal. A single `.mcp.json` entry therefore no longer
- * pre-selects every editor that reads that file.
+ * only when no other declarer owns it via an exclusive project signal.
  *
  * Intentionally a *wider* signal than update/doctor's authorization gate
- * (hasCommandArtifacts, command artifacts only): an editor carrying only an
- * openspec-pw MCP entry is "configured" here so it stays pre-selected, while
- * write authorization still requires real command products.
+ * (hasCommandArtifacts, command artifacts only): a rules block or shared
+ * artifact still pre-selects, while write authorization requires real command
+ * products.
  */
 export function isEditorConfigured(
   adapter: EditorAdapter,
@@ -109,12 +93,7 @@ export function isEditorConfigured(
   // hasCommandArtifacts; the inventory's commandPaths must not re-introduce
   // them here either. Only non-command signals count.
   const inv = enumerateAdapterArtifacts(adapter, projectRoot);
-  const mcpSignal =
-    inv.mcpServers.length > 0 &&
-    (!isSharedMcpConfigPath(adapter, projectRoot) ||
-      hasExclusiveProjectSignal(adapter, projectRoot));
   return (
-    mcpSignal ||
     inv.hasWrapper ||
     inv.hasFullRules ||
     hasAttributedSharedArtifact(adapter, projectRoot)
@@ -178,7 +157,7 @@ export function hasAnyCommandArtifacts(projectRoot: string): boolean {
  * evidence: update writes them, so treating them as proof would let a single
  * stray run make an uninitialized project look initialized. A bare MCP entry
  * is not evidence either — the official `playwright init-agents` writes the
- * same `playwright` / `playwright-test` server names. The generated seed and
+ * same `playwright` server name. The generated seed and
  * minimal-mode README are different: `init` writes them, `update` never
  * creates a missing one, and they are the only evidence a `--tools none`
  * project carries.

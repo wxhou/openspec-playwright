@@ -2,9 +2,9 @@
  * CodeBuddy CLI adapter: `.codebuddy/commands/opsx/<id>.md` (subdirectory
  * colon naming → `/opsx:e2e`), description-only frontmatter; project rules
  * via a thin CODEBUDDY.md wrapper (CodeBuddy prefers CODEBUDDY.md over
- * AGENTS.md); Playwright MCP installs at project scope — written directly
- * to the project-root `.mcp.json` (never via `codebuddy mcp`: the CLI
- * starts a port-bound service that conflicts with running sessions).
+ * AGENTS.md); Playwright MCP lives in the project-root `.mcp.json` (never
+ * via `codebuddy mcp`: the CLI starts a port-bound service that conflicts
+ * with running sessions).
  */
 import { join } from "path";
 import type {

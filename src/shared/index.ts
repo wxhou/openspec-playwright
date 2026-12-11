@@ -1,12 +1,5 @@
 export { GITHUB_WORKFLOW_REL, SHARED_FILE_NAMES, TIMEOUT } from "./constants.js";
-export {
-  removeMcp,
-  removePlaywrightMcp,
-  TEST_RUNNER_MCP_SERVER,
-  isTestRunnerMcpInstalled,
-  ensureTestRunnerMcp,
-  removeTestRunnerMcp,
-} from "./mcp.js";
+export { isPlaywrightMcpAttached } from "./mcp.js";
 export {
   LINT_GUIDELINE_RULES,
   LINT_GUIDELINES_RELPATH,

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -51,23 +51,17 @@ describe("GitHub Copilot adapter", () => {
     expect(githubCopilotAdapter.projectSignal(root)).toBe(true);
   });
 
-  it("writes MCP into the workspace .mcp.json with type stdio", () => {
-    githubCopilotAdapter.installMcp(root, "playwright-test", ["npx", "pw"]);
-    const config = JSON.parse(
-      readFileSync(join(root, ".mcp.json"), "utf-8"),
+  it("detects MCP in the workspace .mcp.json, including typed entries", () => {
+    writeFileSync(
+      join(root, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: { "playwright": { type: "stdio", command: "npx", args: ["pw"] } },
+      }),
     );
-    expect(config.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["pw"],
-    });
-    expect(githubCopilotAdapter.isMcpInstalled(root, "playwright-test")).toBe(
+    expect(githubCopilotAdapter.isMcpInstalled(root, "playwright")).toBe(
       true,
     );
-    githubCopilotAdapter.removeMcp(root, "playwright-test");
-    expect(githubCopilotAdapter.isMcpInstalled(root, "playwright-test")).toBe(
-      false,
-    );
+    expect(githubCopilotAdapter.isMcpInstalled(root, "other-server")).toBe(false);
   });
 
   it("uses .github/copilot-instructions.md in full-standards mode", () => {

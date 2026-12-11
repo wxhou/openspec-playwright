@@ -135,6 +135,7 @@ jobs:
           SCOPE=
           case "$HELP" in *--scope*) SCOPE="--scope project" ;; esac
           openspec init --tools claude --profile custom $SCOPE --no-animation >/dev/null
+          # --no-mcp is a silent compatibility alias (MCP is never installed).
           openspec-pw init --tools claude --no-mcp --no-hook >/dev/null
 
           # Resolve the workflow surface at runtime: 2.x installs skills under

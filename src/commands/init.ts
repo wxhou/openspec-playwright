@@ -41,22 +41,15 @@ import {
   getAdapter,
   getAllAdapters,
   installCommand,
-  installOptionalArtifacts,
   migrateOldStyleArtifacts,
-  resolveArtifactStyle,
   installProjectRules,
   migrateLegacyMarkers,
   readEmployeeStandards,
   resolveToolsArg,
   enumerateAdapterArtifacts,
-  enumerateVendoredAgents,
-  installedAgentsSnapshotDir,
   isInventoryEmpty,
-  removeAdapterMcp,
-  retainedMcpConfigFiles,
   retainedCommandArtifactPaths,
   removeAdapterCommandArtifacts,
-  removeOwnedVendoredAgents,
   removeWrapper,
   removeFullRulesBlock,
   removeMarkersFromFile,
@@ -90,7 +83,6 @@ import {
 } from "./init-target-prompt.js";
 import type { EditorAdapter, EditorId } from "./editors.js";
 import {
-  isTestRunnerMcpInstalled,
   hasFrontendSignal,
   detectMiniProgramSignal,
   resolveTemplateTarget,
@@ -116,7 +108,6 @@ import {
   loadProjectStandards,
 } from "./standards-source.js";
 import { resolveInitStandardsProfile } from "./init-standards.js";
-import { installPlaywrightMcpPhase } from "./init-mcp-phase.js";
 
 const TEMPLATE_DIR = fileURLToPath(new URL("../../templates", import.meta.url));
 const E2E_COMMAND_SRC = fileURLToPath(
@@ -129,11 +120,8 @@ const TESTS_README_SRC = fileURLToPath(
 
 export interface InitOptions {
   change?: string;
-  mcp?: boolean;
   ci?: boolean;
   tools?: string;
-  /** Opt-in install of the vendored official Playwright agents (claude only). */
-  agents?: boolean;
   /**
    * Init-mode override: true forces frontend mode, false forces minimal
    * mode, undefined lets the frontend signal decide (init-minimal-mode).
@@ -496,13 +484,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   } catch (err) {
     throw new Error(`Invalid --tools value: ${(err as Error).message}`);
   }
-  // Agents are an editor add-on — "--tools none --agents" has nothing to
-  // attach to. Fail before any writes, mirroring the resolveToolsArg errors.
-  if (options.agents && selectedIds !== null && selectedIds.length === 0) {
-    throw new Error(
-      'The --agents option requires at least one configured editor (claude) and cannot be combined with "--tools none".',
-    );
-  }
   // A checkbox reads stdin: stdout being a TTY is not enough, or a redirected
   // stdin makes the prompt hang. Injected prompts need no such check.
   if (
@@ -557,17 +538,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     );
   }
 
-  // --agents with no agent-capable editor in the selection: informational
-  // no-op (agents are claude-scoped), the run itself still succeeds.
-  const claudeSelected = editors.some((a) => a.id === "claude");
-  if (options.agents && !claudeSelected) {
-    console.log(
-      chalk.gray(
-        "  - No agent-capable editor (claude) selected — vendored agents skipped",
-      ),
-    );
-  }
-
   // Resolve the standards profile before any write: a cancelled prompt then
   // aborts cleanly, before the scaffold and editor artifacts land.
   let standardsFlag = options.standards;
@@ -613,7 +583,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
       miniprogram: options.miniprogram,
       frontend: options.frontend,
       withApi: options.withApi,
-      agents: options.agents,
       autoPipeline: options.autoPipeline,
       ci: options.ci,
     },
@@ -657,10 +626,10 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   );
 
   // 3a. Deselect = remove. Interactive deselections are real removals of
-  // openspec-pw products (commands, MCP entries, claude wrapper/legacy
-  // skill, vendored agents, and the shared AGENTS.md block when no editor
-  // remains), gated on one confirm. Refusal falls back to the old "skip,
-  // don't touch" semantics.
+  // openspec-pw products (commands, claude wrapper/legacy skill, and the
+  // shared AGENTS.md block when no editor remains), gated on one confirm.
+  // Refusal falls back to the old "skip, don't touch" semantics.
+  // MCP entries are user-owned and never removed here.
   const confirmPrompt =
     deps.confirm ??
     (async (message: string) => {
@@ -681,15 +650,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
         (a) =>
           !selectedIds!.includes(a.id) && configuredIds.has(a.id),
       );
-    // MCP config files still needed by the editors that remain selected.
-    // Claude Code, CodeBuddy CLI and MiniMax Code share the project-root
-    // `.mcp.json`, so an MCP entry there serves all of them — removing it
-    // while another editor still depends on that file would break that
-    // editor's Playwright MCP.
-    const retainedMcpFiles = retainedMcpConfigFiles(
-      getAllAdapters().filter((a) => selectedIds!.includes(a.id)),
-      projectRoot,
-    );
     // Command/skill artifacts still declared by a selected editor. Codex and
     // MiniMax Code share `.agents/skills/opsx-<id>/SKILL.md`, so deselecting
     // one must not delete the other's skill.
@@ -702,7 +662,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
         inv: enumerateAdapterArtifacts(
           adapter,
           projectRoot,
-          retainedMcpFiles,
           retainedCommandPaths,
         ),
       }))
@@ -722,7 +681,6 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
       console.log(chalk.yellow("  The following openspec-pw artifacts will be removed:"));
       // Entries that are NOT removed are listed separately below — mixing
       // them into the "will be removed" list contradicts the heading.
-      const keptMcpEntries: string[] = [];
       const keptArtifactEntries: string[] = [];
       for (const { adapter, inv } of inventories) {
         for (const relPath of inv.commandPaths) {
@@ -731,38 +689,15 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
         for (const relPath of inv.retainedCommandPaths) {
           keptArtifactEntries.push(`${adapter.label}: ${relPath}`);
         }
-        for (const server of inv.mcpServers) {
-          console.log(chalk.gray(`    - ${adapter.label}: ${server} MCP entry`));
-        }
-        for (const server of inv.retainedMcpServers) {
-          keptMcpEntries.push(`${adapter.label}: ${server} MCP entry`);
-        }
         if (inv.hasWrapper) {
           console.log(chalk.gray(`    - ${adapter.label}: ${basename(adapter.projectRulesPath(projectRoot))} wrapper block`));
         }
         if (inv.hasFullRules) {
           console.log(chalk.gray(`    - ${adapter.label}: ${basename(adapter.projectRulesPath(projectRoot))} rules block`));
         }
-        // Consent-gated optional artifacts (vendored agents): only the
-        // tool-owned files join the list — user-modified files are kept.
-        if (adapter.optionalArtifacts) {
-          for (const relPath of enumerateVendoredAgents(projectRoot, installedAgentsSnapshotDir()).owned) {
-            console.log(chalk.gray(`    - ${adapter.label}: ${relPath}`));
-          }
-        }
       }
       if (agentsHasBlock) {
         console.log(chalk.gray("    - AGENTS.md: shared openspec-pw block"));
-      }
-      if (keptMcpEntries.length > 0) {
-        console.log(
-          chalk.gray(
-            "  Kept — shared MCP config file still used by a selected editor:",
-          ),
-        );
-        for (const entry of keptMcpEntries) {
-          console.log(chalk.gray(`    - ${entry}`));
-        }
       }
       if (keptArtifactEntries.length > 0) {
         console.log(
@@ -790,14 +725,12 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
         );
       } else {
         for (const { adapter, inv } of inventories) {
-          removeAdapterMcp(adapter, projectRoot, inv.mcpServers, retainedMcpFiles);
           removeAdapterCommandArtifacts(
             adapter,
             projectRoot,
             undefined,
             retainedCommandPaths,
           );
-          removeOwnedVendoredAgents(projectRoot, adapter);
           if (inv.hasWrapper) {
             removeWrapper(adapter, projectRoot);
           }
@@ -845,65 +778,7 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     );
   }
 
-  // 4. Playwright test-runner MCP — opt-in, see installPlaywrightMcpPhase.
-  const mcpSkip = installPlaywrightMcpPhase({
-    editors,
-    projectRoot,
-    target,
-    mode,
-    mcp: options.mcp,
-  });
-  if (mcpSkip) minimalSkips.push({ name: "Playwright MCP", reason: mcpSkip });
-
-  // 4b. Vendored official Playwright agents (claude only, opt-in). Every
-  // tool the agents reference lives on the playwright-test MCP server, so
-  // the phase follows the same frontend-mode gate as the MCP install.
-  const claudeEditor = editors.find((a) => a.id === "claude");
-  if (claudeEditor && mode === "frontend" && target !== "api") {
-    let agentsConsent = options.agents === true;
-    if (!agentsConsent && interactiveSelection) {
-      const e2eName =
-        resolveArtifactStyle() === "openspec" ? "/openspec-e2e" : "/opsx:e2e";
-      try {
-        agentsConsent = await confirmPrompt(
-          `Install the official Playwright planner agent into .claude/agents/? (delegation target for ${e2eName} exploration-to-plan)`,
-        );
-      } catch (err) {
-        if (!isPromptCancelled(err)) throw err;
-        reportCancelled();
-        return;
-      }
-    }
-    if (agentsConsent) {
-      console.log(chalk.blue("\n─── Installing Vendored Agents ───"));
-      installOptionalArtifacts(claudeEditor, projectRoot, true);
-      // Every tool the agents reference lives on the playwright-test server.
-      if (!isTestRunnerMcpInstalled(claudeEditor, projectRoot)) {
-        console.log(
-          chalk.yellow(
-            "  ⚠ Agents depend on the playwright-test MCP — install it with: openspec-pw init --mcp",
-          ),
-        );
-      }
-    } else if (interactiveSelection) {
-      console.log(
-        chalk.gray(
-          "  - Agents skipped (opt in later with: openspec-pw init --tools claude --agents)",
-        ),
-      );
-    }
-  } else if (claudeEditor && options.agents === true && target === "api") {
-    console.log(
-      chalk.gray("  - API target — skipping vendored agents (they need the Playwright MCP)"),
-    );
-  } else if (claudeEditor && options.agents === true) {
-    minimalSkips.push({
-      name: "vendored agents",
-      reason: "their tools depend on the Playwright MCP",
-    });
-  }
-
-  // 5. Install E2E command for each selected editor (frontend mode only —
+  // 4. Install E2E command for each selected editor (frontend mode only —
   // the command drives the Playwright E2E workflow, which minimal-mode
   // projects don't run).
   if (editors.length > 0 && mode === "frontend") {

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -51,8 +52,8 @@ describe("init --tools minimax", () => {
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  it("installs the skill, the AGENTS.md block and the MCP entry", async () => {
-    await init({ mcp: true, tools: "minimax", frontend: true }, { isTTY: false });
+  it("installs the skill and AGENTS.md block, writing no MCP config", async () => {
+    await init({ tools: "minimax", frontend: true }, { isTTY: false });
 
     // The skill is the only command artifact MiniMax Code needs.
     const skill = join(tmpRoot, SKILL_REL);
@@ -65,28 +66,31 @@ describe("init --tools minimax", () => {
     expect(existsSync(join(tmpRoot, "AGENTS.md"))).toBe(true);
     expect(existsSync(join(tmpRoot, "MINIMAX.md"))).toBe(false);
 
-    // Playwright MCP lands in the project-root .mcp.json.
-    const mcp = JSON.parse(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeDefined();
-  });
-
-  it("writes no MCP entry when MCP is disabled", async () => {
-    await init({ mcp: false, tools: "minimax", frontend: true }, { isTTY: false });
-
-    // The skill still installs — only the MCP phase is skipped.
-    expect(existsSync(join(tmpRoot, SKILL_REL))).toBe(true);
+    // MCP config is user-owned: init writes nothing.
     expect(existsSync(join(tmpRoot, ".mcp.json"))).toBe(false);
   });
 
+  it("preserves a user-configured .mcp.json", async () => {
+    const mcpPath = join(tmpRoot, ".mcp.json");
+    const original = JSON.stringify({
+      mcpServers: { "playwright": { command: "npx", args: ["p"] } },
+    });
+    writeFileSync(mcpPath, original);
+
+    await init({ tools: "minimax", frontend: true }, { isTTY: false });
+
+    expect(existsSync(join(tmpRoot, SKILL_REL))).toBe(true);
+    expect(readFileSync(mcpPath, "utf-8")).toBe(original);
+  });
+
   it("is idempotent — a second run leaves the artifacts unchanged", async () => {
-    await init({ mcp: true, tools: "minimax", frontend: true }, { isTTY: false });
+    await init({ tools: "minimax", frontend: true }, { isTTY: false });
     const skill = join(tmpRoot, SKILL_REL);
     const before = readFileSync(skill, "utf-8");
 
-    await init({ mcp: true, tools: "minimax", frontend: true }, { isTTY: false });
+    await init({ tools: "minimax", frontend: true }, { isTTY: false });
 
     expect(readFileSync(skill, "utf-8")).toBe(before);
-    const mcp = JSON.parse(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8"));
-    expect(Object.keys(mcp.mcpServers)).toEqual(["playwright-test"]);
+    expect(existsSync(join(tmpRoot, ".mcp.json"))).toBe(false);
   });
 });

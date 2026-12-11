@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -50,17 +50,14 @@ describe("Kimi Code adapter", () => {
     expect(kimiAdapter.projectSignal(root)).toBe(true);
   });
 
-  it("installs and removes MCP in .kimi-code/mcp.json", () => {
-    kimiAdapter.installMcp(root, "playwright-test", ["npx", "pw"]);
-    const config = JSON.parse(
-      readFileSync(join(root, ".kimi-code", "mcp.json"), "utf-8"),
+  it("detects MCP in .kimi-code/mcp.json", () => {
+    mkdirSync(join(root, ".kimi-code"), { recursive: true });
+    writeFileSync(
+      join(root, ".kimi-code", "mcp.json"),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: ["pw"] } } }),
     );
-    expect(config.mcpServers["playwright-test"]).toEqual({
-      command: "npx",
-      args: ["pw"],
-    });
-    kimiAdapter.removeMcp(root, "playwright-test");
-    expect(kimiAdapter.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(kimiAdapter.isMcpInstalled(root, "playwright")).toBe(true);
+    expect(kimiAdapter.isMcpInstalled(root, "other-server")).toBe(false);
   });
 
   it("uses AGENTS.md as the project rules file", () => {

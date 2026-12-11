@@ -254,6 +254,25 @@ export function Quickstart() {
           Kimi Code
         </a>
       </p>
+
+      <p className="works-with reveal">
+        <span className="browser-tools-label-zh">浏览器工具（自行安装）：</span>
+        <span className="browser-tools-label-en">Browser tools (self-managed):</span>
+        <a
+          href="https://playwright.dev/docs/getting-started-mcp"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Playwright MCP
+        </a>
+        <a
+          href="https://developer.chrome.com/blog/chrome-devtools-mcp"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Chrome DevTools MCP
+        </a>
+      </p>
     </section>
   );
 }

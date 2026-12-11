@@ -33,7 +33,7 @@ import {
   isChecklistUnmodified,
   removeChecklist,
 } from "../../src/shared/lint-guidelines.js";
-import { normalizeEol } from "../../src/commands/editors/agents.js";
+import { normalizeEol } from "../../src/shared/text.js";
 
 const template = readFileSync(
   join(import.meta.dirname, "..", "..", "templates", "lint-guidelines.md"),

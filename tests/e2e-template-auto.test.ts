@@ -59,38 +59,38 @@ describe("e2e-command template: autonomous mode", () => {
     expect(template).toContain("no dependence on another test's leftovers");
   });
 
-  // CI has no browser MCP. Without a documented third rung the agent improvises
+  // CI has no browser MCP. Without a documented fallback the agent improvises
   // and reports "the tool was denied" instead of producing exploration data.
-  it("documents the no-MCP fallback for headless exploration", () => {
-    expect(template).toContain("`playwright-test` and `playwright` absent (Step 4)");
-    expect(template).toContain("openspec-pw explore --file");
-    expect(template).toContain("npx playwright test <file>");
-    expect(template).toContain("Step down only when the tool above");
-    expect(template).toContain("deleted after Step 4");
+  it("documents the no-browser-tool fallback for headless exploration", () => {
+    expect(template).toContain("If neither is attached, use `openspec-pw explore --file`");
+    expect(template).toContain("the CLI, and run artifacts");
+    expect(template).toContain("a `tmp/` script is the last resort and is deleted after use");
+    expect(template).toContain("npx playwright test");
   });
 
-  it("routes each phase to one default tool", () => {
+  it("treats Playwright MCP and chrome-devtools as peers", () => {
     expect(template).not.toContain("Steps 5–9");
-    expect(template).toContain("First execution (Step 9)");
+    expect(template).toContain("First execution, re-run, gate, regression");
     expect(template).toContain("Repair loop (Step 9, Phase 2");
-    expect(template).toContain("re-runs `openspec-pw init --no-mcp` in CI");
+    expect(template).toContain(
+      "Playwright MCP (`playwright`, `@playwright/mcp`) and chrome-devtools are peers",
+    );
+    expect(template).toContain("use whichever the session has attached");
     expect(template).toContain(
       "Never write a throwaway script while any browser tool (Playwright MCP or chrome-devtools) is present",
     );
-    // The MCP-conditional ban does not cover the `--no-mcp` CI path, where a
-    // script is allowed; the unconditional rule must survive on its own.
     expect(template).toContain("never a substitute for `npx playwright test`");
-    expect(template).toContain("`playwright-test` preferred");
-    expect(template).toContain("only Planner also ships as an agent file");
+    expect(template).toContain(
+      "claude mcp add --scope project playwright npx @playwright/mcp@latest",
+    );
+    expect(template).toContain("**Roles** (workflow phases)");
   });
 
-  // The MCP-first diagnosis loop was lost twice to prose compression: the
-  // "always required" guarantee and the Healer tool table disappeared in the
-  // 297-line rewrite. Lock the rung order by row label, and guard every
-  // anchor — indexOf returns -1 for a missing anchor, and `-1 < positive`
-  // would pass silently.
-  it("keeps browser-MCP diagnosis ahead of a throwaway script", () => {
-    const start = template.indexOf("**Browser tool routing**");
+  // The diagnosis loop must stay anchored: failure artifacts first, then an
+  // attached browser tool, then the CLI. Guard every anchor — indexOf returns
+  // -1 for a missing anchor, and `-1 < positive` would pass silently.
+  it("keeps browser diagnosis ahead of a throwaway script", () => {
+    const start = template.indexOf("**Browser tools**");
     const end = template.indexOf("**Context budget**");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
@@ -101,56 +101,29 @@ describe("e2e-command template: autonomous mode", () => {
       return index;
     };
 
-    expect(at("Exploration (Step 4)")).toBeLessThan(
-      at("`playwright-test` and `playwright` absent (Step 4)"),
-    );
-    // With the Playwright MCP opt-in, the absent row must reach for
-    // chrome-devtools before the static route walk.
-    expect(at("chrome-devtools first when configured")).toBeLessThan(
-      at("openspec-pw explore --file"),
-    );
+    expect(at("Exploration (Step 4)")).toBeLessThan(at("Planning (Step 5)"));
     expect(at("openspec-pw explore --file")).toBeLessThan(
-      at("one throwaway script"),
+      at("a `tmp/` script is the last resort"),
     );
-    // The table row and the prose after it govern the same case: a script is
-    // the no-browser-tool rung, never a fallback while chrome-devtools is up —
-    // except on the mini target, which keeps its own exception.
-    expect(routing).toContain("only when no browser tool is attached at all");
-    expect(routing).toContain("the mini target keeps its own exception");
-    // With no Playwright MCP attached, chrome-devtools takes over inspection
-    // (it cannot run tests, so the CLI still re-runs). Lock both halves.
-    expect(routing).toContain("chrome-devtools takes the same inspection steps");
-    expect(template).toContain("no Playwright MCP but chrome-devtools");
+    // The prose governs the same case as the table: a script is the
+    // no-browser-tool fallback — except on the mini target, which keeps its
+    // own exception.
+    expect(routing).toContain("the mini-program section keeps its own exception");
+    expect(routing).toContain("When no browser tool is attached");
     // A re-run always starts in a fresh context, so switching servers to keep
     // state cannot work; the session-state paragraph must say so.
     expect(template).toContain("never switch browser servers to carry state");
-    // The repair row must name all three page-diagnosis tools in order:
-    // `test_list` → diagnose in the page → `test_debug` → `test_run`.
-    // Scoped to the row because `browser_snapshot` also appears in the
-    // exploration row, where a slice-wide indexOf would match it instead.
+    // The repair row must put the failure artifact first, then route to an
+    // attached browser tool without enumerating tool names.
     const rowStart = at("Repair loop (Step 9, Phase 2");
     const rowEnd = routing.indexOf("\n", rowStart);
     expect(rowEnd).toBeGreaterThan(rowStart);
     const repair = routing.slice(rowStart, rowEnd);
-    const positions = [
-      "test_list",
-      "browser_snapshot",
-      "browser_console_messages",
-      "browser_network_requests",
-      "test_debug",
-      "test_run",
-    ].map((tool) => {
-      const index = repair.indexOf(tool);
-      if (index === -1) throw new Error(`missing repair tool: ${tool}`);
-      return index;
-    });
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    // The failure artifact already contains the DOM at the moment of failure.
-    // Without it named first, the repair loop sends every selector failure
-    // through a browser round-trip that returns the same ARIA snapshot.
     const artifact = repair.indexOf("error-context.md");
+    const browserTool = repair.indexOf("attached browser tool");
     if (artifact === -1) throw new Error("missing failure artifact: error-context.md");
-    expect(artifact).toBeLessThan(positions[0]);
+    if (browserTool === -1) throw new Error("missing browser-tool route in repair row");
+    expect(artifact).toBeLessThan(browserTool);
     // Phase 2-3 is what the agent actually executes. If it drifts from the
     // routing table again, the browser-side diagnosis silently disappears —
     // the failure mode this test exists to catch.
@@ -159,18 +132,14 @@ describe("e2e-command template: autonomous mode", () => {
     expect(fixStart).toBeGreaterThan(-1);
     expect(fixEnd).toBeGreaterThan(fixStart);
     const fixStep = template.slice(fixStart, fixEnd);
-    expect(fixStep).toContain("repair loop from the routing table");
-    expect(fixStep).toContain("browser_console_messages");
+    expect(fixStep).toContain("connected browser tool");
     expect(fixStep).toContain("error-context.md");
-    // The browser-only server is named too, so a session without
-    // `playwright-test` still routes to MCP instead of a script.
-    expect(at("browser-only `playwright` server")).toBeGreaterThan(-1);
   });
 
   // The routing rule says to record the tool, but `app-exploration.md` had no
   // slot for it — the ainovel run (2026-11-25) wrote the record into the report
   // instead. A field is what makes the requirement executable.
-  it("gives the rung record a fixed slot in the exploration file", () => {
+  it("gives the browser-tool record a fixed slot in the exploration file", () => {
     const web = readFileSync(
       bundledTemplatePath("templates/app-exploration.md"),
       "utf-8",
@@ -179,11 +148,11 @@ describe("e2e-command template: autonomous mode", () => {
       bundledTemplatePath("templates/miniprogram/app-exploration.md"),
       "utf-8",
     );
-    expect(web).toContain("Browser tools: <server> (rung <n>)");
-    expect(mini).toContain("Browser tools: <server> (rung <n>)");
-    expect(web).toContain('write "none (rung <n>)" when no browser tool is attached');
-    expect(mini).toContain('write "none (rung <n>)" when no browser tool is attached');
-    // The project-root file is long-lived across runs, so the rung is only
+    expect(web).toContain("Browser tools: <server>");
+    expect(mini).toContain("Browser tools: <server>");
+    expect(web).toContain('write "none" when no browser tool is attached');
+    expect(mini).toContain('write "none" when no browser tool is attached');
+    // The project-root file is long-lived across runs, so the line is only
     // mandatory where the run is scoped to a change.
     expect(web).toContain("required in change mode");
     expect(mini).toContain("required in change mode");
@@ -192,7 +161,7 @@ describe("e2e-command template: autonomous mode", () => {
     expect(mini).toContain("a reused file keeps it");
 
     const routing = template.slice(
-      template.indexOf("**Browser tool routing**"),
+      template.indexOf("**Browser tools**"),
       template.indexOf("**Context budget**"),
     );
     expect(routing).toContain("`Browser tools:`");
@@ -205,9 +174,8 @@ describe("e2e-command template: autonomous mode", () => {
     expect(step42).toContain("MUST be `BASE_URL:` and `Browser tools:` in change mode");
     expect(step42).toContain("may omit both");
     expect(step42).toContain("openspec/changes/<name>/specs/playwright/");
-    // The batch command is the no-browser-tool rung; the routing table wins
-    // whenever a Playwright MCP or chrome-devtools is attached, so the
-    // qualifier must name both.
+    // The batch command is the no-browser-tool fallback; either attached
+    // browser tool wins, so the qualifier must name both.
     expect(step42).toContain("no Playwright MCP and no chrome-devtools");
 
     const miniSection = template.slice(
@@ -219,21 +187,19 @@ describe("e2e-command template: autonomous mode", () => {
     expect(miniSection).toContain("has no `BASE_URL:`");
     expect(miniSection).not.toContain("`BASE_URL:` and `Browser tools:` header lines");
 
-    // `rung <n>` is written into both artifacts; the numbers must be defined
-    // once, or two runs record the same server under different rungs.
-    expect(template).toContain("**rung 1**");
-    expect(template).toContain("**rung 3**");
+    // The two browser tools are peers; no rung numbering or step-down order
+    // may come back.
+    expect(template).not.toMatch(/rung/i);
+    expect(template).not.toMatch(/step-down/i);
 
     const reportSection = template.slice(
       template.indexOf("### 10. Report results"),
       template.indexOf("## Guardrails"),
     );
-    expect(reportSection).toContain("Tool: `<server> (rung <n>)`");
+    expect(reportSection).toContain("Tool: `<server>`");
     expect(reportSection).toContain("without the `Tool:` line is incomplete");
-    // A run may step down mid-way; one recorded server would lose that.
-    expect(reportSection).toContain(
-      "list every server used and the lowest rung",
-    );
+    // A run may use more than one server; one recorded server would lose that.
+    expect(reportSection).toContain("list each one");
     // The mini target has no BASE_URL, so the report field needs a value for it.
     expect(reportSection).toContain(
       "the mini target has no `BASE_URL:`, write `n/a`",
@@ -255,17 +221,6 @@ describe("e2e-command template: autonomous mode", () => {
     before(web, "BASE_URL:", "\nGenerated: <timestamp>");
     before(web, "Browser tools:", "\nGenerated: <timestamp>");
     before(mini, "Browser tools:", "\nGenerated: <timestamp>");
-  });
-
-  // Playwright falls through to its Copilot generator when `--loop` is
-  // omitted, so the command must carry it; and because `init-agents` rewrites
-  // `.mcp.json` wholesale, it has to run before `openspec-pw init`.
-  it("names the agentic loop and the mcp-rewrite order", () => {
-    expect(template).toContain("npx playwright init-agents --loop <your loop>");
-    expect(template).toContain("omitting `--loop` writes the Copilot set");
-    expect(template).toContain("Run it **before** `openspec-pw init`");
-    expect(template).toContain("Editors with no official loop keep hand-writing");
-    expect(template).not.toContain("install it with `npx playwright init-agents`");
   });
 
   it("closes every ask-user path in --auto", () => {

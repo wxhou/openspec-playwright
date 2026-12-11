@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -48,17 +48,14 @@ describe("Roo Code adapter", () => {
     expect(roocodeAdapter.projectSignal(root)).toBe(true);
   });
 
-  it("installs and removes MCP in .roo/mcp.json", () => {
-    roocodeAdapter.installMcp(root, "playwright-test", ["npx", "pw"]);
-    const config = JSON.parse(
-      readFileSync(join(root, ".roo", "mcp.json"), "utf-8"),
+  it("detects MCP in .roo/mcp.json", () => {
+    mkdirSync(join(root, ".roo"), { recursive: true });
+    writeFileSync(
+      join(root, ".roo", "mcp.json"),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx", args: ["pw"] } } }),
     );
-    expect(config.mcpServers["playwright-test"]).toEqual({
-      command: "npx",
-      args: ["pw"],
-    });
-    roocodeAdapter.removeMcp(root, "playwright-test");
-    expect(roocodeAdapter.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(roocodeAdapter.isMcpInstalled(root, "playwright")).toBe(true);
+    expect(roocodeAdapter.isMcpInstalled(root, "other-server")).toBe(false);
   });
 
   it("uses the tool-owned rules file under .roo/rules in full mode", () => {

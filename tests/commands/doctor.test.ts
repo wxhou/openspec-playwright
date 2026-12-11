@@ -61,7 +61,12 @@ vi.mock("../../src/shared/drift.js", async (importOriginal) => {
 
 import { execFileSync } from "../../src/shared/exec.js";
 import { readFileSync, existsSync, readdirSync, lstatSync } from "fs";
-import { claudeAdapter, detectAdapters, minimaxAdapter } from "../../src/commands/editors.js";
+import {
+  claudeAdapter,
+  codebuddyAdapter,
+  detectAdapters,
+  minimaxAdapter,
+} from "../../src/commands/editors.js";
 import { detectCodeGraphStatus } from "../../src/shared/index.js";
 import { doctor, isOptionalCheck } from "../../src/commands/doctor.js";
 
@@ -103,7 +108,7 @@ function buildChecks(
       ok: true,
       message: "chromium installed",
     },
-    "playwright-test": {
+    "playwright-framework": {
       category: "Playwright Test",
       ok: true,
       message: "installed",
@@ -184,16 +189,16 @@ describe("doctor check logic", () => {
     expect(computeAllOk(checks)).toBe(false);
   });
 
-  it("playwright-test missing → ok is false", () => {
-    const checks = buildChecks({ "playwright-test": false });
+  it("playwright-framework missing → ok is false", () => {
+    const checks = buildChecks({ "playwright-framework": false });
     expect(computeAllOk(checks)).toBe(false);
   });
 
-  it("test-runner MCP missing is optional → ok is still true", () => {
+  it("browser MCP missing is optional → ok is still true", () => {
     const checks = buildChecks().concat([
       {
         category: "Playwright MCP",
-        name: "test-runner-mcp-claude",
+        name: "playwright-mcp-claude",
         ok: false,
         message: "not configured for claude (run openspec-pw update)",
       },
@@ -229,7 +234,7 @@ describe("doctor check logic", () => {
       cli: false,
       browsers: false,
       config: false,
-      "playwright-test": false,
+      "playwright-framework": false,
       "playwright-mcp": false,
       directory: false,
       seed: false,
@@ -251,7 +256,7 @@ describe("doctor check logic", () => {
     expect(names).toContain("specs");
     expect(names).toContain("cli");
     expect(names).toContain("browsers");
-    expect(names).toContain("playwright-test");
+    expect(names).toContain("playwright-framework");
     expect(names).toContain("playwright-mcp");
     expect(names).toContain("directory");
     expect(names).toContain("auth-setup");
@@ -315,16 +320,16 @@ describe("doctor CodeGraph category", () => {
       );
     });
     readdirMock.mockReturnValue([] as never);
-    // .mcp.json → test-runner MCP installed; AGENTS.md/CLAUDE.md → in-sync
+    // .mcp.json → browser MCP attached; AGENTS.md/CLAUDE.md → in-sync
     // (compareBlock is mocked to stale:false, so content just needs markers).
     readFileMock.mockImplementation((p: Parameters<typeof readFileSync>[0]) => {
       const s = String(p);
       if (s.endsWith(".mcp.json")) {
         return JSON.stringify({
           mcpServers: {
-            "playwright-test": {
+            "playwright": {
               command: "npx",
-              args: ["playwright", "run-test-mcp-server"],
+              args: ["@playwright/mcp@latest"],
             },
           },
         });
@@ -487,14 +492,14 @@ describe("doctor CodeGraph category", () => {
   });
 });
 
-// ─── Tests: new optional checks (test-runner MCP + playwright-cli) ──────────
+// ─── Tests: new optional checks (browser MCP + playwright-cli) ──────────────
 
 describe("doctor new optional checks (allOk mirror)", () => {
-  it("missing test-runner MCP for an adapter is optional → ok stays true", () => {
+  it("missing browser MCP for an adapter is optional → ok stays true", () => {
     const checks = buildChecks().concat([
       {
         category: "Playwright MCP",
-        name: "test-runner-mcp-claude",
+        name: "playwright-mcp-claude",
         ok: false,
         message: "not configured for claude (run openspec-pw update)",
       },
@@ -518,7 +523,7 @@ describe("doctor new optional checks (allOk mirror)", () => {
     const checks = buildChecks({ npm: false }).concat([
       {
         category: "Playwright MCP",
-        name: "test-runner-mcp-claude",
+        name: "playwright-mcp-claude",
         ok: false,
         message: "not configured",
       },
@@ -529,8 +534,8 @@ describe("doctor new optional checks (allOk mirror)", () => {
 
 // ─── Tests: doctor integration for the new checks ───────────────────────────
 
-describe("doctor integration: test-runner + playwright-cli checks", () => {
-  it("reports test-runner-mcp and playwright-cli without affecting exit code", async () => {
+describe("doctor integration: browser MCP + playwright-cli checks", () => {
+  it("reports playwright-mcp-* and playwright-cli without affecting exit code", async () => {
     const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
       throw new Error("process.exit called");
     });
@@ -542,7 +547,7 @@ describe("doctor integration: test-runner + playwright-cli checks", () => {
     }
     const logged = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
     // Both new check names appear in the JSON output
-    expect(logged).toContain("test-runner-mcp-");
+    expect(logged).toContain("playwright-mcp-");
     expect(logged).toContain("playwright-cli");
     // Missing optional checks must not trip the exit
     expect(logged).toContain('"ok": true');
@@ -601,9 +606,9 @@ describe("doctor storage-state check", () => {
       if (s.endsWith(".mcp.json")) {
         return JSON.stringify({
           mcpServers: {
-            "playwright-test": {
+            "playwright": {
               command: "npx",
-              args: ["playwright", "run-test-mcp-server"],
+              args: ["@playwright/mcp@latest"],
             },
           },
         });
@@ -692,11 +697,6 @@ describe("doctor storage-state check", () => {
     );
     expect(mcp.ok).toBe(true);
     expect(mcp.message).toContain("request fixture");
-    expect(
-      parsed.checks.some(
-        (c: { name: string }) => c.name === "vendored-agents-mcp",
-      ),
-    ).toBe(false);
   });
 
   it("state file present → ok check reported as found", async () => {
@@ -806,9 +806,9 @@ describe("doctor authorization tiers", () => {
       if (s.endsWith(".mcp.json")) {
         return JSON.stringify({
           mcpServers: {
-            "playwright-test": {
+            "playwright": {
               command: "npx",
-              args: ["playwright", "run-test-mcp-server"],
+              args: ["@playwright/mcp@latest"],
             },
           },
         });
@@ -853,45 +853,103 @@ describe("doctor authorization tiers", () => {
   it("unauthorized editor MCP check is an ok:true info line pointing at init", async () => {
     // claude detected but no command artifacts → not authorized
     const checks = await doctorJsonChecks();
-    const mcp = checks.find((c) => c.name === "test-runner-mcp-claude");
+    const mcp = checks.find((c) => c.name === "playwright-mcp-claude");
     expect(mcp?.ok).toBe(true);
     expect(mcp?.authorized).toBe(false);
     expect(mcp?.message).toContain("init --tools claude");
     expect(mcp?.message).not.toContain("run openspec-pw update");
   });
 
-  it("authorized editor with missing MCP keeps the run-update hint (self-healable)", async () => {
+  it("authorized editor with no MCP attached is an ok:true self-install hint", async () => {
     existingPaths.add(join(fixtureRoot, ".claude", "commands", "opsx", "e2e.md").replace(/\\/g, "/"));
-    // .mcp.json exists but has no servers → playwright-test not installed
+    // .mcp.json exists but has no servers → no Playwright MCP attached
     readFileMock.mockImplementation((p: Parameters<typeof readFileSync>[0]) => {
       const s = String(p);
       if (s.endsWith(".mcp.json")) return "{}";
       return "";
     });
     const checks = await doctorJsonChecks();
-    const mcp = checks.find((c) => c.name === "test-runner-mcp-claude");
-    expect(mcp?.ok).toBe(false);
+    const mcp = checks.find((c) => c.name === "playwright-mcp-claude");
+    expect(mcp?.ok).toBe(true);
     expect(mcp?.authorized).toBe(true);
-    expect(mcp?.message).toContain("openspec-pw update --mcp");
+    expect(mcp?.message).toContain("no Playwright MCP attached");
+    expect(mcp?.message).toContain("@playwright/mcp@latest");
+    expect(mcp?.message).toContain(
+      "claude mcp add --scope project playwright npx @playwright/mcp@latest",
+    );
+    expect(mcp?.message).not.toContain("update --mcp");
+  });
+
+  it("does not report a user-scope playwright entry as legacy", async () => {
+    readFileMock.mockImplementation((p: Parameters<typeof readFileSync>[0]) => {
+      const s = String(p);
+      if (s.endsWith(".claude.json")) {
+        return JSON.stringify({
+          mcpServers: {
+            playwright: { command: "npx", args: ["@playwright/mcp@latest"] },
+          },
+        });
+      }
+      return "{}";
+    });
+    const checks = await doctorJsonChecks();
+    expect(checks.some((c) => c.name === "playwright-mcp-legacy-global")).toBe(
+      false,
+    );
+    expect(JSON.stringify(checks)).not.toContain("claude mcp remove playwright");
   });
 
   it("authorized editor with MCP installed is ok:true + authorized", async () => {
     existingPaths.add(join(fixtureRoot, ".claude", "commands", "opsx", "e2e.md").replace(/\\/g, "/"));
     existingPaths.add(join(fixtureRoot, ".mcp.json").replace(/\\/g, "/"));
     const checks = await doctorJsonChecks();
-    const mcp = checks.find((c) => c.name === "test-runner-mcp-claude");
+    const mcp = checks.find((c) => c.name === "playwright-mcp-claude");
     expect(mcp?.ok).toBe(true);
     expect(mcp?.authorized).toBe(true);
   });
 
-  it("minimal-mode project: no Playwright scaffold → browsers/playwright-test degrade to ok:true info lines", async () => {
+  it("accepts the browser-only playwright server as attached", async () => {
+    existingPaths.add(join(fixtureRoot, ".claude", "commands", "opsx", "e2e.md").replace(/\\/g, "/"));
+    existingPaths.add(join(fixtureRoot, ".mcp.json").replace(/\\/g, "/"));
+    readFileMock.mockImplementation((p: Parameters<typeof readFileSync>[0]) => {
+      const s = String(p);
+      if (s.endsWith(".mcp.json")) {
+        return JSON.stringify({
+          mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@latest"] } },
+        });
+      }
+      return "";
+    });
+    const checks = await doctorJsonChecks();
+    const mcp = checks.find((c) => c.name === "playwright-mcp-claude");
+    expect(mcp?.ok).toBe(true);
+    expect(mcp?.message).toContain("Playwright MCP attached");
+  });
+
+  it("accepts an entry without `type` as attached (shape drift)", async () => {
+    // CodeBuddy's carrier requires `type: "stdio"`; entries written by other
+    // tools or by hand may omit it. Doctor reports presence, so the tolerant
+    // name check must win.
+    detectAdaptersMock.mockReturnValue([codebuddyAdapter]);
+    existingPaths.add(
+      join(fixtureRoot, ".codebuddy", "commands", "opsx", "e2e.md").replace(/\\/g, "/"),
+    );
+    existingPaths.add(join(fixtureRoot, ".mcp.json").replace(/\\/g, "/"));
+    const checks = await doctorJsonChecks();
+    const mcp = checks.find((c) => c.name === "playwright-mcp-codebuddy");
+    expect(mcp?.authorized).toBe(true);
+    expect(mcp?.message).not.toContain("no Playwright MCP attached");
+    expect(mcp?.message).toContain("Playwright MCP attached");
+  });
+
+  it("minimal-mode project: no Playwright scaffold → browsers/playwright-framework degrade to ok:true info lines", async () => {
     // Standards block present, no command artifacts, no playwright.config /
     // tests/playwright → the environment checks must not fail doctor.
     existingPaths.add(join(fixtureRoot, "AGENTS.md").replace(/\\/g, "/"));
     existingPaths.add(join(fixtureRoot, "openspec").replace(/\\/g, "/"));
     const checks = await doctorJsonChecks();
     const browsers = checks.find((c) => c.name === "browsers");
-    const pwTest = checks.find((c) => c.name === "playwright-test");
+    const pwTest = checks.find((c) => c.name === "playwright-framework");
     expect(browsers?.ok).toBe(true);
     expect(browsers?.message).toContain("minimal mode");
     expect(pwTest?.ok).toBe(true);
@@ -1249,9 +1307,9 @@ describe("doctor MiniMax Code reporting", () => {
       if (s.endsWith(".mcp.json")) {
         return JSON.stringify({
           mcpServers: {
-            "playwright-test": {
+            "playwright": {
               command: "npx",
-              args: ["playwright", "run-test-mcp-server"],
+              args: ["@playwright/mcp@latest"],
             },
           },
         });
@@ -1292,8 +1350,8 @@ describe("doctor MiniMax Code reporting", () => {
       name: string;
     }>;
     // No dedicated MiniMax Code check category (Cursor is the only editor
-    // with one). The generic per-adapter MCP check — "test-runner-mcp-minimax",
-    // the same shape as "test-runner-mcp-claude" — is expected and allowed.
+    // with one). The generic per-adapter MCP check — "playwright-mcp-minimax",
+    // the same shape as "playwright-mcp-claude" — is expected and allowed.
     expect(checks.some((c) => /minimax/i.test(c.category))).toBe(false);
     expect(checks.some((c) => /^minimax/i.test(c.name))).toBe(false);
   });
@@ -1336,6 +1394,6 @@ describe("doctor MiniMax Code reporting", () => {
       name: string;
       ok: boolean;
     }>;
-    expect(checks.some((c) => c.name === "test-runner-mcp-minimax")).toBe(true);
+    expect(checks.some((c) => c.name === "playwright-mcp-minimax")).toBe(true);
   });
 });

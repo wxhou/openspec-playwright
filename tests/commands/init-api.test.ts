@@ -147,7 +147,7 @@ describe("API scaffold conflicts", () => {
   });
 
   it("rejects conflicting --api flags before writing", () => {
-    for (const conflict of ["--agents", "--miniprogram", "--no-frontend"]) {
+    for (const conflict of ["--miniprogram", "--no-frontend"]) {
       const result = spawnSync(
         process.execPath,
         [join(ROOT, "bin", "openspec-pw.js"), "init", "--api", conflict],
