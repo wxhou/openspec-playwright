@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `openspec-pw update` 在未初始化 openspec-pw 的项目（例如只有 `openspec/`）里只提示先运行 `openspec-pw init`，不再写入 `.gitignore` 托管块与 `lint-guidelines.md`，也不再报告 Update complete
+- `openspec-pw update` 识别 `init --tools none` 生成的 seed / 最小模式 README，无编辑器产物的已初始化项目不再被误判为未初始化
 
 ### Docs
 - README 增加官网本地开发、类型检查与构建命令

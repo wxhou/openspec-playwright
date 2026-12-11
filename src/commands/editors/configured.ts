@@ -25,6 +25,7 @@ import {
   hasRuleFileMarkers,
   LEGACY_MAIN_SIGNATURE,
 } from "./project-rules.js";
+import { hasInitGeneratedScaffold } from "../../shared/app-detect.js";
 
 /**
  * True when the adapter's own project marker directory exists (e.g. `.codex/`,
@@ -177,12 +178,16 @@ export function hasAnyCommandArtifacts(projectRoot: string): boolean {
  * evidence: update writes them, so treating them as proof would let a single
  * stray run make an uninitialized project look initialized. A bare MCP entry
  * is not evidence either — the official `playwright init-agents` writes the
- * same `playwright` / `playwright-test` server names.
+ * same `playwright` / `playwright-test` server names. The generated seed and
+ * minimal-mode README are different: `init` writes them, `update` never
+ * creates a missing one, and they are the only evidence a `--tools none`
+ * project carries.
  */
 export function projectHasOpenSpecPwState(projectRoot: string): boolean {
   if (
     hasAnyCommandArtifacts(projectRoot) ||
-    hasRuleFileMarkers(projectRoot)
+    hasRuleFileMarkers(projectRoot) ||
+    hasInitGeneratedScaffold(projectRoot)
   ) {
     return true;
   }

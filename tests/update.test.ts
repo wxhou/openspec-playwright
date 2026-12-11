@@ -1024,6 +1024,62 @@ describe("update: initialization gate", () => {
     expect(logs.join("\n")).toContain("not initialized");
     expect(checklistCreated).toBe(false);
   });
+
+  it("counts an init-generated seed as initialization without editor artifacts", async () => {
+    // `init --tools none` installs the scaffold but no command artifacts, so
+    // the generated seed is the only evidence that init ran.
+    const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-gate-seed-"));
+    mkdirSync(join(projectDir, "openspec"), { recursive: true });
+    mkdirSync(join(projectDir, "tests", "playwright"), { recursive: true });
+    writeFileSync(
+      join(projectDir, "tests", "playwright", "seed.spec.ts"),
+      "// Seed test for Playwright Test Agents\nimport { test } from '@playwright/test';\n",
+    );
+    writeFileSync(
+      join(projectDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
+      logs.push(args.join(" "));
+    });
+    try {
+      const { update } = await import("../../src/commands/update.js");
+      await update({ cli: false, skill: false, mcp: false });
+    } finally {
+      logSpy.mockRestore();
+      cwdSpy.mockRestore();
+      rmSync(projectDir, { recursive: true, force: true });
+    }
+    expect(logs.join("\n")).not.toContain("not initialized");
+    // Reaching the --no-skill notice proves the gate let the run through.
+    expect(logs.join("\n")).toContain("--no-skill");
+  });
+
+  it("does not count a user-owned seed as initialization", async () => {
+    const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-gate-user-seed-"));
+    mkdirSync(join(projectDir, "openspec"), { recursive: true });
+    mkdirSync(join(projectDir, "tests", "playwright"), { recursive: true });
+    writeFileSync(
+      join(projectDir, "tests", "playwright", "seed.spec.ts"),
+      "import { test } from '@playwright/test';\n",
+    );
+    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
+      logs.push(args.join(" "));
+    });
+    try {
+      const { update } = await import("../../src/commands/update.js");
+      await update({ cli: false, skill: false, mcp: false });
+    } finally {
+      logSpy.mockRestore();
+      cwdSpy.mockRestore();
+      rmSync(projectDir, { recursive: true, force: true });
+    }
+    expect(logs.join("\n")).toContain("not initialized");
+  });
 });
 
 // ─── Playwright MCP is opt-in ─────────────────────────────────────────────
