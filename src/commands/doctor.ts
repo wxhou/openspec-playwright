@@ -721,7 +721,7 @@ export async function doctor(options: DoctorOptions = {}) {
         message: authorized
           ? testRunnerInstalled
             ? "installed"
-            : `not configured for ${adapter.label} (run openspec-pw update)`
+            : `playwright-test MCP not installed (opt-in: openspec-pw update --mcp)`
           : `not configured in this project (run "openspec-pw init --tools ${adapter.id}" to add)`,
       });
 
@@ -780,7 +780,7 @@ export async function doctor(options: DoctorOptions = {}) {
             name: "vendored-agents-mcp",
             ok: false,
             message:
-              'agents depend on the playwright-test MCP server, which is missing — run "openspec-pw init" or: claude mcp add --scope project playwright-test npx playwright run-test-mcp-server',
+              'agents depend on the playwright-test MCP server, which is missing — run "openspec-pw init --mcp" or: claude mcp add --scope project playwright-test npx playwright run-test-mcp-server',
           });
         }
       } else if (hasCommandArtifacts(projectRoot, claude)) {

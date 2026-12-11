@@ -23,9 +23,11 @@ classify as tool-owned (refreshable/removable).
 | License | Apache-2.0 (© Microsoft Corporation) — <https://github.com/microsoft/playwright/blob/main/LICENSE> |
 
 The files' `tools:` frontmatter references `mcp__playwright-test__*` tools
-exposed by the `playwright-test` MCP server that `openspec-pw init` installs
-(`npx playwright run-test-mcp-server`). If upstream renames those tools, the
-vendored agents fail visibly (MCP tool-call errors), not silently.
+exposed by the `playwright-test` MCP server that `openspec-pw init --mcp`
+installs (`npx playwright run-test-mcp-server`); without that flag the agents
+are still vendored, but their tool calls fail until the server is added. If
+upstream renames those tools, the vendored agents fail visibly (MCP tool-call
+errors), not silently.
 
 ## Attribution note
 

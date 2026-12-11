@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "fs";
 import { join, relative, sep } from "path";
+import { readTextFileCapped } from "./file-read.js";
 import {
   API_SUITE_CLIENT,
   API_SUITE_CONFIG,
@@ -642,6 +643,29 @@ export function hasTargetScaffold(projectRoot: string): boolean {
     hasMiniProgramArtifacts(projectRoot) ||
     hasWebScaffoldArtifacts(projectRoot)
   );
+}
+
+/**
+ * Tool-generated files that only `init` writes: the three seed variants and
+ * the minimal-mode README. `update` refreshes existing seeds but never
+ * creates a missing one, so the signature identifies a project initialized
+ * with `--tools none`, which has no editor artifacts to prove it.
+ */
+export function hasInitGeneratedScaffold(projectRoot: string): boolean {
+  const seed = readTextFileCapped(
+    join(projectRoot, "tests", "playwright", "seed.spec.ts"),
+  );
+  if (seed.kind === "ok") {
+    if (
+      seed.content.includes("Seed test for Playwright Test Agents") ||
+      seed.content.includes("Seed test for the mini-program target") ||
+      seed.content.includes("Seed for the API target")
+    ) {
+      return true;
+    }
+  }
+  const readme = readTextFileCapped(join(projectRoot, "tests", "README.md"));
+  return readme.kind === "ok" && readme.content.includes("`openspec-pw init` detected");
 }
 
 /**

@@ -47,7 +47,7 @@ describe("init Claude MCP project scope", () => {
   });
 
   it("installs Playwright MCP with --scope project for Claude", async () => {
-    await init({ tools: "claude" });
+    await init({ tools: "claude", mcp: true });
 
     const claudeAdd = mockedExecFileSync.mock.calls.find(
       (call) =>
@@ -76,7 +76,7 @@ describe("init Claude MCP project scope", () => {
       }),
     );
 
-    await init({ tools: "claude" });
+    await init({ tools: "claude", mcp: true });
 
     const addCalls = mockedExecFileSync.mock.calls.filter(
       (call) => call[0] === "claude" && call[1]?.[1] === "add",
@@ -101,7 +101,7 @@ describe("init Claude MCP project scope", () => {
       }),
     );
 
-    await init({ tools: "claude" });
+    await init({ tools: "claude", mcp: true });
 
     const claudeAdd = mockedExecFileSync.mock.calls.some(
       (call) => call[0] === "claude" && call[1]?.[1] === "add",
@@ -146,7 +146,7 @@ describe("init MCP frontend gate", () => {
       .spyOn(console, "log")
       .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
     try {
-      await init({ tools: "claude" });
+      await init({ tools: "claude", mcp: true });
       expect(claudeMcpAddCalls()).toHaveLength(0);
       expect(logs.some((l) => l.includes("skipping Playwright MCP"))).toBe(
         true,
@@ -157,7 +157,7 @@ describe("init MCP frontend gate", () => {
   });
 
   it("skips MCP install when no package.json exists", async () => {
-    await init({ tools: "claude" });
+    await init({ tools: "claude", mcp: true });
     expect(claudeMcpAddCalls()).toHaveLength(0);
   });
 
@@ -171,7 +171,7 @@ describe("init MCP frontend gate", () => {
       .spyOn(console, "log")
       .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
     try {
-      await init({ tools: "claude", agents: true });
+      await init({ tools: "claude", agents: true, mcp: true });
       expect(logs.some((l) => l.includes('server name "playwright-test"'))).toBe(false);
       expect(logs.some((l) => l.includes("provenance"))).toBe(false);
       expect(logs.some((l) => l.includes("to activate)"))).toBe(false);
@@ -186,7 +186,130 @@ describe("init MCP frontend gate", () => {
       join(root, "package.json"),
       JSON.stringify({ scripts: { dev: "vite" } }),
     );
-    await init({ tools: "claude" });
+    await init({ tools: "claude", mcp: true });
     expect(claudeMcpAddCalls().length).toBeGreaterThan(0);
+  });
+
+  it("does not install the MCP by default (opt-in)", async () => {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    const logs: string[] = [];
+    const logSpy = vi
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+    try {
+      await init({ tools: "claude" });
+      expect(claudeMcpAddCalls()).toHaveLength(0);
+      expect(
+        logs.some((l) => l.includes("opt-in: openspec-pw init --mcp")),
+      ).toBe(true);
+      // The hint names which editor is missing it.
+      expect(logs.some((l) => l.includes("not installed for claude"))).toBe(
+        true,
+      );
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("warns that agents need the MCP when it is not installed", async () => {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    const logs: string[] = [];
+    const logSpy = vi
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+    try {
+      await init({ tools: "claude", agents: true });
+      expect(
+        logs.some((l) => l.includes("Agents depend on the playwright-test MCP")),
+      ).toBe(true);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("reports already-installed state without writing config", async () => {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    writeFileSync(
+      join(root, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          "playwright-test": {
+            command: "npx",
+            args: ["playwright", "run-test-mcp-server"],
+          },
+        },
+      }),
+    );
+    const logs: string[] = [];
+    const logSpy = vi
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+    try {
+      await init({ tools: "claude" });
+      expect(claudeMcpAddCalls()).toHaveLength(0);
+      expect(logs.some((l) => l.includes("already installed"))).toBe(true);
+      expect(logs.some((l) => l.includes("not installed"))).toBe(false);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("does not count an editor without an MCP client as missing", async () => {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    writeFileSync(
+      join(root, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          "playwright-test": {
+            command: "npx",
+            args: ["playwright", "run-test-mcp-server"],
+          },
+        },
+      }),
+    );
+    const logs: string[] = [];
+    const logSpy = vi
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+    try {
+      // dsh has no MCP client; a mixed selection must not claim the server
+      // is missing when the capable editor already has it.
+      await init({ tools: "claude,dsh" });
+      expect(logs.some((l) => l.includes("already installed"))).toBe(true);
+      expect(logs.some((l) => l.includes("not installed"))).toBe(false);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("prints nothing MCP-related with --no-mcp", async () => {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    const logs: string[] = [];
+    const logSpy = vi
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+    try {
+      await init({ tools: "claude", mcp: false });
+      expect(claudeMcpAddCalls()).toHaveLength(0);
+      expect(logs.some((l) => l.includes("Playwright MCP"))).toBe(false);
+      expect(logs.some((l) => l.includes("Test-runner MCP"))).toBe(false);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

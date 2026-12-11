@@ -264,6 +264,8 @@ export {
   isEditorConfigured,
   anyEditorConfigured,
   agentsFileHasMarkers,
+  hasAnyCommandArtifacts,
+  projectHasOpenSpecPwState,
 } from "./editors/configured.js";
 
 // Pre-select-only intent-file signals (first-run tier; never authorize writes)

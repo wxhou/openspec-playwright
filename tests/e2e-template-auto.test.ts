@@ -75,7 +75,7 @@ describe("e2e-command template: autonomous mode", () => {
     expect(template).toContain("Repair loop (Step 9, Phase 2");
     expect(template).toContain("re-runs `openspec-pw init --no-mcp` in CI");
     expect(template).toContain(
-      "Never write a throwaway script while a browser MCP is present",
+      "Never write a throwaway script while any browser tool (Playwright MCP or chrome-devtools) is present",
     );
     // The MCP-conditional ban does not cover the `--no-mcp` CI path, where a
     // script is allowed; the unconditional rule must survive on its own.
@@ -104,6 +104,11 @@ describe("e2e-command template: autonomous mode", () => {
     expect(at("Exploration (Step 4)")).toBeLessThan(
       at("`playwright-test` and `playwright` absent (Step 4)"),
     );
+    // With the Playwright MCP opt-in, the absent row must reach for
+    // chrome-devtools before the static route walk.
+    expect(at("chrome-devtools first when configured")).toBeLessThan(
+      at("openspec-pw explore --file"),
+    );
     expect(at("openspec-pw explore --file")).toBeLessThan(
       at("one throwaway script"),
     );
@@ -112,6 +117,10 @@ describe("e2e-command template: autonomous mode", () => {
     // except on the mini target, which keeps its own exception.
     expect(routing).toContain("only when no browser tool is attached at all");
     expect(routing).toContain("the mini target keeps its own exception");
+    // With no Playwright MCP attached, chrome-devtools takes over inspection
+    // (it cannot run tests, so the CLI still re-runs). Lock both halves.
+    expect(routing).toContain("chrome-devtools takes the same inspection steps");
+    expect(template).toContain("no Playwright MCP but chrome-devtools");
     // A re-run always starts in a fresh context, so switching servers to keep
     // state cannot work; the session-state paragraph must say so.
     expect(template).toContain("never switch browser servers to carry state");
@@ -196,9 +205,10 @@ describe("e2e-command template: autonomous mode", () => {
     expect(step42).toContain("MUST be `BASE_URL:` and `Browser tools:` in change mode");
     expect(step42).toContain("may omit both");
     expect(step42).toContain("openspec/changes/<name>/specs/playwright/");
-    // The batch command is the no-Playwright-MCP rung; without the qualifier it
-    // contradicts the routing table for runs that do have a browser MCP.
-    expect(step42).toContain("no Playwright browser MCP connected");
+    // The batch command is the no-browser-tool rung; the routing table wins
+    // whenever a Playwright MCP or chrome-devtools is attached, so the
+    // qualifier must name both.
+    expect(step42).toContain("no Playwright MCP and no chrome-devtools");
 
     const miniSection = template.slice(
       template.indexOf("## Mini-program target"),

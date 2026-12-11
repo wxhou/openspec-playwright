@@ -90,9 +90,7 @@ import {
 } from "./init-target-prompt.js";
 import type { EditorAdapter, EditorId } from "./editors.js";
 import {
-  ensureTestRunnerMcp,
   isTestRunnerMcpInstalled,
-  TEST_RUNNER_MCP_SERVER,
   hasFrontendSignal,
   detectMiniProgramSignal,
   resolveTemplateTarget,
@@ -118,6 +116,7 @@ import {
   loadProjectStandards,
 } from "./standards-source.js";
 import { resolveInitStandardsProfile } from "./init-standards.js";
+import { installPlaywrightMcpPhase } from "./init-mcp-phase.js";
 
 const TEMPLATE_DIR = fileURLToPath(new URL("../../templates", import.meta.url));
 const E2E_COMMAND_SRC = fileURLToPath(
@@ -846,75 +845,15 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     );
   }
 
-  // 4. Install the Playwright test-runner MCP for each selected editor —
-  // only in frontend mode (minimal-mode projects test with their own stack;
-  // --mcp=false still overrides). Single project-scoped server, matching the
-  // official `playwright init-agents` layout: `playwright-test`
-  // (npx playwright run-test-mcp-server) is a superset — it exposes both
-  // browser_* tools and the test_run/test_debug/test_list workflow tools.
-  if (options.mcp !== false && editors.length > 0 && mode === "frontend" && target !== "api") {
-    console.log(chalk.blue("\n─── Installing Playwright MCP ───"));
-    for (const adapter of editors) {
-      if (isTestRunnerMcpInstalled(adapter, projectRoot)) {
-        console.log(
-          chalk.green(`  ✓ ${adapter.label}: Test-runner MCP already installed`),
-        );
-        continue;
-      }
-      try {
-        ensureTestRunnerMcp(adapter, projectRoot);
-      } catch (err) {
-        const e = err as { stderr?: string };
-        if (e.stderr?.includes("already exists")) {
-          console.log(
-            chalk.green(`  ✓ ${adapter.label}: Test-runner MCP already installed`),
-          );
-        } else {
-          console.log(
-            chalk.yellow(
-              `  ⚠ ${adapter.label}: failed to install Test-runner MCP. Run manually.`,
-            ),
-          );
-          console.log(
-            chalk.gray(
-              `    Add "${TEST_RUNNER_MCP_SERVER}" (npx playwright run-test-mcp-server) to the editor's mcpServers config`,
-            ),
-          );
-          if (adapter.id === "claude") {
-            console.log(
-              chalk.gray(
-                "    claude mcp add --scope project playwright-test npx playwright run-test-mcp-server",
-              ),
-            );
-            if (e.stderr?.includes("--scope")) {
-              console.log(
-                chalk.gray(
-                  "    (Your claude CLI rejects --scope — update Claude Code, or install without --scope manually)",
-                ),
-              );
-            }
-          }
-          console.log(
-            chalk.gray(
-              `    (Restart ${adapter.label} to activate the MCP server)`,
-            ),
-          );
-        }
-      }
-    }
-  } else if (options.mcp !== false && editors.length > 0 && target === "api") {
-    console.log(
-      chalk.gray(
-        "  - API target — skipping Playwright MCP (tests use the request fixture)",
-      ),
-    );
-  } else if (options.mcp !== false && editors.length > 0) {
-    // Reaching here guarantees mode !== "frontend" (the if above consumed it).
-    minimalSkips.push({
-      name: "Playwright MCP",
-      reason: "backend projects test with their own stack",
-    });
-  }
+  // 4. Playwright test-runner MCP — opt-in, see installPlaywrightMcpPhase.
+  const mcpSkip = installPlaywrightMcpPhase({
+    editors,
+    projectRoot,
+    target,
+    mode,
+    mcp: options.mcp,
+  });
+  if (mcpSkip) minimalSkips.push({ name: "Playwright MCP", reason: mcpSkip });
 
   // 4b. Vendored official Playwright agents (claude only, opt-in). Every
   // tool the agents reference lives on the playwright-test MCP server, so
@@ -938,6 +877,14 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
     if (agentsConsent) {
       console.log(chalk.blue("\n─── Installing Vendored Agents ───"));
       installOptionalArtifacts(claudeEditor, projectRoot, true);
+      // Every tool the agents reference lives on the playwright-test server.
+      if (!isTestRunnerMcpInstalled(claudeEditor, projectRoot)) {
+        console.log(
+          chalk.yellow(
+            "  ⚠ Agents depend on the playwright-test MCP — install it with: openspec-pw init --mcp",
+          ),
+        );
+      }
     } else if (interactiveSelection) {
       console.log(
         chalk.gray(

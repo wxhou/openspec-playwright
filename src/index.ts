@@ -37,7 +37,8 @@ program
     "Initialize OpenSpec + Playwright E2E integration in the current project",
   )
   .option("-c, --change <name>", "default change name", "default")
-  .option("--no-mcp", "skip Playwright MCP configuration")
+  .option("--mcp", "install the Playwright test-runner MCP (off by default)")
+  .option("--no-mcp", "compatibility alias: the MCP is off by default")
   .option("--ci", "generate GitHub Actions CI workflow")
   .option(
     "--tools <tools>",
@@ -263,7 +264,8 @@ program
   .description("Update the CLI tool and commands to the latest version")
   .option("--no-cli", "skip CLI update")
   .option("--no-skill", "skip command update")
-  .option("--no-mcp", "skip Playwright MCP install")
+  .option("--mcp", "install the Playwright test-runner MCP (off by default)")
+  .option("--no-mcp", "compatibility alias: the MCP is off by default")
   .option(
     "--lang <lang>",
     'employee standards language: "zh" or "en" (default: keep installed, else system language)',
