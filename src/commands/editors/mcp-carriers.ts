@@ -1,14 +1,13 @@
 /**
- * MCP carrier drivers. Every adapter declares how it carries MCP config
- * (`McpSpec`); this module turns that declaration into the three runtime
- * methods (`isMcpInstalled` / `installMcp` / `removeMcp`) plus the shared
- * file path used by the removal guard.
+ * MCP carrier readers. Every adapter declares how it carries MCP config
+ * (`McpSpec`); this module turns that declaration into read-only presence
+ * checks plus the shared file path. openspec-pw never writes MCP config.
  *
  * Four carriers:
  *   - none               → no MCP client (Pi)
  *   - mcp-servers-file  → `{ "mcpServers": { ... } }` JSON (Cline, Cursor,
  *                          Oh My Pi, CodeBuddy, MiniMax, GitHub Copilot)
- *   - claude-cli        → read the project `.mcp.json`, write via the CLI
+ *   - claude-cli        → read the project `.mcp.json`
  *   - opencode-json     → exclusive `opencode.json(c)` (`mcp.<server>`)
  */
 import { existsSync, readFileSync, writeFileSync } from "fs";
@@ -21,29 +20,18 @@ import {
   parseTree as parseJsonc,
   type FormattingOptions,
 } from "jsonc-parser";
-import { TIMEOUT } from "../../shared/constants.js";
-import { execFileSync } from "../../shared/exec.js";
 import { isPathInsideProjectRoot } from "../../shared/path-guard.js";
 import type { McpSpec } from "./types.js";
-import {
-  installMcpServerInFile,
-  isMcpServerInFile,
-  readMcpServersFile,
-  removeMcpServerFromFile,
-} from "./shared.js";
+import { isMcpServerInFile, readMcpServersFile } from "./shared.js";
 
 export interface McpRuntime {
   supportsMcp: boolean;
-  /** File whose entries may be shared with another selected adapter. */
+  /** File whose entries may be shared with another adapter. */
   mcpConfigPath?: (root: string) => string;
   isMcpInstalled(root: string, serverName: string): boolean;
-  /** Name-presence check for removal paths; ignores entry-shape drift. */
+  /** Name-presence check that ignores entry-shape drift. */
   isMcpEntryPresent(root: string, serverName: string): boolean;
-  installMcp(root: string, serverName: string, command: string[]): void;
-  removeMcp(root: string, serverName: string): void;
 }
-
-const noop = () => {};
 
 export function buildMcpRuntime(spec: McpSpec): McpRuntime {
   switch (spec.kind) {
@@ -52,14 +40,9 @@ export function buildMcpRuntime(spec: McpSpec): McpRuntime {
         supportsMcp: false,
         isMcpInstalled: () => false,
         isMcpEntryPresent: () => false,
-        installMcp: noop,
-        removeMcp: noop,
       };
 
     case "mcp-servers-file": {
-      const entryOptions = spec.serverType
-        ? { entryType: spec.serverType }
-        : undefined;
       return {
         supportsMcp: true,
         mcpConfigPath: spec.path,
@@ -76,36 +59,14 @@ export function buildMcpRuntime(spec: McpSpec): McpRuntime {
         isMcpEntryPresent(root, serverName) {
           return isMcpServerInFile(spec.path(root), serverName);
         },
-        installMcp(root, serverName, command) {
-          const path = spec.path(root);
-          // A symlinked config (or parent) would route the write outside the
-          // project even though the declared path is lexical. Same guard as
-          // the remove path below.
-          if (!isPathInsideProjectRoot(root, path)) {
-            throw new Error(`${path} resolves outside the project (symlink)`);
-          }
-          installMcpServerInFile(
-            path,
-            serverName,
-            command,
-            entryOptions,
-          );
-        },
-        removeMcp(root, serverName) {
-          const path = spec.path(root);
-          if (!isPathInsideProjectRoot(root, path)) {
-            throw new Error(`${path} resolves outside the project (symlink)`);
-          }
-          removeMcpServerFromFile(path, serverName);
-        },
       };
     }
 
     case "claude-cli":
       return {
         supportsMcp: true,
-        // The file stays the shared-retention unit even though writes go
-        // through the CLI: an entry in it serves every editor reading it.
+        // The file stays the shared unit even though Claude Code resolves the
+        // entry through its own CLI: a selected sibling editor reads it too.
         mcpConfigPath: spec.configPath,
         isMcpInstalled(root, serverName) {
           return isMcpServerInFile(spec.configPath(root), serverName);
@@ -113,48 +74,14 @@ export function buildMcpRuntime(spec: McpSpec): McpRuntime {
         isMcpEntryPresent(root, serverName) {
           return isMcpServerInFile(spec.configPath(root), serverName);
         },
-        installMcp(root, serverName, command) {
-          const path = spec.configPath(root);
-          if (!isPathInsideProjectRoot(root, path)) {
-            throw new Error(`${path} resolves outside the project (symlink)`);
-          }
-          execFileSync(
-            "claude",
-            ["mcp", "add", "--scope", "project", serverName, ...command],
-            {
-              encoding: "utf-8",
-              timeout: TIMEOUT.MCP_LIST,
-              stdio: ["pipe", "pipe", "pipe"],
-              // `--scope project` resolves against the CLI's cwd; batch
-              // removal targets a project that is not the process cwd.
-              cwd: root,
-            },
-          );
-        },
-        removeMcp(root, serverName) {
-          const path = spec.configPath(root);
-          if (existsSync(path) && !isPathInsideProjectRoot(root, path)) {
-            throw new Error(`${path} resolves outside the project (symlink)`);
-          }
-          execFileSync(
-            "claude",
-            ["mcp", "remove", "--scope", "project", serverName],
-            {
-              encoding: "utf-8",
-              timeout: TIMEOUT.MCP_LIST,
-              stdio: ["pipe", "pipe", "pipe"],
-              cwd: root,
-            },
-          );
-        },
       };
 
     case "opencode-json":
       return {
         supportsMcp: true,
         // opencode.json(c) is exclusive to OpenCode, so no other adapter can
-        // share its entries — the retention guard never applies. The path is
-        // exposed for the remove plan's boundary check.
+        // share its entries — the shared-file guard never applies. The path is
+        // exposed for boundary checks.
         mcpConfigPath: (root) =>
           findOpenCodeConfig(root)?.path ?? join(root, "opencode.jsonc"),
         isMcpInstalled(root, serverName) {
@@ -166,27 +93,6 @@ export function buildMcpRuntime(spec: McpSpec): McpRuntime {
           const config = findOpenCodeConfig(root);
           if (!config) return false;
           return readOpenCodeValue(config.text, ["mcp", serverName]) !== undefined;
-        },
-        installMcp(root, serverName, command) {
-          setOpenCodeValue(root, ["mcp", serverName], {
-            type: "local",
-            command,
-          });
-        },
-        removeMcp(root, serverName) {
-          const config = findOpenCodeConfig(root);
-          if (!config) return;
-          if (!isPathInsideProjectRoot(root, config.path)) {
-            throw new Error(`${config.path} resolves outside the project (symlink)`);
-          }
-          const value = readOpenCodeValue(config.text, ["mcp", serverName]);
-          if (value === undefined) return;
-          const current = readOpenCodeValue(config.text, ["mcp"]);
-          if (current && typeof current === "object") {
-            const next = { ...(current as Record<string, unknown>) };
-            delete next[serverName];
-            setOpenCodeValue(root, ["mcp"], next);
-          }
         },
       };
   }
@@ -219,8 +125,8 @@ function setOpenCodeValue(
 ): void {
   const existing = findOpenCodeConfig(projectRoot);
   const targetPath = existing?.path ?? join(projectRoot, "opencode.jsonc");
-  // Throw like the file carriers do: a silent skip would print a false
-  // "installed" in ensureMcp while nothing was written.
+  // Refuse a symlinked path that escapes the project: writing there would
+  // silently modify a file outside the project.
   if (!isPathInsideProjectRoot(projectRoot, targetPath)) {
     throw new Error(
       `${targetPath} resolves outside the project (symlink)`,

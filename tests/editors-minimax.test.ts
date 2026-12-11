@@ -11,7 +11,6 @@ import { tmpdir } from "os";
 import { join } from "path";
 import {
   buildCommandMeta,
-  clineAdapter,
   detectAdapters,
   enumerateAdapterArtifacts,
   formatMinimaxSkill,
@@ -22,8 +21,6 @@ import {
   installCommand,
   minimaxAdapter,
   removeAdapterCommandArtifacts,
-  removeAdapterMcp,
-  retainedMcpConfigFiles,
   slashCommandForAdapter,
 } from "../src/commands/editors.js";
 
@@ -187,61 +184,38 @@ describe("minimax detection", () => {
 
 // ─── MCP (project-root .mcp.json) ───────────────────────────────────────
 
-describe("minimaxAdapter MCP", () => {
+describe("minimaxAdapter MCP detection", () => {
   const mcpJson = () => join(tmpRoot, ".mcp.json");
 
   it("isMcpInstalled returns false when .mcp.json is missing", () => {
-    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(false);
+    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 
-  it("installMcp writes an mcpServers entry at the project root", () => {
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", [
-      "npx",
-      "playwright",
-      "run-test-mcp-server",
-    ]);
-    const parsed = JSON.parse(readFileSync(mcpJson(), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["playwright", "run-test-mcp-server"],
-    });
-    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(true);
-  });
-
-  it("installMcp preserves the user's own server entries", () => {
+  it("detects a user-configured entry at the project root", () => {
     writeFileSync(
       mcpJson(),
-      JSON.stringify({ mcpServers: { "user-server": { command: "uvx", args: ["foo"] } } }, null, 2) + "\n",
+      JSON.stringify({
+        mcpServers: {
+          "playwright": {
+            type: "stdio",
+            command: "npx",
+            args: ["playwright"],
+          },
+        },
+      }),
     );
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    const parsed = JSON.parse(readFileSync(mcpJson(), "utf-8"));
-    expect(parsed.mcpServers["user-server"]).toEqual({ command: "uvx", args: ["foo"] });
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["pw"],
-    });
+    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
+    expect(minimaxAdapter.mcpConfigPath?.(tmpRoot)).toBe(mcpJson());
   });
 
-  it("removeMcp deletes only its own entry and keeps others", () => {
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    minimaxAdapter.installMcp(tmpRoot, "user-server", ["uvx", "foo"]);
-    minimaxAdapter.removeMcp(tmpRoot, "playwright-test");
-    const parsed = JSON.parse(readFileSync(mcpJson(), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toBeUndefined();
-    expect(parsed.mcpServers["user-server"]).toEqual({
-      type: "stdio",
-      command: "uvx",
-      args: ["foo"],
-    });
-  });
-
-  it("removeMcp is a no-op when the server or file is missing", () => {
-    expect(() => minimaxAdapter.removeMcp(tmpRoot, "playwright-test")).not.toThrow();
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    expect(() => minimaxAdapter.removeMcp(tmpRoot, "playwright-test")).not.toThrow();
-    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(false);
+  it("ignores unrelated user servers", () => {
+    writeFileSync(
+      mcpJson(),
+      JSON.stringify({
+        mcpServers: { "user-server": { command: "uvx", args: ["foo"] } },
+      }),
+    );
+    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 });
 
@@ -270,47 +244,21 @@ describe("minimax artifact removal", () => {
   });
 });
 
-// ─── Shared MCP config file guard ───────────────────────────────────────
+// ─── User-owned MCP config ─────────────────────────────────────────────
 
-describe("shared .mcp.json removal guard", () => {
-  it("keeps the shared entry while another selected editor depends on the file", () => {
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    const retained = retainedMcpConfigFiles([minimaxAdapter], tmpRoot);
-    expect(retained.has(join(tmpRoot, ".mcp.json"))).toBe(true);
+describe("MCP config is user-owned", () => {
+  it("leaves a project .mcp.json untouched during artifact enumeration", () => {
+    const mcpPath = join(tmpRoot, ".mcp.json");
+    const original = JSON.stringify(
+      { mcpServers: { "playwright": { type: "stdio", command: "npx" } } },
+      null,
+      2,
+    );
+    writeFileSync(mcpPath, original);
 
-    const inv = enumerateAdapterArtifacts(minimaxAdapter, tmpRoot, retained);
-    expect(inv.mcpServers).toEqual([]);
-    expect(inv.retainedMcpServers).toEqual(["playwright-test"]);
-
-    removeAdapterMcp(minimaxAdapter, tmpRoot, inv.mcpServers, retained);
-    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(true);
-  });
-
-  it("removes an exclusive-file editor's entry even when a shared-file editor stays", () => {
-    // cline owns .cline/mcp.json — a file no other adapter depends on.
-    clineAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-
-    const retained = retainedMcpConfigFiles([minimaxAdapter], tmpRoot);
-    expect(retained.has(join(tmpRoot, ".cline", "mcp.json"))).toBe(false);
-
-    const inv = enumerateAdapterArtifacts(clineAdapter, tmpRoot, retained);
-    expect(inv.mcpServers).toEqual(["playwright-test"]);
-    expect(inv.retainedMcpServers).toEqual([]);
-
-    removeAdapterMcp(clineAdapter, tmpRoot, inv.mcpServers, retained);
-    expect(clineAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(false);
-    // The shared-file editor keeps its own entry.
-    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(true);
-  });
-
-  it("removes the shared entry when no selected editor depends on the file", () => {
-    minimaxAdapter.installMcp(tmpRoot, "playwright-test", ["npx", "pw"]);
-    const inv = enumerateAdapterArtifacts(minimaxAdapter, tmpRoot, new Set());
-    expect(inv.mcpServers).toEqual(["playwright-test"]);
-    expect(inv.retainedMcpServers).toEqual([]);
-
-    removeAdapterMcp(minimaxAdapter, tmpRoot, inv.mcpServers, new Set());
-    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright-test")).toBe(false);
+    const inv = enumerateAdapterArtifacts(minimaxAdapter, tmpRoot);
+    expect(inv.commandPaths).toEqual([]);
+    expect(readFileSync(mcpPath, "utf-8")).toBe(original);
+    expect(minimaxAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
   });
 });

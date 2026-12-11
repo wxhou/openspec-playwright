@@ -55,7 +55,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     writeFileSync(
       join(tmpRoot, ".cursor", "mcp.json"),
       JSON.stringify({
-        mcpServers: { "playwright-test": { command: "npx", args: ["p"] } },
+        mcpServers: { "playwright": { command: "npx", args: ["p"] } },
       }),
     );
     // Shared AGENTS.md block installed by an earlier full init
@@ -71,10 +71,10 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  it("removes deselected cursor artifacts + MCP entry, keeps claude and the shared AGENTS.md block", async () => {
+  it("removes deselected cursor artifacts, keeps claude, MCP config and the shared AGENTS.md block", async () => {
     const confirms: string[] = [];
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["claude"], // deselect cursor
@@ -90,7 +90,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     expect(existsSync(join(tmpRoot, CURSOR_COMMAND))).toBe(false);
     expect(existsSync(join(tmpRoot, CURSOR_SKILL))).toBe(false);
     const mcp = JSON.parse(readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeUndefined();
+    expect(mcp.mcpServers["playwright"]).toBeDefined();
     // Claude (selected) is untouched
     expect(existsSync(join(tmpRoot, ".claude", "commands", "opsx", "e2e.md"))).toBe(true);
     // Shared AGENTS.md block survives a partial cancellation — the marker
@@ -104,7 +104,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
 
   it("confirmation declined → old skip semantics, nothing removed, no error", async () => {
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["claude"],
@@ -115,13 +115,13 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     expect(existsSync(join(tmpRoot, CURSOR_COMMAND))).toBe(true);
     expect(existsSync(join(tmpRoot, CURSOR_SKILL))).toBe(true);
     const mcp = JSON.parse(readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeDefined();
+    expect(mcp.mcpServers["playwright"]).toBeDefined();
   });
 
   it("empty selection + shared AGENTS.md block → block joins the confirm list and is removed on agree", async () => {
     let sawPrompt = false;
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => {
@@ -151,7 +151,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     );
 
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => [],
@@ -173,7 +173,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     );
 
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => [],
@@ -198,7 +198,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     symlinkSync(join(tmpRoot, "AGENTS.md"), join(tmpRoot, "CLAUDE.md"));
 
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => [],
@@ -222,7 +222,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
 
     const confirms: string[] = [];
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => [],
@@ -250,7 +250,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     });
     try {
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           prompt: async () => ["claude"],
@@ -274,7 +274,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
       "# Title\n\n<!-- OPENSPEC-PW:START -->\nwrapper\n<!-- OPENSPEC-PW:END -->\n",
     );
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["cursor"],
@@ -292,7 +292,7 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
     writeFileSync(join(tmpRoot, "AGENTS.md"), "shared standards\n");
     symlinkSync(join(tmpRoot, "AGENTS.md"), join(tmpRoot, "CLAUDE.md"));
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["cursor"],
@@ -306,12 +306,12 @@ describe("init deselect-removal: cursor deselected and confirmed", () => {
   });
 
   it("--tools explicitly lists selections → no removal of unlisted editors", async () => {
-    await init({ mcp: false, tools: "claude" }, { isTTY: true });
+    await init({ tools: "claude" }, { isTTY: true });
 
     expect(existsSync(join(tmpRoot, CURSOR_COMMAND))).toBe(true);
     expect(existsSync(join(tmpRoot, CURSOR_SKILL))).toBe(true);
     const mcp = JSON.parse(readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeDefined();
+    expect(mcp.mcpServers["playwright"]).toBeDefined();
   });
 });
 
@@ -337,7 +337,7 @@ describe("init deselect-removal: re-init pre-select behavior", () => {
 
     // Run 1: deselect cursor, confirm removal
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["claude"],
@@ -348,7 +348,7 @@ describe("init deselect-removal: re-init pre-select behavior", () => {
     // Run 2: cursor's marker dir was cascade-deleted → no longer detected
     const detectedNext = new Set<string>();
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async (_all, detected) => {
@@ -367,13 +367,13 @@ describe("init deselect-removal: re-init pre-select behavior", () => {
     writeFileSync(
       join(tmpRoot, ".cursor", "mcp.json"),
       JSON.stringify({
-        mcpServers: { "playwright-test": { command: "npx", args: ["p"] } },
+        mcpServers: { "playwright": { command: "npx", args: ["p"] } },
       }),
     );
     mkdirSync(join(tmpRoot, ".claude"), { recursive: true });
 
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["claude"],
@@ -386,7 +386,7 @@ describe("init deselect-removal: re-init pre-select behavior", () => {
     expect(existsSync(join(tmpRoot, ".cursor", "mcp.json"))).toBe(true);
     const detectedNext = new Set<string>();
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async (_all, preselected) => {
@@ -410,7 +410,7 @@ describe("init deselect-removal: re-init pre-select behavior", () => {
     try {
       const confirms: string[] = [];
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           homeDir: home,
@@ -465,7 +465,7 @@ describe("init deselect-removal: full-rules adapter without its marker dir", () 
     });
     try {
       await init(
-        { mcp: false },
+        {},
         {
           isTTY: true,
           prompt: async () => ["claude"], // deselect gemini
@@ -501,7 +501,7 @@ describe("init deselect-removal: shared .mcp.json entry is kept for a selected e
       join(tmpRoot, ".mcp.json"),
       JSON.stringify({
         mcpServers: {
-          "playwright-test": { command: "npx", args: ["p"] },
+          "playwright": { command: "npx", args: ["p"] },
           "user-server": { command: "uvx", args: ["foo"] },
         },
       }),
@@ -521,7 +521,7 @@ describe("init deselect-removal: shared .mcp.json entry is kept for a selected e
 
   it("keeps the shared MCP entry while codebuddy stays selected", async () => {
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["codebuddy"], // deselect claude
@@ -534,13 +534,13 @@ describe("init deselect-removal: shared .mcp.json entry is kept for a selected e
     expect(existsSync(join(tmpRoot, ".codebuddy", "commands", "opsx", "e2e.md"))).toBe(true);
     // …but the shared MCP entry survives — codebuddy still depends on it.
     const mcp = JSON.parse(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeDefined();
+    expect(mcp.mcpServers["playwright"]).toBeDefined();
     expect(mcp.mcpServers["user-server"]).toBeDefined();
   });
 
-  it("reports the retained shared entry in the confirmation list", async () => {
+  it("never lists MCP entries in the confirmation output", async () => {
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => ["codebuddy"],
@@ -548,19 +548,14 @@ describe("init deselect-removal: shared .mcp.json entry is kept for a selected e
       },
     );
 
-    // Kept entries are listed apart from the removal list — the heading
-    // says so, and the item line carries no "will be removed" wording.
-    const heading = logs.find((l) => l.includes("Kept — shared MCP config file"));
-    expect(heading).toBeDefined();
-    const item = logs.find(
-      (l) => l.includes("playwright-test MCP entry") && !l.includes("kept"),
-    );
-    expect(item).toBeDefined();
+    expect(logs.some((l) => l.includes("MCP entry"))).toBe(false);
+    expect(logs.some((l) => l.includes("shared MCP config"))).toBe(false);
   });
 
-  it("removes the shared entry once no selected editor depends on the file", async () => {
+  it("leaves the MCP file untouched when everything is deselected", async () => {
+    const before = readFileSync(join(tmpRoot, ".mcp.json"), "utf-8");
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => [], // deselect everything
@@ -568,19 +563,13 @@ describe("init deselect-removal: shared .mcp.json entry is kept for a selected e
       },
     );
 
-    const mcp = JSON.parse(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeUndefined();
-    expect(mcp.mcpServers["user-server"]).toBeDefined();
+    expect(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8")).toBe(before);
   });
 
-  it("keeps the shared entry in minimal mode, where the MCP install phase never runs", async () => {
-    // Minimal mode (no readable package.json) skips the MCP install phase, so
-    // nothing in this run re-creates the entry. It still belongs to the
-    // still-selected editor: claude reads the very same project-root
-    // .mcp.json at runtime, so removing it would strip claude's Playwright
-    // MCP. The shared-file rule is file-scoped, not install-scoped.
+  it("keeps the MCP file in minimal mode", async () => {
+    const before = readFileSync(join(tmpRoot, ".mcp.json"), "utf-8");
     await init(
-      { mcp: true },
+      {},
       {
         isTTY: true,
         prompt: async () => ["claude"], // deselect codebuddy
@@ -588,12 +577,10 @@ describe("init deselect-removal: shared .mcp.json entry is kept for a selected e
       },
     );
 
-    // codebuddy's own command file is gone…
+    // codebuddy's own command file is gone, claude's survives…
     expect(existsSync(join(tmpRoot, ".codebuddy", "commands", "opsx", "e2e.md"))).toBe(false);
     expect(existsSync(join(tmpRoot, ".claude", "commands", "opsx", "e2e.md"))).toBe(true);
-    // …but the shared entry stays, because claude still reads that file.
-    const mcp = JSON.parse(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeDefined();
-    expect(mcp.mcpServers["user-server"]).toBeDefined();
+    // …and the user-owned MCP config is unchanged.
+    expect(readFileSync(join(tmpRoot, ".mcp.json"), "utf-8")).toBe(before);
   });
 });

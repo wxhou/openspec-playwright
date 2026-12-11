@@ -37,16 +37,14 @@ program
     "Initialize OpenSpec + Playwright E2E integration in the current project",
   )
   .option("-c, --change <name>", "default change name", "default")
-  .option("--mcp", "install the Playwright test-runner MCP (off by default)")
-  .option("--no-mcp", "compatibility alias: the MCP is off by default")
+  .option(
+    "--no-mcp",
+    "accepted for compatibility only (no-op; MCP is user-managed in the editor)",
+  )
   .option("--ci", "generate GitHub Actions CI workflow")
   .option(
     "--tools <tools>",
     'Select editors to configure non-interactively: "all", "none", or a comma-separated list (claude,opencode,cline,cursor,pi,omp,codebuddy,minimax,dsh,gemini,qwen,github-copilot,roocode,trae,codex,kimi; oh-my-pi aliases omp, minimax-code aliases minimax)',
-  )
-  .option(
-    "--agents",
-    "install the official Playwright planner agent into .claude/agents/ (claude projects only)",
   )
   .option(
     "--frontend",
@@ -114,7 +112,6 @@ program
         "--miniprogram",
         "--no-miniprogram",
         "--no-frontend",
-        "--agents",
       ].some((flag) => argv.includes(flag));
     const withApiConflict =
       argv.includes("--with-api") &&
@@ -130,7 +127,7 @@ program
           withApiConflict
             ? "\n  ✗ Conflicting flags: --with-api cannot be combined with --api, --miniprogram, --no-miniprogram or --no-frontend.\n"
             : apiConflict
-              ? "\n  ✗ Conflicting flags: --api cannot be combined with --miniprogram, --no-miniprogram, --no-frontend or --agents.\n"
+              ? "\n  ✗ Conflicting flags: --api cannot be combined with --miniprogram, --no-miniprogram or --no-frontend.\n"
               : "\n  ✗ Conflicting flags: use either --miniprogram or --no-miniprogram, and do not combine --miniprogram with --no-frontend.\n",
         ),
       );
@@ -264,8 +261,10 @@ program
   .description("Update the CLI tool and commands to the latest version")
   .option("--no-cli", "skip CLI update")
   .option("--no-skill", "skip command update")
-  .option("--mcp", "install the Playwright test-runner MCP (off by default)")
-  .option("--no-mcp", "compatibility alias: the MCP is off by default")
+  .option(
+    "--no-mcp",
+    "accepted for compatibility only (no-op; MCP is user-managed in the editor)",
+  )
   .option(
     "--lang <lang>",
     'employee standards language: "zh" or "en" (default: keep installed, else system language)',

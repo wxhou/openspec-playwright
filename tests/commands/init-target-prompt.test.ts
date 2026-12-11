@@ -63,12 +63,6 @@ describe("disabled options", () => {
     expect(reasons({})).toEqual({});
   });
 
-  it("disables API under --agents", () => {
-    expect(reasons({ agents: true })).toEqual({
-      api: "--agents needs the browser MCP",
-    });
-  });
-
   it("keeps API available and disables the general option under --auto-pipeline", () => {
     expect(reasons({ autoPipeline: true })).toEqual({
       minimal: "--auto-pipeline runs Playwright tests",
@@ -91,8 +85,7 @@ describe("disabled options", () => {
     expect(targetChoiceDisabled("api", { ci: true })).toBeNull();
   });
 
-  it("keeps Web + API available under --agents, --ci and --auto-pipeline", () => {
-    expect(targetChoiceDisabled("web-api", { agents: true })).toBeNull();
+  it("keeps Web + API available under --ci and --auto-pipeline", () => {
     expect(targetChoiceDisabled("web-api", { ci: true })).toBeNull();
     expect(targetChoiceDisabled("web-api", { autoPipeline: true })).toBeNull();
   });
@@ -253,19 +246,6 @@ describe("resolveTargetSelection", () => {
       },
     });
     expect(result).toEqual({ kind: "cancelled" });
-  });
-
-  it("rejects a disabled choice returned by an injected prompt", async () => {
-    await expect(
-      resolveTargetSelection({
-        target: "web",
-        mode: "minimal",
-        options: { agents: true },
-        interactive: true,
-        hasScaffold: false,
-        prompt: async () => "api",
-      }),
-    ).rejects.toThrow(/--agents needs the browser MCP/);
   });
 
   it("rejects the general option under --frontend", async () => {

@@ -148,16 +148,19 @@ const distExists = existsSync(distDir);
 // ─── CLI runs correctly ──────────────────────────────────────────────────────
 
 (distExists ? describe : describe.skip)("CLI runs correctly", () => {
-  const cli = "node dist/index.js";
+  const cliEntry = join(ROOT, "dist", "index.js");
 
-  function runCli(args: string): {
+  function runCli(
+    args: string,
+    cwd: string = ROOT,
+  ): {
     stdout: string;
     stderr: string;
     status: number;
   } {
     try {
-      const stdout = execSync(`${cli} ${args}`, {
-        cwd: ROOT,
+      const stdout = execSync(`node "${cliEntry}" ${args}`, {
+        cwd,
         encoding: "utf-8",
       });
       return { stdout, stderr: "", status: 0 };
@@ -227,8 +230,8 @@ const distExists = existsSync(distDir);
 
   it("init --help works", () => {
     const { stdout } = runCli("init --help");
-    expect(stdout).toContain("--mcp");
     expect(stdout).toContain("--no-mcp");
+    expect(stdout).not.toMatch(/--mcp\b/);
     expect(stdout).toContain("--ci");
     expect(stdout).toContain("--miniprogram");
     expect(stdout).toContain("bundled runner");
@@ -262,13 +265,50 @@ const distExists = existsSync(distDir);
     }
   });
 
-  it("init and update --help document the opt-in MCP flags", () => {
+  it("init and update --help document only the --no-mcp compatibility alias", () => {
     for (const cmd of ["init", "update"]) {
       const { stdout } = runCli(`${cmd} --help`);
-      expect(stdout).toContain("--mcp");
-      // The compatibility alias stays accepted for generated CI pipelines.
       expect(stdout).toContain("--no-mcp");
+      expect(stdout).not.toMatch(/--mcp\b/);
       expect(stdout).not.toContain("deprecated");
+    }
+  });
+
+  it("init and update reject --mcp as an unknown option without writing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "openspec-pw-mcp-flag-"));
+    try {
+      for (const args of ["init --mcp --tools none", "update --mcp"]) {
+        const { stderr, status } = runCli(args, dir);
+        expect(status).toBe(1);
+        expect(stderr).toContain("unknown option '--mcp'");
+        expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("init rejects --agents as an unknown option without writing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "openspec-pw-agents-flag-"));
+    try {
+      const { stderr, status } = runCli("init --agents --tools claude", dir);
+      expect(status).toBe(1);
+      expect(stderr).toContain("unknown option '--agents'");
+      expect(existsSync(join(dir, ".claude", "agents"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("init --no-mcp is a silent compatibility no-op", () => {
+    const dir = mkdtempSync(join(tmpdir(), "openspec-pw-no-mcp-"));
+    try {
+      const { stdout, status } = runCli("init --no-mcp --tools none", dir);
+      expect(status).toBe(0);
+      expect(stdout).not.toMatch(/\bMCP\b/);
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

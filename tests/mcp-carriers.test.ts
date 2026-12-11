@@ -16,8 +16,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const COMMAND = ["npx", "playwright", "run-test-mcp-server"];
-
 describe("mcp-servers-file carrier", () => {
   const runtime = () =>
     buildMcpRuntime({
@@ -25,65 +23,28 @@ describe("mcp-servers-file carrier", () => {
       path: (r) => join(r, ".editor", "mcp.json"),
     });
 
-  it("installs, detects, and removes one entry", () => {
+  it("detects an entry in the declared config file", () => {
     const mcp = runtime();
     expect(mcp.supportsMcp).toBe(true);
     expect(mcp.mcpConfigPath!(root)).toBe(join(root, ".editor", "mcp.json"));
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(false);
 
-    mcp.installMcp(root, "playwright-test", COMMAND);
-    const parsed = JSON.parse(
-      readFileSync(join(root, ".editor", "mcp.json"), "utf-8"),
+    mkdirSync(join(root, ".editor"), { recursive: true });
+    writeFileSync(
+      join(root, ".editor", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          "playwright": { command: "npx", args: ["playwright", "run-test-mcp-server"] },
+        },
+      }),
     );
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      command: "npx",
-      args: ["playwright", "run-test-mcp-server"],
-    });
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(true);
-
-    mcp.removeMcp(root, "playwright-test");
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(true);
   });
 
-  it("refuses to overwrite a config file that is not valid JSON", () => {
-    const configPath = join(root, ".editor", "mcp.json");
+  it("ignores a config file that is not valid JSON", () => {
     mkdirSync(join(root, ".editor"), { recursive: true });
-    writeFileSync(configPath, "{ not json");
-
-    expect(() =>
-      runtime().installMcp(root, "playwright-test", COMMAND),
-    ).toThrow(/not a valid MCP config/);
-    expect(readFileSync(configPath, "utf-8")).toBe("{ not json");
-  });
-
-  it("refuses to remove from a config file that is not valid JSON", () => {
-    const configPath = join(root, ".editor", "mcp.json");
-    mkdirSync(join(root, ".editor"), { recursive: true });
-    writeFileSync(configPath, "{ not json");
-
-    expect(() =>
-      runtime().removeMcp(root, "playwright-test"),
-    ).toThrow(/not a valid MCP config/);
-    expect(readFileSync(configPath, "utf-8")).toBe("{ not json");
-  });
-
-  it("does not write through a symlinked config file", () => {
-    if (process.platform === "win32") return;
-    const outside = mkdtempSync(join(tmpdir(), "ospw-carrier-outside-"));
-    try {
-      const external = join(outside, "mcp.json");
-      writeFileSync(external, JSON.stringify({ mcpServers: {} }));
-      mkdirSync(join(root, ".editor"), { recursive: true });
-      symlinkSync(external, join(root, ".editor", "mcp.json"));
-
-      expect(() =>
-        runtime().installMcp(root, "playwright-test", COMMAND),
-      ).toThrow(/outside the project/);
-      const parsed = JSON.parse(readFileSync(external, "utf-8"));
-      expect(parsed.mcpServers["playwright-test"]).toBeUndefined();
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    writeFileSync(join(root, ".editor", "mcp.json"), "{ not json");
+    expect(runtime().isMcpInstalled(root, "playwright")).toBe(false);
   });
 });
 
@@ -95,76 +56,16 @@ describe("mcp-servers-file carrier with serverType", () => {
       serverType: "stdio",
     });
 
-  it("writes the type field and requires it when detecting", () => {
-    const mcp = runtime();
-    // A typeless entry (older Claude CLI) is not counted as installed.
+  it("requires the declared type but still reports typeless entries as present", () => {
     writeFileSync(
       join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx" } } }),
-    );
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
-    // Removal still sees the entry: a typeless legacy entry is removable.
-    expect(mcp.isMcpEntryPresent(root, "playwright-test")).toBe(true);
-
-    mcp.installMcp(root, "playwright-test", COMMAND);
-    const parsed = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["playwright", "run-test-mcp-server"],
-    });
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(true);
-
-    mcp.removeMcp(root, "playwright-test");
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
-  });
-
-  it("preserves user fields when upgrading a legacy entry", () => {
-    writeFileSync(
-      join(root, ".mcp.json"),
-      JSON.stringify({
-        mcpServers: {
-          "playwright-test": {
-            command: "npx",
-            args: ["old"],
-            env: { BROWSER: "firefox" },
-          },
-        },
-      }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx" } } }),
     );
     const mcp = runtime();
-    mcp.installMcp(root, "playwright-test", COMMAND);
-    const parsed = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      env: { BROWSER: "firefox" },
-      type: "stdio",
-      command: "npx",
-      args: ["playwright", "run-test-mcp-server"],
-    });
-  });
-
-  it("replaces a malformed non-object entry instead of splatting it", () => {
-    writeFileSync(
-      join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": "http://example" } }),
-    );
-    runtime().installMcp(root, "playwright-test", COMMAND);
-    const parsed = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf-8"));
-    expect(parsed.mcpServers["playwright-test"]).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["playwright", "run-test-mcp-server"],
-    });
-  });
-
-  it("refuses an array-shaped server map instead of dropping the entry", () => {
-    writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: [] }));
-    expect(() =>
-      runtime().installMcp(root, "playwright-test", COMMAND),
-    ).toThrow(/not a valid MCP config/);
-    expect(JSON.parse(readFileSync(join(root, ".mcp.json"), "utf-8"))).toEqual({
-      mcpServers: [],
-    });
+    // A typeless entry (older Claude CLI) is not counted as installed…
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(false);
+    // …but presence detection still sees it.
+    expect(mcp.isMcpEntryPresent(root, "playwright")).toBe(true);
   });
 });
 
@@ -176,36 +77,28 @@ describe("claude-cli carrier", () => {
     });
     expect(mcp.supportsMcp).toBe(true);
     expect(mcp.mcpConfigPath!(root)).toBe(join(root, ".mcp.json"));
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(false);
 
     writeFileSync(
       join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx" } } }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx" } } }),
     );
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(true);
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(true);
   });
 });
 
 describe("opencode-json carrier", () => {
-  it("installs under mcp.<server> and removes it", () => {
+  it("detects mcp.<server> in opencode.json(c)", () => {
     const mcp = buildMcpRuntime({ kind: "opencode-json" });
     expect(mcp.supportsMcp).toBe(true);
-    // Path is exposed for the remove plan's boundary check; no other adapter
-    // shares this file, so shared-file retention never applies.
+    // Path is exposed for boundary checks; no other adapter shares this file.
     expect(mcp.mcpConfigPath!(root)).toBe(join(root, "opencode.jsonc"));
 
-    mcp.installMcp(root, "playwright-test", COMMAND);
-    const parsed = JSON.parse(
-      readFileSync(join(root, "opencode.jsonc"), "utf-8"),
+    writeFileSync(
+      join(root, "opencode.jsonc"),
+      JSON.stringify({ mcp: { "playwright": { type: "local", command: ["npx"] } } }),
     );
-    expect(parsed.mcp["playwright-test"]).toEqual({
-      type: "local",
-      command: COMMAND,
-    });
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(true);
-
-    mcp.removeMcp(root, "playwright-test");
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(true);
   });
 
   it("reads and writes the instructions array", () => {
@@ -222,14 +115,9 @@ describe("opencode-json carrier", () => {
       writeFileSync(external, JSON.stringify({ mcp: {} }));
       symlinkSync(external, join(root, "opencode.json"));
 
-      expect(() =>
-        buildMcpRuntime({ kind: "opencode-json" }).installMcp(
-          root,
-          "playwright-test",
-          COMMAND,
-        ),
-      ).toThrow(/outside the project/);
-
+      expect(() => writeOpenCodeInstructions(root, ["AGENTS.md"])).toThrow(
+        /outside the project/,
+      );
       expect(JSON.parse(readFileSync(external, "utf-8"))).toEqual({ mcp: {} });
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -238,14 +126,11 @@ describe("opencode-json carrier", () => {
 });
 
 describe("none carrier", () => {
-  it("skips every MCP phase", () => {
+  it("reports no MCP support and no entries", () => {
     const mcp = buildMcpRuntime({ kind: "none" });
     expect(mcp.supportsMcp).toBe(false);
     expect(mcp.mcpConfigPath).toBeUndefined();
-    expect(mcp.isMcpInstalled(root, "playwright-test")).toBe(false);
-    expect(() => {
-      mcp.installMcp(root, "playwright-test", COMMAND);
-      mcp.removeMcp(root, "playwright-test");
-    }).not.toThrow();
+    expect(mcp.isMcpInstalled(root, "playwright")).toBe(false);
+    expect(mcp.isMcpEntryPresent(root, "playwright")).toBe(false);
   });
 });

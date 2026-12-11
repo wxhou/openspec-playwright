@@ -507,25 +507,14 @@ describe("update.ts: drift-aware no-op", () => {
   });
 });
 
-describe("update.ts: --mcp registration + --no-cli recursion", () => {
-  it("forwards --mcp and the user's flags to the self-restart", async () => {
+describe("update.ts: --no-cli recursion", () => {
+  it("forwards the user's flags to the self-restart", async () => {
     const { buildReExecArgs } = await import(
       "../../src/commands/update-reexec.js"
     );
     // The self-restart must run `update --no-cli` (no update loop) and carry
     // the flags the restarted process has to honor.
-    expect(buildReExecArgs({ mcp: true })).toEqual([
-      "update",
-      "--no-cli",
-      "--mcp",
-    ]);
     expect(buildReExecArgs({})).toEqual(["update", "--no-cli"]);
-    // The alias must survive the restart, or --no-mcp stops being silent.
-    expect(buildReExecArgs({ mcp: false })).toEqual([
-      "update",
-      "--no-cli",
-      "--no-mcp",
-    ]);
     expect(buildReExecArgs({ skill: false, lang: "zh" })).toEqual([
       "update",
       "--no-cli",
@@ -577,7 +566,7 @@ describe("update.ts: drift coverage regression guards", () => {
     );
   });
 
-  it("command and MCP phases gate on artifact authorization, not detection", () => {
+  it("command phases gate on artifact authorization, not detection", () => {
     const src = readFileSync(
       fileURLToPath(new URL("../src/commands/update.ts", import.meta.url)),
       "utf-8",
@@ -585,16 +574,6 @@ describe("update.ts: drift coverage regression guards", () => {
     expect(src).toMatch(/hasCommandArtifacts\(projectRoot, adapter\)/);
     // Unconfigured editors are skipped silently — no per-editor init hint.
     expect(src).not.toMatch(/not configured in this project/);
-  });
-
-  it("frontend-signal skip announces itself (no silent MCP skip in update)", () => {
-    const src = readFileSync(
-      fileURLToPath(new URL("../src/commands/update.ts", import.meta.url)),
-      "utf-8",
-    );
-    expect(src).toMatch(
-      /No frontend signal detected — skipping Playwright MCP/,
-    );
   });
 
   it("zero-authorized Summary says configured, not detected (授权集不用检测措辞)", () => {
@@ -632,24 +611,14 @@ describe("update.ts: CodeGraph gap-aware hints", () => {
   });
 });
 
-describe("update.ts: single MCP server install (playwright-test)", () => {
-  it("MCP phase installs the official test-runner server with frontend gate", () => {
+describe("update.ts: removed feature code is gone", () => {
+  it("does not import or call any MCP installer", () => {
     const src = readFileSync(
       fileURLToPath(new URL("../src/commands/update.ts", import.meta.url)),
       "utf-8",
     );
-    // The official test-runner server is the only installed MCP server
-    expect(src).toMatch(/ensureTestRunnerMcp/);
-    expect(src).toMatch(/isTestRunnerMcpInstalled/);
-    // Single-server layout: the legacy browser-control server is NOT
-    // installed by update (it's a superset — 78 browser_* tools duplicated).
-    expect(src).not.toMatch(/ensurePlaywrightMcp/);
-    // Frontend gate mirrors init: API-only projects skip MCP install —
-    // and the skip is announced, not silent.
-    expect(src).toMatch(/hasFrontendSignal\(projectRoot\) !== true/);
-    expect(src).toMatch(
-      /No frontend signal detected — skipping Playwright MCP/,
-    );
+    expect(src).not.toMatch(/mcp/i);
+    expect(src).not.toMatch(/hasFrontendSignal/);
   });
 });
 
@@ -977,7 +946,7 @@ describe("update: OpenSpec CLI version", () => {
     });
     try {
       const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false, mcp: false });
+      await update({ cli: false, skill: false });
     } finally {
       logSpy.mockRestore();
       cwdSpy.mockRestore();
@@ -1002,7 +971,7 @@ describe("update: initialization gate", () => {
       join(projectDir, ".mcp.json"),
       JSON.stringify({
         mcpServers: {
-          "playwright-test": { command: "npx", args: ["-y", "@playwright/mcp"] },
+          "playwright": { command: "npx", args: ["-y", "@playwright/mcp"] },
         },
       }),
     );
@@ -1014,7 +983,7 @@ describe("update: initialization gate", () => {
     let checklistCreated = true;
     try {
       const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false, mcp: false });
+      await update({ cli: false, skill: false });
       checklistCreated = existsSync(join(projectDir, "lint-guidelines.md"));
     } finally {
       logSpy.mockRestore();
@@ -1046,7 +1015,7 @@ describe("update: initialization gate", () => {
     });
     try {
       const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false, mcp: false });
+      await update({ cli: false, skill: false });
     } finally {
       logSpy.mockRestore();
       cwdSpy.mockRestore();
@@ -1072,7 +1041,7 @@ describe("update: initialization gate", () => {
     });
     try {
       const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false, mcp: false });
+      await update({ cli: false, skill: false });
     } finally {
       logSpy.mockRestore();
       cwdSpy.mockRestore();
@@ -1082,10 +1051,10 @@ describe("update: initialization gate", () => {
   });
 });
 
-// ─── Playwright MCP is opt-in ─────────────────────────────────────────────
+// ─── MCP configuration is user-owned ─────────────────────────────────────
 
-describe("update: Playwright MCP opt-in", () => {
-  it("does not install the MCP without --mcp and prints the opt-in hint", async () => {
+describe("update: MCP is user-owned", () => {
+  it("writes no MCP config and prints no MCP status", async () => {
     const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-optin-"));
     mkdirSync(join(projectDir, "openspec"), { recursive: true });
     writeFileSync(
@@ -1096,7 +1065,6 @@ describe("update: Playwright MCP opt-in", () => {
       join(projectDir, "package.json"),
       JSON.stringify({ scripts: { dev: "vite" } }),
     );
-    // A tool-owned command artifact authorizes the MCP phase.
     const { getAdapter } = await import("../../src/commands/editors.js");
     const rel = getAdapter("claude")!.commandFilePath("e2e");
     mkdirSync(dirname(join(projectDir, rel)), { recursive: true });
@@ -1115,11 +1083,12 @@ describe("update: Playwright MCP opt-in", () => {
       cwdSpy.mockRestore();
       rmSync(projectDir, { recursive: true, force: true });
     }
-    expect(logs.join("\n")).toContain("opt-in: openspec-pw update --mcp");
-    expect(logs.join("\n")).not.toContain("Installing Playwright MCP");
+    expect(existsSync(join(projectDir, ".mcp.json"))).toBe(false);
+    expect(logs.join("\n")).not.toContain("Playwright MCP");
+    expect(logs.join("\n")).not.toContain("opt-in");
   });
 
-  it("reports already installed and leaves the entry untouched", async () => {
+  it("leaves an existing .mcp.json byte-identical", async () => {
     const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-installed-"));
     mkdirSync(join(projectDir, "openspec"), { recursive: true });
     writeFileSync(
@@ -1134,14 +1103,18 @@ describe("update: Playwright MCP opt-in", () => {
     const rel = getAdapter("claude")!.commandFilePath("e2e");
     mkdirSync(dirname(join(projectDir, rel)), { recursive: true });
     writeFileSync(join(projectDir, rel), "artifact");
-    const mcpConfig = JSON.stringify({
-      mcpServers: {
-        "playwright-test": {
-          command: "npx",
-          args: ["playwright", "run-test-mcp-server"],
+    const mcpConfig = JSON.stringify(
+      {
+        mcpServers: {
+          "playwright": {
+            command: "npx",
+            args: ["playwright", "run-test-mcp-server"],
+          },
         },
       },
-    });
+      null,
+      2,
+    ) + "\n";
     writeFileSync(join(projectDir, ".mcp.json"), mcpConfig);
 
     const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
@@ -1157,9 +1130,7 @@ describe("update: Playwright MCP opt-in", () => {
       cwdSpy.mockRestore();
     }
     try {
-      expect(logs.join("\n")).toContain("already installed");
-      expect(logs.join("\n")).not.toContain("not installed");
-      expect(logs.join("\n")).not.toContain("Installing Playwright MCP");
+      expect(logs.join("\n")).not.toContain("Playwright MCP");
       expect(readFileSync(join(projectDir, ".mcp.json"), "utf-8")).toBe(
         mcpConfig,
       );
@@ -1168,101 +1139,7 @@ describe("update: Playwright MCP opt-in", () => {
     }
   });
 
-  it("does not count an editor without an MCP client as missing", async () => {
-    const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-mixed-"));
-    mkdirSync(join(projectDir, "openspec"), { recursive: true });
-    writeFileSync(
-      join(projectDir, "AGENTS.md"),
-      "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n",
-    );
-    writeFileSync(
-      join(projectDir, "package.json"),
-      JSON.stringify({ scripts: { dev: "vite" } }),
-    );
-    const { getAdapter } = await import("../../src/commands/editors.js");
-    for (const id of ["claude", "dsh"] as const) {
-      const rel = getAdapter(id)!.commandFilePath("e2e");
-      mkdirSync(dirname(join(projectDir, rel)), { recursive: true });
-      writeFileSync(join(projectDir, rel), "artifact");
-    }
-    writeFileSync(
-      join(projectDir, ".mcp.json"),
-      JSON.stringify({
-        mcpServers: {
-          "playwright-test": {
-            command: "npx",
-            args: ["playwright", "run-test-mcp-server"],
-          },
-        },
-      }),
-    );
-
-    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
-    const logs: string[] = [];
-    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
-      logs.push(args.join(" "));
-    });
-    try {
-      const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false });
-    } finally {
-      logSpy.mockRestore();
-      cwdSpy.mockRestore();
-      rmSync(projectDir, { recursive: true, force: true });
-    }
-    expect(logs.join("\n")).toContain("already installed");
-    expect(logs.join("\n")).not.toContain("not installed");
-  });
-
-  it("honors a generated web scaffold when the frontend signal is gone", async () => {
-    const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-scaffold-"));
-    mkdirSync(join(projectDir, "openspec"), { recursive: true });
-    writeFileSync(
-      join(projectDir, "AGENTS.md"),
-      "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n",
-    );
-    // No dev script and no framework dependency — the package.json alone says
-    // nothing about a frontend, but init --frontend left a Web scaffold.
-    writeFileSync(
-      join(projectDir, "package.json"),
-      JSON.stringify({ scripts: { build: "tsc" } }),
-    );
-    writeFileSync(join(projectDir, "playwright.config.ts"), "export default {};");
-    const { getAdapter } = await import("../../src/commands/editors.js");
-    const rel = getAdapter("claude")!.commandFilePath("e2e");
-    mkdirSync(dirname(join(projectDir, rel)), { recursive: true });
-    writeFileSync(join(projectDir, rel), "artifact");
-    writeFileSync(
-      join(projectDir, ".mcp.json"),
-      JSON.stringify({
-        mcpServers: {
-          "playwright-test": {
-            command: "npx",
-            args: ["playwright", "run-test-mcp-server"],
-          },
-        },
-      }),
-    );
-
-    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
-    const logs: string[] = [];
-    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
-      logs.push(args.join(" "));
-    });
-    try {
-      const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false });
-    } finally {
-      logSpy.mockRestore();
-      cwdSpy.mockRestore();
-      rmSync(projectDir, { recursive: true, force: true });
-    }
-    // doctor sends these projects to `update --mcp`; it must not skip them.
-    expect(logs.join("\n")).not.toContain("No frontend signal detected");
-    expect(logs.join("\n")).toContain("already installed");
-  });
-
-  it("skips the MCP phase silently with --no-mcp", async () => {
+  it("keeps --no-mcp silent for generated CI pipelines", async () => {
     const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-off-"));
     mkdirSync(join(projectDir, "openspec"), { recursive: true });
     writeFileSync(
@@ -1285,7 +1162,9 @@ describe("update: Playwright MCP opt-in", () => {
     });
     try {
       const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false, mcp: false });
+      // The flag is accepted by the CLI layer as a no-op; call the command
+      // directly here to prove the phase itself never speaks.
+      await update({ cli: false, skill: false });
     } finally {
       logSpy.mockRestore();
       cwdSpy.mockRestore();
@@ -1293,47 +1172,6 @@ describe("update: Playwright MCP opt-in", () => {
     }
     expect(logs.join("\n")).not.toContain("Playwright MCP");
     expect(logs.join("\n")).not.toContain("Test-runner MCP");
-  });
-
-  it("installs a missing server with --mcp", async () => {
-    const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-install-"));
-    mkdirSync(join(projectDir, "openspec"), { recursive: true });
-    writeFileSync(
-      join(projectDir, "AGENTS.md"),
-      "<!-- OPENSPEC-PW:START -->\n# Standards\n<!-- OPENSPEC-PW:END -->\n",
-    );
-    writeFileSync(
-      join(projectDir, "package.json"),
-      JSON.stringify({ scripts: { dev: "vite" } }),
-    );
-    // opencode writes its JSON config in-process — no external CLI needed,
-    // so the install branch is fully deterministic here.
-    const { getAdapter } = await import("../../src/commands/editors.js");
-    const rel = getAdapter("opencode")!.commandFilePath("e2e");
-    mkdirSync(dirname(join(projectDir, rel)), { recursive: true });
-    writeFileSync(join(projectDir, rel), "artifact");
-
-    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
-    const logs: string[] = [];
-    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
-      logs.push(args.join(" "));
-    });
-    try {
-      const { update } = await import("../../src/commands/update.js");
-      await update({ cli: false, skill: false, mcp: true });
-    } finally {
-      logSpy.mockRestore();
-      cwdSpy.mockRestore();
-    }
-    try {
-      expect(logs.join("\n")).toContain("Installing Playwright MCP");
-      expect(logs.join("\n")).toContain("playwright-test MCP installed");
-      const configPath = join(projectDir, "opencode.jsonc");
-      expect(existsSync(configPath)).toBe(true);
-      expect(readFileSync(configPath, "utf-8")).toContain('"playwright-test"');
-    } finally {
-      rmSync(projectDir, { recursive: true, force: true });
-    }
   });
 });
 

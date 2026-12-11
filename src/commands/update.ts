@@ -29,17 +29,12 @@ import {
   codebuddyAdapter,
   claudeWrapperStandardsContent,
   opencodeAdapter,
-  syncVendoredAgents,
   normalizeEol,
   hasAnyCommandArtifacts,
   projectHasOpenSpecPwState,
 } from "./editors.js";
 import { syncAndPrintRunner } from "./miniprogram.js";
 import {
-  ensureTestRunnerMcp,
-  isTestRunnerMcpInstalled,
-  hasFrontendSignal,
-  hasTargetScaffold,
   resolveProjectTarget,
   hasApiCompanion,
   diagnoseProjectShape,
@@ -179,7 +174,6 @@ const WRAPPER_EDITORS: Array<[EditorAdapter, (root: string) => void]> = [
 export interface UpdateOptions {
   cli?: boolean;
   skill?: boolean;
-  mcp?: boolean;
   /** Employee standards language (`--lang zh|en`); invalid values are rejected by the CLI. */
   lang?: string;
   /** Employee standards profile (`--standards general|ml`); invalid values are rejected by the CLI. */
@@ -222,9 +216,6 @@ export async function update(options: UpdateOptions) {
     process.exitCode = 1;
     return;
   }
-  // Target comes from generated artifacts, never re-detection: update must
-  // not reinterpret an API or mini scaffold as Web.
-  const target = resolveProjectTarget(projectRoot);
   // Artifact paths follow the installed CLI major; wrapper files do not, so
   // the same adapter id serves both gates.
   const claude = getAdapter("claude") ?? claudeAdapter;
@@ -294,7 +285,7 @@ export async function update(options: UpdateOptions) {
       try {
         // Re-run with --no-cli (avoid re-updating the just-updated CLI) and
         // forward the user's other flags so the restarted process honors them
-        // too (e.g. --mcp must still install the MCP phase, --lang must switch).
+        // too (e.g. --lang must switch).
         execFileSync("openspec-pw", buildReExecArgs(options), {
           stdio: "inherit",
           cwd: projectRoot,
@@ -399,17 +390,6 @@ export async function update(options: UpdateOptions) {
       // Sync project templates (BasePage.ts, seed.spec.ts)
       syncProjectTemplates(tmpDir, projectRoot);
 
-      // Vendored Playwright agents (claude, opt-in): refresh tool-owned
-      // files to the fetched snapshot; user-owned files are skipped with a
-      // notice; missing files are never created (opt-in via init --agents).
-      if (target !== "api") {
-        syncVendoredAgents(
-          join(tmpDir, "templates", "agents"),
-          projectRoot,
-          hasCommandArtifacts(projectRoot, claude),
-        );
-      }
-
       // Standards sync (drift-aware). Under --no-skill this phase still runs
       // via the else branch below — the flag only scopes command/template
       // installation, not standards. Wrapper files (CLAUDE.md / CODEBUDDY.md)
@@ -488,85 +468,6 @@ export async function update(options: UpdateOptions) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.log(chalk.yellow(`  ⚠ Standards sync failed: ${msg}`));
-    }
-  }
-
-  // 2b. Playwright test-runner MCP — opt-in via --mcp. An installed server is
-  // left alone (it keeps working); a missing one is only added when the user
-  // asks, because the server exposes 90+ tools to every editor session.
-  // Frontend gate mirrors init — API-only projects don't need the browser
-  // MCP (the skip is announced, not silent). Unauthorized editors are
-  // skipped: MCP config files (e.g. .omp/mcp.json) are never created out of
-  // thin air.
-  if (options.mcp !== false) {
-    if (target === "api") {
-      console.log(
-        chalk.gray(
-          "  - API target — skipping Playwright MCP (tests use the request fixture)",
-        ),
-      );
-    } else if (
-      hasFrontendSignal(projectRoot) !== true &&
-      !hasTargetScaffold(projectRoot)
-    ) {
-      console.log(
-        chalk.gray(
-          "  - No frontend signal detected — skipping Playwright MCP (API tests use the request fixture)",
-        ),
-      );
-    } else {
-      const authorized = getAllAdapters().filter((a) =>
-        hasCommandArtifacts(projectRoot, a),
-      );
-      if (authorized.length === 0) {
-        console.log(
-          chalk.gray(
-            '  - No openspec-pw artifacts in this project — run "openspec-pw init --mcp" to set up the Playwright MCP',
-          ),
-        );
-      } else if (options.mcp === true) {
-        console.log(chalk.blue("\n─── Installing Playwright MCP ───"));
-        for (const adapter of authorized) {
-          if (isTestRunnerMcpInstalled(adapter, projectRoot)) {
-            console.log(
-              chalk.green(
-                `  ✓ ${adapter.label}: Test-runner MCP already installed`,
-              ),
-            );
-            continue;
-          }
-          try {
-            ensureTestRunnerMcp(adapter, projectRoot);
-          } catch {
-            console.log(
-              chalk.yellow(
-                `  ⚠ ${adapter.label}: Failed to install Test-runner MCP`,
-              ),
-            );
-            console.log(
-              chalk.gray(`    Install manually (see ${adapter.label} docs).`),
-            );
-          }
-        }
-      } else {
-        // Editors with no MCP client can never report installed — exclude
-        // them so a mixed selection never claims the server is missing.
-        const capable = authorized.filter((a) => a.supportsMcp !== false);
-        const missing = capable.filter(
-          (a) => !isTestRunnerMcpInstalled(a, projectRoot),
-        );
-        if (capable.length > 0 && missing.length > 0) {
-          console.log(
-            chalk.gray(
-              "  - Playwright MCP not installed (opt-in: openspec-pw update --mcp)",
-            ),
-          );
-        } else if (capable.length > 0) {
-          console.log(
-            chalk.green("  ✓ Playwright MCP already installed"),
-          );
-        }
-      }
     }
   }
 

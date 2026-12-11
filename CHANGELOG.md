@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.134] - 2026-12-11
+
+### Changed
+- **BREAKING**: MCP 配置改为完全由用户管理——`init` / `update` 不再安装或写入任何 MCP 条目，`remove` 与交互式取消勾选不再删除用户 MCP 条目；`--mcp` 移除，`--no-mcp` 保留为静默兼容别名
+- **BREAKING**: 移除 `--agents` 与 vendored planner agent——`init` 不再写入 `.claude/agents/`，`update` 不再刷新，`remove` 与取消勾选不再删除；旧版本写入的 agent 文件保留为用户文件
+- 默认 MCP 推荐改为 browser-only `playwright`（`npx @playwright/mcp@latest`）：e2e 模板把 `playwright` 与 chrome-devtools 放在同一级别，哪个已附加就用哪个，不再编号档位；README 与 `doctor` 提示同步，且不枚举具体工具名；移除 `test_*` / `planner_*` / `generator_*` 条件流程
+- `doctor` 的 MCP 检查改为只读提示：只接受 browser-only `playwright`，缺失时不再失败；移除 vendored agents 检查与 user-scope `playwright` 的 legacy 提示；检查名统一为 `playwright-mcp-<editor>`、`playwright-framework` 与 `playwright-framework-version`（`--json` 消费方需同步）
+- 编辑器预选不再把用户自己的 MCP 条目当作 openspec-pw 已配置信号
+
+### Docs
+- README 与官网快速开始补充 Playwright MCP 与 Chrome DevTools MCP 的官方文档链接，并调整官网 MCP 行与 CLAUDE.md 预览的间距
+
 ## [0.3.133] - 2026-12-11
 
 ### Changed

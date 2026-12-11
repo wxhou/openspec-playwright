@@ -18,7 +18,7 @@ import {
 import { dirname, extname, join, sep } from "node:path";
 import { bundledTemplatePath } from "./drift.js";
 import { readTextFileCapped } from "./file-read.js";
-import { normalizeEol } from "../commands/editors/agents.js";
+import { normalizeEol } from "./text.js";
 import { isPathInsideProjectRoot } from "./path-guard.js";
 
 export type LintLanguage = "js-ts" | "python" | "rust" | "go" | "java";
@@ -378,7 +378,7 @@ export function removeChecklist(
 
 /**
  * Install or refresh the checklist in the project root, content-based
- * ownership (vendored-agents semantics): missing → copy; identical → no-op;
+ * ownership: missing → copy; identical → no-op;
  * never user-modified (checksum intact) → overwrite with latest; user-modified
  * → leave untouched (caller reports it).
  *

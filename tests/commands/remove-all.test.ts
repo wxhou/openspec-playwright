@@ -23,7 +23,6 @@ vi.mock("../../src/shared/index.js", async (importOriginal) => {
       mcpInstalledAdapters: [],
     })),
     removeChecklist: vi.fn(actual.removeChecklist),
-    removeMcp: vi.fn(actual.removeMcp),
   };
 });
 
@@ -33,19 +32,17 @@ vi.mock("../../src/commands/editors.js", async (importOriginal) => {
   return { ...actual, detectAdapters: vi.fn() };
 });
 
-import { removeChecklist, removeMcp } from "../../src/shared/index.js";
+import { removeChecklist } from "../../src/shared/index.js";
 import {
   LINT_GUIDELINES_RELPATH,
   installOrRefreshChecklist,
   removeChecklist as realRemoveChecklist,
 } from "../../src/shared/lint-guidelines.js";
-import { removeMcp as realRemoveMcp } from "../../src/shared/mcp.js";
 import { detectAdapters, cursorAdapter } from "../../src/commands/editors.js";
 import { removeOptionError, runRemoveAll } from "../../src/commands/remove.js";
 
 const mockedDetectAdapters = vi.mocked(detectAdapters);
 const mockedRemoveChecklist = vi.mocked(removeChecklist);
-const mockedRemoveMcp = vi.mocked(removeMcp);
 
 const MARKERS =
   "user\n\n<!-- OPENSPEC-PW:START -->\nstandards\n<!-- OPENSPEC-PW:END -->\n";
@@ -71,8 +68,6 @@ beforeEach(() => {
   mockedDetectAdapters.mockReturnValue([]);
   mockedRemoveChecklist.mockClear();
   mockedRemoveChecklist.mockImplementation(realRemoveChecklist);
-  mockedRemoveMcp.mockClear();
-  mockedRemoveMcp.mockImplementation(realRemoveMcp);
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
@@ -202,39 +197,6 @@ describe("runRemoveAll --yes", () => {
     }
   });
 
-  it("counts an unwritable MCP config as skipped", async () => {
-    // Unclosed marker = discovered but no removable change before the MCP
-    // failure recheck.
-    writeFileSync(
-      join(projectA, "AGENTS.md"),
-      "# P\n\n<!-- OPENSPEC-PW:START -->\nunclosed\n",
-    );
-    writeFileSync(
-      join(projectA, ".mcp.json"),
-      JSON.stringify({
-        mcpServers: { "playwright-test": { command: "npx" } },
-      }),
-    );
-    const original = mockedRemoveMcp.getMockImplementation();
-    const permissionError = Object.assign(
-      new Error("EACCES: permission denied"),
-      { code: "EACCES" },
-    );
-    mockedRemoveMcp.mockReturnValue({
-      removed: false,
-      error: permissionError,
-    });
-    try {
-      const code = await runRemoveAll({ root: [roots], cwd: emptyCwd, yes: true });
-
-      expect(code).toBe(0);
-      const out = vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join("\n");
-      expect(out).toContain("removed 1 / skipped 1 / failed 0");
-    } finally {
-      if (original) mockedRemoveMcp.mockImplementation(original);
-    }
-  });
-
   it("rejects a --root that is a file", async () => {
     const file = join(base, "not-a-dir");
     writeFileSync(file, "x");
@@ -269,7 +231,7 @@ describe("runRemoveAll --yes", () => {
     const opencode = join(projectC, "opencode.json");
     writeFileSync(
       opencode,
-      JSON.stringify({ mcp: { "playwright-test": { type: "local", command: ["npx"] } } }),
+      JSON.stringify({ mcp: { "playwright": { type: "local", command: ["npx"] } } }),
     );
     const logs: string[] = [];
     vi.mocked(console.log).mockImplementation((msg?: unknown) =>
@@ -282,7 +244,7 @@ describe("runRemoveAll --yes", () => {
     // The same server name is written by Playwright's own agent init, so a
     // lone entry is not evidence this project used openspec-pw.
     expect(logs.join("\n")).not.toContain(`─── ${projectC} ───`);
-    expect(readFileSync(opencode, "utf-8")).toContain("playwright-test");
+    expect(readFileSync(opencode, "utf-8")).toContain("playwright");
   });
 
   it("counts a discovered project with nothing removable as skipped", async () => {
@@ -332,36 +294,12 @@ describe("runRemoveAll --yes", () => {
     expect(out.split("stop hook").length - 1).toBe(1);
   });
 
-  it("lists vendored agents only for untouched copies", async () => {
-    const pristine = readFileSync(
-      new URL("../../templates/agents/claude/playwright-test-planner.md", import.meta.url),
-      "utf-8",
-    );
-    for (const [dir, content] of [
-      [projectA, "user edit\n"],
-      [projectB, pristine],
-    ] as const) {
-      mkdirSync(join(dir, ".claude", "agents"), { recursive: true });
-      writeFileSync(join(dir, ".claude", "agents", "playwright-test-planner.md"), content);
-    }
-    const logs: string[] = [];
-    vi.mocked(console.log).mockImplementation((msg?: unknown) =>
-      logs.push(String(msg)),
-    );
-
-    await runRemoveAll({ root: [roots], cwd: emptyCwd });
-
-    const out = logs.join("\n");
-    expect(out.split("vendored agents").length - 1).toBe(1);
-  });
-
-  it("counts a shared MCP config file once per entry", async () => {
+  it("omits the MCP group from the plan", async () => {
     writeFileSync(
       join(projectA, ".mcp.json"),
       JSON.stringify({
         mcpServers: {
           playwright: { command: "npx" },
-          "playwright-test": { command: "npx" },
         },
       }),
     );
@@ -372,9 +310,7 @@ describe("runRemoveAll --yes", () => {
 
     await runRemoveAll({ root: [roots], cwd: emptyCwd });
 
-    // One shared file, one counted entry — not three (claude/codebuddy/minimax).
-    // The legacy `playwright` entry is not part of the batch plan.
-    expect(logs.join("\n")).toContain("MCP 1");
+    expect(logs.join("\n")).not.toContain("MCP ");
   });
 
   it("omits the gitignore group when the managed block is malformed", async () => {

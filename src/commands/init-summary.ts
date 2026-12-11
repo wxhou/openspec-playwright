@@ -206,7 +206,7 @@ export function printInitSummary(args: InitSummaryArgs): void {
       chalk.gray("  Your editor's E2E command reads your OpenSpec specs"),
     );
     console.log(
-      chalk.gray("  and run Playwright E2E tests through a three-agent pipeline:"),
+      chalk.gray("  and run Playwright E2E tests through three phases:"),
     );
     console.log(chalk.gray("  Planner → Generator → Healer\n"));
   }

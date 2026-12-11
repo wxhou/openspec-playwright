@@ -84,9 +84,9 @@ describe("doctor OpenSpec CLI version", () => {
       if (s.endsWith(".mcp.json")) {
         return JSON.stringify({
           mcpServers: {
-            "playwright-test": {
+            "playwright": {
               command: "npx",
-              args: ["playwright", "run-test-mcp-server"],
+              args: ["@playwright/mcp@latest"],
             },
           },
         });

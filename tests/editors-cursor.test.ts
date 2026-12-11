@@ -105,51 +105,33 @@ describe("formatCursorSkill", () => {
   });
 });
 
-describe("cursorAdapter MCP", () => {
-  it("installMcp creates .cursor/mcp.json and preserves unknown fields", () => {
+describe("cursorAdapter MCP detection", () => {
+  it("detects a user-configured entry and leaves the file untouched", () => {
     mkdirSync(join(tmpRoot, ".cursor"), { recursive: true });
-    writeFileSync(
+    const original = JSON.stringify(
+      {
+        mcpServers: {
+          playwright: { command: "npx", args: ["@playwright/mcp@latest"] },
+          other: { command: "echo", args: ["hi"] },
+        },
+        keep: 1,
+      },
+      null,
+      2,
+    );
+    writeFileSync(join(tmpRoot, ".cursor", "mcp.json"), original);
+
+    expect(cursorAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
+    expect(cursorAdapter.mcpConfigPath?.(tmpRoot)).toBe(
       join(tmpRoot, ".cursor", "mcp.json"),
-      JSON.stringify(
-        { mcpServers: { other: { command: "echo", args: ["hi"] } }, keep: 1 },
-        null,
-        2,
-      ),
     );
-
-    cursorAdapter.installMcp(tmpRoot, "playwright", [
-      "npx",
-      "@playwright/mcp@latest",
-    ]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8"),
+    expect(readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8")).toBe(
+      original,
     );
-    expect(cfg.mcpServers.playwright).toEqual({
-      command: "npx",
-      args: ["@playwright/mcp@latest"],
-    });
-    expect(cfg.mcpServers.other).toEqual({ command: "echo", args: ["hi"] });
-    expect(cfg.keep).toBe(1);
-    expect(cursorAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
   });
 
-  it("removeMcp removes only playwright and preserves other fields", () => {
-    cursorAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw"]);
-    cursorAdapter.installMcp(tmpRoot, "other", ["echo", "hi"]);
-    cursorAdapter.removeMcp(tmpRoot, "playwright");
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8"),
-    );
-    expect(cfg.mcpServers.playwright).toBeUndefined();
-    expect(cfg.mcpServers.other).toEqual({ command: "echo", args: ["hi"] });
-  });
-
-  it("isMcpInstalled is false when already missing / file absent", () => {
+  it("isMcpInstalled is false when the file is absent", () => {
     expect(cursorAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
-    cursorAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw"]);
-    expect(cursorAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
   });
 });
 
@@ -180,11 +162,15 @@ describe("installCommand (Cursor dual artifacts)", () => {
 });
 
 describe("removeInProject() removes Cursor dual artifacts", () => {
-  it("deletes command, skill, and empties skill dir", async () => {
+  it("deletes command and skill, and preserves user MCP config", async () => {
     mkdirSync(join(tmpRoot, ".cursor"));
     const meta = buildCommandMeta("body /opsx:e2e");
     installCommand(cursorAdapter, meta, tmpRoot);
-    cursorAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw"]);
+    const mcpPath = join(tmpRoot, ".cursor", "mcp.json");
+    const mcpOriginal = JSON.stringify({
+      mcpServers: { playwright: { command: "npx", args: ["pw"] } },
+    });
+    writeFileSync(mcpPath, mcpOriginal);
 
     await removeInProject(tmpRoot);
 
@@ -194,10 +180,7 @@ describe("removeInProject() removes Cursor dual artifacts", () => {
     expect(
       existsSync(join(tmpRoot, ".cursor", "skills", "opsx-e2e", "SKILL.md")),
     ).toBe(false);
-    const mcp = JSON.parse(
-      readFileSync(join(tmpRoot, ".cursor", "mcp.json"), "utf-8"),
-    );
-    expect(mcp.mcpServers.playwright).toBeUndefined();
+    expect(readFileSync(mcpPath, "utf-8")).toBe(mcpOriginal);
   });
 });
 

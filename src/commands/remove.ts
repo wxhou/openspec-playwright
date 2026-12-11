@@ -10,13 +10,9 @@ import {
   cleanupEmptyDirs,
   claudeAdapter,
   detectAdapters,
-  enumerateVendoredAgents,
   getAllAdapters,
-  installedAgentsSnapshotDir,
   listCommandArtifactPaths,
-  OPENSPEC_PW_MCP_SERVERS,
   removeAdapterCommandArtifacts,
-  removeOwnedVendoredAgents,
   resolveArtifactStyle,
   hasCleanableMarkers,
   rulesFileHasCleanableMarkers,
@@ -27,7 +23,6 @@ import {
   type ArtifactStyle,
 } from "./editors.js";
 import {
-  removeMcp,
   detectCodeGraphStatus,
   removeManagedBlock,
   removeChecklist,
@@ -51,7 +46,6 @@ import { hasRemovableManagedBlock } from "../shared/gitignore-managed.js";
 import { GITHUB_WORKFLOW_REL } from "../shared/constants.js";
 import { isPathInsideProjectRoot } from "../shared/path-guard.js";
 import { bundledTemplatePath } from "../shared/drift.js";
-import { isMcpEntryPresent } from "../shared/mcp.js";
 import { planRunnerRemoval, readInstalledManifest, removeRunner } from "./miniprogram-runner.js";
 import type { EditorAdapter } from "./editors/types.js";
 import { AUTO_PIPELINE_REL, AUTO_PIPELINE_TEMPLATE } from "./pipeline.js";
@@ -104,9 +98,8 @@ export class RemoveError extends Error {
 const UNWRITABLE_CODES = new Set(["EACCES", "EPERM", "EROFS", "EBUSY"]);
 
 function isUnwritableError(err: unknown, depth = 0): boolean {
-  // Wrappers (removeMcp → MCP failure recheck → RemoveError) carry the
-  // original errno through `cause`; multiple adapter failures arrive as an
-  // AggregateError. Check the whole chain.
+  // Multiple adapter failures arrive as an AggregateError. Check the whole
+  // chain, including `cause`.
   if (!err || depth > 4) return false;
   const code = (err as NodeJS.ErrnoException).code;
   if (typeof code === "string" && UNWRITABLE_CODES.has(code)) return true;
@@ -151,76 +144,11 @@ export async function removeInProject(
     const target = resolveProjectTarget(projectRoot);
     // Body unused — only need paths from commandFilePath / extraArtifacts
     const meta = buildCommandMeta("");
-
-    // 1. Remove Playwright MCP servers — both the browser-control server and
-    // the official test-runner server. Every adapter, not only detected ones:
-    // an editor can carry a project MCP entry (e.g. opencode.json) without its
-    // marker directory, and detection would otherwise report a no-op project
-    // as cleaned while the entry stays behind. Silent for editors that are not
-    // detected and hold nothing, so batch runs stay readable.
-    console.log(chalk.blue("\n─── Removing Playwright MCP ───"));
     const detectedIds = new Set(detected.map((adapter) => adapter.id));
-    const trackedMcp = new Set<string>();
-    // In batch mode the legacy `playwright` name is left alone: it is
-    // indistinguishable from a user's own @playwright/mcp server.
-    const servers = options.all ? ["playwright-test"] : [...OPENSPEC_PW_MCP_SERVERS];
-    const mcpFailures: {
-      adapter: EditorAdapter;
-      serverName: string;
-      error?: unknown;
-    }[] = [];
-    const skippedMcpConfigs = new Set<string>();
-    for (const adapter of getAllAdapters()) {
-      if (adapter.supportsMcp === false) {
-        if (detectedIds.has(adapter.id)) {
-          console.log(chalk.gray(`  - ${adapter.label}: MCP not supported (nothing to remove)`));
-        }
-        continue;
-      }
-      const installed = servers.filter((serverName) => {
-        try {
-          return isMcpEntryPresent(adapter, projectRoot, serverName);
-        } catch {
-          // Unreadable MCP config for this editor — treat as absent.
-          return false;
-        }
-      });
-      if (installed.length === 0) {
-        if (detectedIds.has(adapter.id)) {
-          console.log(chalk.gray(`  - ${adapter.label}: no Playwright MCP entries (nothing to remove)`));
-        }
-        continue;
-      }
-      // A config that resolves outside the project is never rewritten — the
-      // carrier's own guard would refuse the write, so skip it with a notice
-      // (same posture as symlinked rules files) instead of a failure.
-      const configPath = adapter.mcpConfigPath?.(projectRoot);
-      if (configPath && !isPathInsideProjectRoot(projectRoot, configPath)) {
-        if (!skippedMcpConfigs.has(configPath)) {
-          skippedMcpConfigs.add(configPath);
-          console.log(
-            chalk.yellow(
-              `  ⚠ ${relative(projectRoot, configPath)} resolves outside the project (symlink) — MCP entries skipped`,
-            ),
-          );
-        }
-        continue;
-      }
-      for (const serverName of installed) {
-        const result = removeMcp(adapter, projectRoot, serverName);
-        if (result.removed) {
-          // Editors sharing one config file (claude/codebuddy/minimax read the
-          // project .mcp.json) must not record the same physical entry twice.
-          const key = mcpEntryKey(adapter, projectRoot, serverName);
-          if (!trackedMcp.has(key)) {
-            trackedMcp.add(key);
-            track(key);
-          }
-        } else {
-          mcpFailures.push({ adapter, serverName, error: result.error });
-        }
-      }
-    }
+
+    // 1. MCP servers are user-owned. `remove` never reads, rewrites, or
+    // deletes `playwright` entries — the name cannot be told apart from a
+    // user's own configuration.
 
     // 2. Remove E2E command (+ extraArtifacts) for every adapter — an
     // explicit `--tools` install can leave artifacts without a marker
@@ -286,33 +214,7 @@ export async function removeInProject(
       }
     }
 
-    // 2b. Remove the vendored Playwright agent files (opt-in `init --agents`
-    // installs). Tool-owned files go; user-modified files are kept and named.
-    console.log(chalk.blue("\n─── Removing Vendored Agents ───"));
-    if (detected.some((a) => a.id === "claude")) {
-      let markedAgents = false;
-      const markAgents = () => {
-        if (!markedAgents) {
-          markedAgents = true;
-          track("vendored-agents");
-        }
-      };
-      const removedAgents = removeOwnedVendoredAgents(
-        projectRoot,
-        claudeAdapter,
-        markAgents,
-      );
-      if (removedAgents.length === 0) {
-        console.log(
-          chalk.gray("  - No tool-owned vendored agents found (nothing to remove)"),
-        );
-      }
-      removedAgents.forEach(track);
-    } else {
-      console.log(chalk.gray("  - Claude not detected, skipping"));
-    }
-
-    // 2c. Remove the swallow-error lint checklist (lint-guidelines capability).
+    // 2b. Remove the swallow-error lint checklist (lint-guidelines capability).
     // Editor-agnostic asset — no adapter owns it, so this runs outside the
     // per-adapter loops above. app-knowledge/app-exploration stay (user-generated
     // domain content); this file is a static tool reference, so tool-owned copies
@@ -688,36 +590,6 @@ export async function removeInProject(
       }
     }
 
-    // A failure can be another adapter's success: when one editor's carrier
-    // cannot write a shared config, a later adapter may have removed the same
-    // entry. Only entries still on disk are real failures.
-    const remaining = mcpFailures.filter(({ adapter, serverName }) => {
-      try {
-        return isMcpEntryPresent(adapter, projectRoot, serverName);
-      } catch {
-        return true;
-      }
-    });
-    if (remaining.length > 0) {
-      // The entries are still there; reporting success would make --all
-      // claim a destructive operation that did not happen. Keep the adapter
-      // error as `cause` so the batch can tell a permission failure from a
-      // genuine one (RemoveError derives `unwritable` from the chain).
-      const message = `failed to remove MCP entry: ${remaining
-        .map(({ adapter, serverName }) => `${adapter.label}: ${serverName}`)
-        .join(", ")}`;
-      const causes = remaining
-        .map((failure) => failure.error)
-        .filter((error) => error !== undefined);
-      const cause =
-        causes.length === 0
-          ? undefined
-          : causes.length === 1
-            ? causes[0]
-            : new AggregateError(causes, message);
-      throw cause === undefined ? new Error(message) : new Error(message, { cause });
-    }
-
     if (lintReadFailures.length > 0) {
       // The file exists but could not be read, so "no managed block" would be
       // a guess. Fail after the rest of the cleanup, keeping its accounting.
@@ -1033,28 +905,7 @@ export function describePlan(projectRoot: string): string[] {
     }
   }
   const commands = commandPaths.size;
-  // MCP entries are removed for every adapter (an editor can carry a project
-  // entry without its marker directory), so the plan must count them the same
-  // way. Batch mode leaves the ambiguous legacy `playwright` name alone.
-  const mcpKeys = new Set<string>();
-  for (const adapter of getAllAdapters()) {
-    if (adapter.supportsMcp === false) continue;
-    const sharedPath = adapter.mcpConfigPath?.(projectRoot);
-    // A shared config pointing outside the project is never rewritten.
-    if (sharedPath && !isPathInsideProjectRoot(projectRoot, sharedPath)) continue;
-    for (const serverName of ["playwright-test"]) {
-      try {
-        if (isMcpEntryPresent(adapter, projectRoot, serverName)) {
-          mcpKeys.add(mcpEntryKey(adapter, projectRoot, serverName));
-        }
-      } catch {
-        // Unreadable MCP config — leave it out of the plan.
-      }
-    }
-  }
-  const mcp = mcpKeys.size;
   if (commands > 0) groups.push(`commands ${commands}`);
-  if (mcp > 0) groups.push(`MCP ${mcp}`);
   if (
     existsSync(join(projectRoot, "openspec", "schemas", "playwright-e2e")) &&
     isPathInsideProjectRoot(projectRoot, join(projectRoot, "openspec", "schemas", "playwright-e2e"))
@@ -1143,11 +994,6 @@ export function describePlan(projectRoot: string): string[] {
       groups.push("generated eslint config");
     }
   }
-  const agents = enumerateVendoredAgents(projectRoot, installedAgentsSnapshotDir());
-  const ownedAgents = agents.owned.filter((rel) =>
-    isPathInsideProjectRoot(projectRoot, join(projectRoot, rel)),
-  );
-  if (ownedAgents.length > 0) groups.push("vendored agents");
   if (hasManagedGitignoreBlock(projectRoot)) groups.push(".gitignore block");
   if (isStopHookRemovable(projectRoot)) groups.push("stop hook");
   if (groups.length === 0) groups.push("(nothing detected — will be skipped)");
@@ -1266,16 +1112,6 @@ function isPristineCopy(
   if (read.kind === "too-large") return false;
   const expected = transform ? transform(template.content) : template.content;
   return normalizeEol(read.content) === normalizeEol(expected);
-}
-
-/** Identity of one physical MCP entry — shared config files count once. */
-function mcpEntryKey(
-  adapter: EditorAdapter,
-  projectRoot: string,
-  serverName: string,
-): string {
-  const shared = adapter.mcpConfigPath?.(projectRoot);
-  return shared ? `mcp:${shared}:${serverName}` : `mcp:${adapter.id}:${serverName}`;
 }
 
 /** Markers removal can actually clear — non-symlink rules files only. */

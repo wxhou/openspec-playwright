@@ -385,8 +385,7 @@ describe("init tool selection", () => {
 
   it("--tools none skips editors but still generates the scaffold", async () => {
     const { init } = await import("../../src/commands/init.js");
-    // No mcp:false — with zero editors the MCP phase must not run at all,
-    // so this also proves the MCP loop is skipped (no claude mcp side effects).
+    // With zero editors there is no editor phase at all.
     await init({ tools: "none" });
     expect(existsSync(join(tmpRoot, ".claude"))).toBe(false);
     expect(existsSync(join(tmpRoot, "AGENTS.md"))).toBe(false);
@@ -401,16 +400,16 @@ describe("init tool selection", () => {
 
   it("keeps a customized test-data.ts across init runs", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "none", mcp: false });
+    await init({ tools: "none" });
     const testDataPath = join(tmpRoot, "tests/playwright/test-data.ts");
     writeFileSync(testDataPath, "custom test data helper");
-    await init({ tools: "none", mcp: false });
+    await init({ tools: "none" });
     expect(readFileSync(testDataPath, "utf-8")).toBe("custom test data helper");
   });
 
   it("--tools all installs every supported editor", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "all", mcp: false });
+    await init({ tools: "all" });
     for (const rel of Object.values(COMMAND_FILES)) {
       expect(existsSync(join(tmpRoot, rel))).toBe(true);
     }
@@ -419,7 +418,7 @@ describe("init tool selection", () => {
 
   it("--tools with a list configures exactly those editors", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "claude,cursor", mcp: false });
+    await init({ tools: "claude,cursor" });
     expect(existsSync(join(tmpRoot, COMMAND_FILES.claude))).toBe(true);
     expect(existsSync(join(tmpRoot, COMMAND_FILES.cursor))).toBe(true);
     expect(existsSync(join(tmpRoot, COMMAND_FILES.opencode))).toBe(false);
@@ -428,14 +427,14 @@ describe("init tool selection", () => {
 
   it("accepts the oh-my-pi alias for omp", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "oh-my-pi", mcp: false });
+    await init({ tools: "oh-my-pi" });
     expect(existsSync(join(tmpRoot, COMMAND_FILES.omp))).toBe(true);
     expect(existsSync(join(tmpRoot, COMMAND_FILES.claude))).toBe(false);
   });
 
   it("--tools codebuddy installs the CodeBuddy command artifact", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "codebuddy", mcp: false });
+    await init({ tools: "codebuddy" });
     expect(existsSync(join(tmpRoot, COMMAND_FILES.codebuddy))).toBe(true);
     // Official frontmatter field set: description + argument-hint, no `name`.
     const cmd = readFileSync(join(tmpRoot, COMMAND_FILES.codebuddy), "utf-8");
@@ -452,7 +451,7 @@ describe("init tool selection", () => {
   it("non-TTY fallback configures codebuddy from the .codebuddy/ marker directory", async () => {
     const { init } = await import("../../src/commands/init.js");
     mkdirSync(join(tmpRoot, ".codebuddy"), { recursive: true });
-    await init({ mcp: false }, { isTTY: false, homeDir: blankHome });
+    await init({}, { isTTY: false, homeDir: blankHome });
     expect(existsSync(join(tmpRoot, COMMAND_FILES.codebuddy))).toBe(true);
     expect(existsSync(join(tmpRoot, COMMAND_FILES.claude))).toBe(false);
   });
@@ -460,7 +459,7 @@ describe("init tool selection", () => {
   it("manifest tier: official-openspec-only .codebuddy directory does not influence pre-select", async () => {
     const { init } = await import("../../src/commands/init.js");
     // Establish openspec-pw state (claude configured).
-    await init({ tools: "claude", mcp: false });
+    await init({ tools: "claude" });
     // .codebuddy/ kept alive only by the official openspec CLI's own files —
     // no openspec-pw products for codebuddy.
     mkdirSync(join(tmpRoot, ".codebuddy", "skills", "openspec-explore"), { recursive: true });
@@ -470,7 +469,7 @@ describe("init tool selection", () => {
     );
     const seen: Array<ReadonlySet<string>> = [];
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async (_allEditors, detected) => {
@@ -487,7 +486,7 @@ describe("init tool selection", () => {
 
   it("throws on unknown ids without writing any files", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await expect(init({ tools: "claude,wat", mcp: false })).rejects.toThrow(
+    await expect(init({ tools: "claude,wat" })).rejects.toThrow(
       /wat/,
     );
     expect(existsSync(join(tmpRoot, "tests"))).toBe(false);
@@ -498,7 +497,7 @@ describe("init tool selection", () => {
     const { init } = await import("../../src/commands/init.js");
     // Detect exactly one editor: Cursor.
     mkdirSync(join(tmpRoot, ".cursor"), { recursive: true });
-    await init({ mcp: false }, { isTTY: false, homeDir: blankHome });
+    await init({}, { isTTY: false, homeDir: blankHome });
     // Detected Cursor is configured via the non-interactive fallback…
     expect(existsSync(join(tmpRoot, COMMAND_FILES.cursor))).toBe(true);
     // …and nothing undetected is.
@@ -514,7 +513,7 @@ describe("init tool selection", () => {
     // init fails with --tools guidance and writes nothing.
     mkdirSync(join(blankHome, ".omp", "agent"), { recursive: true });
     await expect(
-      init({ mcp: false }, { isTTY: false, homeDir: blankHome }),
+      init({}, { isTTY: false, homeDir: blankHome }),
     ).rejects.toThrow(/--tools/);
     expect(existsSync(join(tmpRoot, COMMAND_FILES.omp))).toBe(false);
     expect(existsSync(join(tmpRoot, ".omp"))).toBe(false);
@@ -523,7 +522,7 @@ describe("init tool selection", () => {
   it("fails with --tools guidance when nothing is detected and not a TTY", async () => {
     const { init } = await import("../../src/commands/init.js");
     await expect(
-      init({ mcp: false }, { isTTY: false, homeDir: blankHome }),
+      init({}, { isTTY: false, homeDir: blankHome }),
     ).rejects.toThrow(/--tools/);
   });
 });
@@ -568,7 +567,7 @@ describe("init interactive prompt selection", () => {
     };
 
     await init(
-      { mcp: false },
+      {},
       { isTTY: true, prompt: fakePrompt, confirm: async () => false },
     );
 
@@ -581,7 +580,7 @@ describe("init interactive prompt selection", () => {
 
   it("an empty interactive selection behaves like --tools none", async () => {
     const { init } = await import("../../src/commands/init.js");
-    await init({ mcp: false }, { isTTY: true, prompt: async () => [] });
+    await init({}, { isTTY: true, prompt: async () => [] });
 
     expect(existsSync(join(tmpRoot, ".claude"))).toBe(false);
     expect(existsSync(join(tmpRoot, ".cursor"))).toBe(true); // created by us only
@@ -631,7 +630,7 @@ describe("init interactive prompt with no detected editors", () => {
       return ["cursor"];
     };
 
-    await init({ mcp: false }, { isTTY: true, homeDir: blankHome, prompt: fakePrompt });
+    await init({}, { isTTY: true, homeDir: blankHome, prompt: fakePrompt });
 
     expect(seenDetected.size).toBe(0);
     // The confirmation is installed even though nothing was detected.
@@ -688,7 +687,7 @@ describe("init mode selection & transparency", () => {
       JSON.stringify({ appid: "test-appid" }),
     );
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "none", miniprogram: true, mcp: false });
+    await init({ tools: "none", miniprogram: true });
     expect(existsSync(join(tmpRoot, "tests/playwright/test-data.ts"))).toBe(false);
     expect(existsSync(join(tmpRoot, "tests/playwright/wxa-test.ts"))).toBe(true);
     expect(
@@ -725,7 +724,7 @@ describe("init mode selection & transparency", () => {
     expect(
       logs.some((l) => l.includes("Mode: frontend") && l.includes("target: api")),
     ).toBe(true);
-    expect(logs.some((l) => l.includes("API target — skipping Playwright MCP"))).toBe(true);
+    expect(logs.some((l) => l.includes("Playwright MCP"))).toBe(false);
   });
 
   it("minimal mode with claude selected: README + standards + wrapper, nothing else", async () => {
@@ -734,41 +733,28 @@ describe("init mode selection & transparency", () => {
       JSON.stringify({ dependencies: { express: "^4.0.0" }, scripts: { dev: "node server.js" } }),
     );
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "claude", mcp: false, agents: true });
+    await init({ tools: "claude" });
     expect(existsSync(join(tmpRoot, "tests/README.md"))).toBe(true);
     expect(existsSync(join(tmpRoot, "AGENTS.md"))).toBe(true);
     expect(existsSync(join(tmpRoot, "CLAUDE.md"))).toBe(true);
-    // No Playwright scaffold, e2e command, MCP, or vendored agents.
+    // No Playwright scaffold, e2e command, MCP, or agent files.
     expect(existsSync(join(tmpRoot, "tests/playwright"))).toBe(false);
     expect(existsSync(join(tmpRoot, "playwright.config.ts"))).toBe(false);
     expect(existsSync(join(tmpRoot, ".claude/commands/opsx/e2e.md"))).toBe(false);
     expect(existsSync(join(tmpRoot, ".claude/agents"))).toBe(false);
   });
 
-  it("minimal mode merges MCP, agents, and E2E skip reasons into one block", async () => {
+  it("minimal mode merges the E2E skip reason into one block", async () => {
     writeFileSync(
       join(tmpRoot, "package.json"),
       JSON.stringify({ dependencies: { express: "^4.0.0" }, scripts: { dev: "node server.js" } }),
     );
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "claude", agents: true });
+    await init({ tools: "claude" });
     const skipLines = logs.filter((l) => l.includes("Minimal mode — skipping"));
     expect(skipLines).toHaveLength(1);
-    expect(skipLines[0]).toContain("Playwright MCP");
-    expect(skipLines[0]).toContain("vendored agents");
+    expect(skipLines[0]).not.toContain("Playwright MCP");
     expect(skipLines[0]).toContain("E2E command");
-  });
-
-  it("--frontend override enables vendored agents despite a missed signal", async () => {
-    writeFileSync(
-      join(tmpRoot, "package.json"),
-      JSON.stringify({ dependencies: { express: "^4.0.0" } }),
-    );
-    const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "claude", mcp: false, agents: true, frontend: true });
-    expect(existsSync(join(tmpRoot, ".claude/agents", "playwright-test-planner.md"))).toBe(true);
-    expect(existsSync(join(tmpRoot, ".claude/agents", "playwright-test-generator.md"))).toBe(false);
-    expect(existsSync(join(tmpRoot, ".claude/agents", "playwright-test-healer.md"))).toBe(false);
   });
 
   it("frontend signal present → frontend mode with signal attribution and full scaffold", async () => {
@@ -941,7 +927,7 @@ describe("init output signals detected vs selected", () => {
     mkdirSync(join(tmpRoot, ".claude"), { recursive: true });
     mkdirSync(join(tmpRoot, ".opencode"), { recursive: true });
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "claude", mcp: false });
+    await init({ tools: "claude" });
     expect(logs.some((l) => l.includes("Selected editors: claude"))).toBe(true);
     expect(logs.some((l) => l.includes("Detected"))).toBe(false);
     expect(existsSync(join(tmpRoot, ".opencode/commands/opsx-e2e.md"))).toBe(false);
@@ -951,7 +937,7 @@ describe("init output signals detected vs selected", () => {
     mkdirSync(join(tmpRoot, ".claude"), { recursive: true });
     mkdirSync(join(tmpRoot, ".opencode"), { recursive: true });
     const { init } = await import("../../src/commands/init.js");
-    await init({ mcp: false }, { isTTY: false, homeDir: blankHome });
+    await init({}, { isTTY: false, homeDir: blankHome });
     expect(logs.some((l) => l.includes("Detected in this project (pre-selected): Claude Code, OpenCode"))).toBe(true);
     expect(logs.some((l) => l.includes("Selected editors: claude, opencode"))).toBe(true);
   });
@@ -960,7 +946,7 @@ describe("init output signals detected vs selected", () => {
     mkdirSync(join(tmpRoot, ".cursor"), { recursive: true });
     const { init } = await import("../../src/commands/init.js");
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         homeDir: blankHome,
@@ -981,7 +967,7 @@ describe("init output signals detected vs selected", () => {
   it("nothing detected without --tools prints both none lines before failing", async () => {
     const { init } = await import("../../src/commands/init.js");
     await expect(
-      init({ mcp: false }, { isTTY: false, homeDir: blankHome }),
+      init({}, { isTTY: false, homeDir: blankHome }),
     ).rejects.toThrow(/--tools/);
     expect(logs.some((l) => l.includes("Detected in this project: none"))).toBe(true);
     expect(logs.some((l) => l.includes("Selected editors: none"))).toBe(true);
@@ -991,7 +977,7 @@ describe("init output signals detected vs selected", () => {
     mkdirSync(join(tmpRoot, ".claude"), { recursive: true });
     mkdirSync(join(tmpRoot, ".opencode"), { recursive: true });
     const { init } = await import("../../src/commands/init.js");
-    await init({ tools: "cursor", mcp: false });
+    await init({ tools: "cursor" });
     expect(logs.some((l) => l.includes("Detected"))).toBe(false);
     expect(logs.some((l) => l.includes("Selected editors: cursor"))).toBe(true);
     expect(existsSync(join(tmpRoot, ".cursor/commands/opsx-e2e.md"))).toBe(true);
@@ -1257,7 +1243,7 @@ describe("init prompt cancellation", () => {
   it("treats Ctrl+C at the .gitignore prompt as cancel: earlier writes stay", async () => {
     const { init } = await import("../../src/commands/init.js");
     await init(
-      { tools: "claude", mcp: false },
+      { tools: "claude" },
       {
         gitignorePrompt: async () => {
           throw cancelError();
@@ -1282,7 +1268,7 @@ describe("init prompt cancellation", () => {
     // permission games.
     mkdirSync(join(tmpRoot, ".gitignore"));
     await init(
-      { tools: "claude", mcp: false },
+      { tools: "claude" },
       {
         gitignorePrompt: async () => {
           throw cancelError();
@@ -1302,7 +1288,7 @@ describe("init prompt cancellation", () => {
     mkdirSync(join(tmpRoot, ".claude", "commands", "opsx"), { recursive: true });
     writeFileSync(cmdPath, "---\nname: opsx-e2e\n---\n");
     await init(
-      { mcp: false },
+      {},
       {
         isTTY: true,
         prompt: async () => [],

@@ -4,7 +4,8 @@
  *
  * dsh has no project-level MCP carrier — it configures MCP servers through
  * per-user profile patch layers under $DSH_HOME, disabled by default — so the
- * adapter declares `mcp: { kind: "none" }` and shared MCP phases skip it.
+ * adapter declares `mcp: { kind: "none" }`; MCP checks report nothing to
+ * configure for it.
  *
  * No artifact-root detection tier: `.dsh/skills` sits inside `.dsh/`, so the
  * marker directory would always match first.

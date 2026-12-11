@@ -48,21 +48,20 @@ afterEach(() => {
 const SKILL = join(".agents", "skills", "opsx-e2e", "SKILL.md");
 
 describe("removeInProject() removes MiniMax Code artifacts", () => {
-  it("removes the skill and the shared MCP entry, keeps user entries and sibling skills", async () => {
+  it("removes the skill but preserves user-owned MCP config and sibling skills", async () => {
     mkdirSync(join(tmp, ".agents", "skills", "opsx-e2e"), { recursive: true });
     writeFileSync(join(tmp, SKILL), "---\nname: opsx-e2e\n---\n\nbody\n");
     const sibling = join(tmp, ".agents", "skills", "other-skill", "SKILL.md");
     mkdirSync(join(tmp, ".agents", "skills", "other-skill"), { recursive: true });
     writeFileSync(sibling, "# other skill\n");
-    writeFileSync(
-      join(tmp, ".mcp.json"),
-      JSON.stringify({
-        mcpServers: {
-          "playwright-test": { command: "npx", args: ["p"] },
-          "user-server": { command: "uvx", args: ["foo"] },
-        },
-      }),
-    );
+    const mcpPath = join(tmp, ".mcp.json");
+    const mcpOriginal = JSON.stringify({
+      mcpServers: {
+        "playwright": { command: "npx", args: ["p"] },
+        "user-server": { command: "uvx", args: ["foo"] },
+      },
+    });
+    writeFileSync(mcpPath, mcpOriginal);
     writeFileSync(
       join(tmp, "AGENTS.md"),
       "user content\n\n<!-- OPENSPEC-PW:START -->\nstandards\n<!-- OPENSPEC-PW:END -->\n",
@@ -72,11 +71,8 @@ describe("removeInProject() removes MiniMax Code artifacts", () => {
 
     // The openspec-pw skill is gone…
     expect(existsSync(join(tmp, SKILL))).toBe(false);
-    // …its MCP entry is gone…
-    const mcp = JSON.parse(readFileSync(join(tmp, ".mcp.json"), "utf-8"));
-    expect(mcp.mcpServers["playwright-test"]).toBeUndefined();
-    // …user-owned MCP entries survive…
-    expect(mcp.mcpServers["user-server"]).toBeDefined();
+    // …the MCP config is user-owned and stays byte-identical…
+    expect(readFileSync(mcpPath, "utf-8")).toBe(mcpOriginal);
     // …sibling skills survive…
     expect(existsSync(sibling)).toBe(true);
     // …and the openspec-pw block is cleaned out of AGENTS.md.

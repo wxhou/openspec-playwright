@@ -3,8 +3,7 @@
  * transforms, command metadata, and the mcpServers JSON file family
  * (Cline / Cursor / Oh My Pi).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { dirname } from "path";
+import { existsSync, readFileSync } from "fs";
 import type {
   ArtifactSpec,
   ArtifactStyle,
@@ -176,8 +175,6 @@ export type McpServersFile = Record<string, unknown>;
 export interface McpServerFileOptions {
   /** Top-level map key: `mcpServers` (most editors) or `servers` (VS Code). */
   serversKey?: string;
-  /** Field added to newly written entries, e.g. `stdio` for VS Code. */
-  entryType?: string;
 }
 
 function serversKeyOf(options: McpServerFileOptions | undefined): string {
@@ -230,15 +227,6 @@ export function readMcpServersFile(
   }
 }
 
-/** Write an MCP config file, creating parent directories if needed. */
-export function writeMcpServersFile(
-  configPath: string,
-  config: McpServersFile,
-): void {
-  mkdirSync(dirname(configPath), { recursive: true });
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
-}
-
 export function isMcpServerInFile(
   configPath: string,
   serverName: string,
@@ -247,68 +235,4 @@ export function isMcpServerInFile(
   const config = readMcpServersFile(configPath, options);
   if (!config) return false;
   return serversMap(config, serversKeyOf(options))[serverName] !== undefined;
-}
-
-export function installMcpServerInFile(
-  configPath: string,
-  serverName: string,
-  command: string[],
-  options?: McpServerFileOptions,
-): void {
-  let config: McpServersFile = {};
-  if (existsSync(configPath)) {
-    // A present but unparseable config is user state — refuse to replace it
-    // with an empty object rather than silently losing their settings.
-    const parsed = readMcpServersFile(configPath, options);
-    if (parsed === null) {
-      throw new Error(
-        `${configPath} exists but is not a valid MCP config — refusing to overwrite it`,
-      );
-    }
-    config = parsed;
-  }
-  const key = serversKeyOf(options);
-  const servers = serversMap(config, key);
-  // Replace only the fields this tool owns; user fields such as `env` or
-  // `cwd` on an existing entry survive an upgrade. Spread only a plain
-  // object — spreading a string/number would splat it into indexed keys.
-  const existingEntry = servers[serverName];
-  const base =
-    existingEntry !== null &&
-    typeof existingEntry === "object" &&
-    !Array.isArray(existingEntry)
-      ? existingEntry
-      : {};
-  servers[serverName] = {
-    ...base,
-    ...(options?.entryType ? { type: options.entryType } : {}),
-    command: command[0],
-    args: command.slice(1),
-  };
-  config[key] = servers;
-  writeMcpServersFile(configPath, config);
-}
-
-export function removeMcpServerFromFile(
-  configPath: string,
-  serverName: string,
-  options?: McpServerFileOptions,
-): void {
-  const config = readMcpServersFile(configPath, options);
-  if (!config) {
-    // "No file" is a quiet no-op; an unparseable file is user state we cannot
-    // safely edit — surface it instead of reporting a successful removal.
-    if (existsSync(configPath)) {
-      throw new Error(
-        `${configPath} exists but is not a valid MCP config — cannot remove ${serverName}`,
-      );
-    }
-    return;
-  }
-  const key = serversKeyOf(options);
-  const servers = serversMap(config, key);
-  if (servers[serverName] === undefined) return;
-  delete servers[serverName];
-  config[key] = servers;
-  writeMcpServersFile(configPath, config);
 }

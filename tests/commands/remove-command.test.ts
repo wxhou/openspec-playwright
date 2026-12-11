@@ -119,19 +119,18 @@ describe("removeInProject() CodeGraph cleanup note", () => {
 // ─── Characterization: section order + artifact removal ───────────────────
 
 describe("removeInProject() characterization (section output + file removal)", () => {
-  it("removes cursor artifacts + MCP entry + AGENTS.md block in section order", async () => {
+  it("removes cursor artifacts + AGENTS.md block, preserves MCP config", async () => {
     mockedDetectAdapters.mockReturnValue([cursorAdapter]);
 
     mkdirSync(join(tmp, ".cursor", "commands"), { recursive: true });
     writeFileSync(join(tmp, ".cursor", "commands", "opsx-e2e.md"), "cmd");
     mkdirSync(join(tmp, ".cursor", "skills", "opsx-e2e"), { recursive: true });
     writeFileSync(join(tmp, ".cursor", "skills", "opsx-e2e", "SKILL.md"), "s");
-    writeFileSync(
-      join(tmp, ".cursor", "mcp.json"),
-      JSON.stringify({
-        mcpServers: { "playwright-test": { command: "npx", args: ["p"] } },
-      }),
-    );
+    const mcpPath = join(tmp, ".cursor", "mcp.json");
+    const mcpOriginal = JSON.stringify({
+      mcpServers: { "playwright": { command: "npx", args: ["p"] } },
+    });
+    writeFileSync(mcpPath, mcpOriginal);
     mkdirSync(join(tmp, ".claude", "skills", "openspec-e2e"), { recursive: true });
     writeFileSync(join(tmp, ".claude", "skills", "openspec-e2e", "SKILL.md"), "old");
     writeFileSync(
@@ -149,7 +148,6 @@ describe("removeInProject() characterization (section output + file removal)", (
     }
 
     const sectionOrder = [
-      "Removing Playwright MCP",
       "Removing E2E Commands",
       "Removing Schema",
       "Cleaning Rules Files",
@@ -161,11 +159,11 @@ describe("removeInProject() characterization (section output + file removal)", (
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(lines.join("\n")).not.toContain("Retired");
+    expect(lines.join("\n")).not.toContain("Removing Playwright MCP");
 
     expect(existsSync(join(tmp, ".cursor", "commands", "opsx-e2e.md"))).toBe(false);
     expect(existsSync(join(tmp, ".cursor", "skills", "opsx-e2e", "SKILL.md"))).toBe(false);
-    const mcpAfter = JSON.parse(readFileSync(join(tmp, ".cursor", "mcp.json"), "utf-8"));
-    expect(mcpAfter.mcpServers["playwright-test"]).toBeUndefined();
+    expect(readFileSync(mcpPath, "utf-8")).toBe(mcpOriginal);
     // A pre-0.3.74 skill directory is no longer tool territory — left in place.
     expect(existsSync(join(tmp, ".claude", "skills", "openspec-e2e"))).toBe(true);
     const agentsAfter = readFileSync(join(tmp, "AGENTS.md"), "utf-8");
@@ -747,28 +745,28 @@ describe("removeInProject() CI workflow", () => {
 // ─── MCP ownership ──────────────────────────────────────────────────────
 
 describe("removeInProject() MCP ownership", () => {
-  it("removes a lone playwright-test entry when invoked explicitly", async () => {
+  it("preserves a lone playwright entry when invoked explicitly", async () => {
     const opencode = join(tmp, "opencode.json");
-    writeFileSync(
-      opencode,
-      JSON.stringify({ mcp: { "playwright-test": { type: "local", command: ["npx"] } } }),
-    );
+    const original = JSON.stringify({
+      mcp: { "playwright": { type: "local", command: ["npx"] } },
+    });
+    writeFileSync(opencode, original);
 
     await removeInProject(tmp);
 
-    expect(readFileSync(opencode, "utf-8")).not.toContain("playwright-test");
+    expect(readFileSync(opencode, "utf-8")).toBe(original);
   });
 
-  it("leaves the ambiguous legacy playwright entry alone in batch mode", async () => {
+  it("preserves the legacy playwright entry in batch mode", async () => {
     const mcp = join(tmp, ".mcp.json");
-    writeFileSync(
-      mcp,
-      JSON.stringify({ mcpServers: { playwright: { command: "npx" } } }),
-    );
+    const original = JSON.stringify({
+      mcpServers: { playwright: { command: "npx" } },
+    });
+    writeFileSync(mcp, original);
 
     await removeInProject(tmp, { all: true });
 
-    expect(readFileSync(mcp, "utf-8")).toContain("playwright");
+    expect(readFileSync(mcp, "utf-8")).toBe(original);
   });
 });
 
@@ -938,7 +936,7 @@ describe("removeInProject() sensitive managed paths", () => {
     mkdirSync(join(tmp, ".gemini"), { recursive: true });
     writeFileSync(
       join(tmp, ".gemini", "settings.json"),
-      JSON.stringify({ mcpServers: { "playwright-test": { command: "npx" } } }),
+      JSON.stringify({ mcpServers: { "playwright": { command: "npx" } } }),
     );
     writeFileSync(join(tmp, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
 
@@ -1013,7 +1011,7 @@ describe("removeInProject() symlink safety", () => {
     try {
       const external = join(outside, ".mcp.json");
       const config = JSON.stringify({
-        mcpServers: { "playwright-test": { command: "npx" } },
+        mcpServers: { "playwright": { command: "npx" } },
       });
       writeFileSync(external, config);
       symlinkSync(external, join(tmp, ".mcp.json"));

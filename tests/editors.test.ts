@@ -430,120 +430,32 @@ describe("installProjectRules routing", () => {
   });
 });
 
-// ─── opencodeAdapter MCP (install / remove / isInstalled) ───────────────────
+// ─── opencodeAdapter MCP (read-only detection) ──────────────────────────────
 
 describe("opencodeAdapter MCP", () => {
-  it("installMcp: creates new opencode.jsonc with $schema + mcp key when no file exists", () => {
-    expect(existsSync(join(tmpRoot, "opencode.jsonc"))).toBe(false);
-
-    opencodeAdapter.installMcp(tmpRoot, "playwright", ["npx", "playwright"]);
-
-    const configPath = join(tmpRoot, "opencode.jsonc");
-    expect(existsSync(configPath)).toBe(true);
-    const cfg = JSON.parse(readFileSync(configPath, "utf-8"));
-    expect(cfg.$schema).toBe("https://opencode.ai/config.json");
-    expect(cfg.mcp.playwright).toEqual({
-      type: "local",
-      command: ["npx", "playwright"],
-    });
-  });
-
-  it("installMcp: edits existing opencode.json preserving $schema and adding mcp key", () => {
-    const existing = [
-      '{',
-      '  "$schema": "https://opencode.ai/config.json",',
-      '  "theme": "dark"',
-      '}',
-      "",
-    ].join("\n");
-    writeFileSync(join(tmpRoot, "opencode.jsonc"), existing);
-
-    opencodeAdapter.installMcp(tmpRoot, "playwright", ["npx", "playwright"]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, "opencode.jsonc"), "utf-8"),
-    );
-    expect(cfg.$schema).toBe("https://opencode.ai/config.json");
-    expect(cfg.theme).toBe("dark");
-    expect(cfg.mcp.playwright).toEqual({
-      type: "local",
-      command: ["npx", "playwright"],
-    });
-  });
-
-  it("installMcp: nested path mcp > playwright has the correct shape", () => {
-    opencodeAdapter.installMcp(tmpRoot, "playwright", [
-      "npx",
-      "-y",
-      "@playwright/mcp@latest",
-    ]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, "opencode.jsonc"), "utf-8"),
-    );
-    expect(cfg.mcp.playwright.type).toBe("local");
-    expect(Array.isArray(cfg.mcp.playwright.command)).toBe(true);
-    expect(cfg.mcp.playwright.command).toEqual([
-      "npx",
-      "-y",
-      "@playwright/mcp@latest",
-    ]);
-  });
-
-  it("removeMcp: removes only the named server, preserves other mcp entries", () => {
-    opencodeAdapter.installMcp(tmpRoot, "playwright", ["npx", "playwright"]);
-    opencodeAdapter.installMcp(tmpRoot, "other", ["echo", "hi"]);
-
-    opencodeAdapter.removeMcp(tmpRoot, "playwright");
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, "opencode.jsonc"), "utf-8"),
-    );
-    expect(cfg.mcp.playwright).toBeUndefined();
-    expect(cfg.mcp.other).toEqual({ type: "local", command: ["echo", "hi"] });
-    expect(cfg.$schema).toBe("https://opencode.ai/config.json");
-  });
-
-  it("isMcpInstalled: false before install, true after", () => {
+  it("isMcpInstalled: false before the user configures a server", () => {
     expect(opencodeAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
-    opencodeAdapter.installMcp(tmpRoot, "playwright", ["npx", "playwright"]);
+  });
+
+  it("detects mcp.playwright in an existing opencode.jsonc", () => {
+    writeFileSync(
+      join(tmpRoot, "opencode.jsonc"),
+      JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        mcp: { playwright: { type: "local", command: ["npx", "playwright"] } },
+      }),
+    );
     expect(opencodeAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
     // An unrelated name stays false.
     expect(opencodeAdapter.isMcpInstalled(tmpRoot, "other")).toBe(false);
   });
 
-  it("removeMcp: no-op when opencode.jsonc exists but has no mcp key (early return)", () => {
-    // opencode.jsonc with $schema and theme but NO mcp key.
+  it("ignores a config without an mcp key", () => {
     writeFileSync(
       join(tmpRoot, "opencode.jsonc"),
-      JSON.stringify(
-        { $schema: "https://opencode.ai/config.json", theme: "dark" },
-        null,
-        2,
-      ),
+      JSON.stringify({ $schema: "https://opencode.ai/config.json", theme: "dark" }),
     );
-
-    // Should hit the `value === undefined` guard and return without writing.
-    opencodeAdapter.removeMcp(tmpRoot, "playwright");
-
-    const after = readFileSync(join(tmpRoot, "opencode.jsonc"), "utf-8");
-    expect(after).toContain("theme");
-    expect(after).not.toContain("mcp");
-  });
-
-  it("installMcp: preserves C-style comments when adding MCP to an existing opencode.jsonc", () => {
-    const cfg = join(tmpRoot, "opencode.jsonc");
-    // C-style JSONC comment with a real-world-looking annotation.
-    writeFileSync(
-      cfg,
-      `// Project-specific Playwright MCP\n{\n  "$schema": "https://opencode.ai/config.json"\n}\n`,
-    );
-
-    opencodeAdapter.installMcp(tmpRoot, "playwright", ["npx", "@playwright/mcp@latest"]);
-
-    const after = readFileSync(cfg, "utf-8");
-    // The whole point of using jsonc-parser: comments survive the edit.
-    expect(after).toContain("// Project-specific Playwright MCP");
+    expect(opencodeAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 });
 
@@ -653,137 +565,39 @@ describe("formatClineCommand", () => {
 
 // ─── clineAdapter MCP (.cline/mcp.json) ─────────────────────────────────────
 
-describe("clineAdapter MCP", () => {
+describe("clineAdapter MCP (read-only detection)", () => {
   it("isMcpInstalled returns false when .cline/mcp.json does not exist", () => {
     expect(clineAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 
-  it("installMcp creates .cline/mcp.json with mcpServers structure", () => {
-    clineAdapter.installMcp(tmpRoot, "playwright", [
-      "npx",
-      "@playwright/mcp@latest",
-    ]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
+  it("detects a user-configured entry", () => {
+    mkdirSync(join(tmpRoot, ".cline"), { recursive: true });
+    writeFileSync(
+      join(tmpRoot, ".cline", "mcp.json"),
+      JSON.stringify({
+        mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@latest"] } },
+        customField: "preserve me",
+      }),
     );
-    expect(cfg.mcpServers.playwright).toEqual({
-      command: "npx",
-      args: ["@playwright/mcp@latest"],
-    });
-  });
-
-  it("isMcpInstalled returns true after installMcp", () => {
-    clineAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw-mcp"]);
     expect(clineAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
-  });
-
-  it("installMcp preserves existing servers in mcpServers", () => {
-    clineAdapter.installMcp(tmpRoot, "other", ["echo", "hi"]);
-    clineAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw-mcp"]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
+    expect(clineAdapter.mcpConfigPath?.(tmpRoot)).toBe(
+      join(tmpRoot, ".cline", "mcp.json"),
     );
-    expect(cfg.mcpServers.other).toEqual({ command: "echo", args: ["hi"] });
-    expect(cfg.mcpServers.playwright).toEqual({
-      command: "npx",
-      args: ["pw-mcp"],
-    });
   });
 
-  it("installMcp preserves unknown top-level fields in mcp.json", () => {
+  it("returns false for unrelated servers", () => {
     mkdirSync(join(tmpRoot, ".cline"), { recursive: true });
     writeFileSync(
       join(tmpRoot, ".cline", "mcp.json"),
-      JSON.stringify(
-        { mcpServers: {}, customField: "preserve me", version: 2 },
-        null,
-        2,
-      ),
+      JSON.stringify({ mcpServers: { other: { command: "echo", args: ["hi"] } } }),
     );
-
-    clineAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw-mcp"]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
-    );
-    expect(cfg.mcpServers.playwright).toEqual({
-      command: "npx",
-      args: ["pw-mcp"],
-    });
-    expect(cfg.customField).toBe("preserve me");
-    expect(cfg.version).toBe(2);
-  });
-
-  it("removeMcp preserves unknown top-level fields in mcp.json", () => {
-    mkdirSync(join(tmpRoot, ".cline"), { recursive: true });
-    writeFileSync(
-      join(tmpRoot, ".cline", "mcp.json"),
-      JSON.stringify(
-        {
-          mcpServers: { playwright: { command: "npx", args: ["pw"] } },
-          customField: "preserve me",
-        },
-        null,
-        2,
-      ),
-    );
-
-    clineAdapter.removeMcp(tmpRoot, "playwright");
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
-    );
-    expect(cfg.mcpServers.playwright).toBeUndefined();
-    expect(cfg.customField).toBe("preserve me");
-  });
-
-  it("removeMcp removes only the named server", () => {
-    clineAdapter.installMcp(tmpRoot, "playwright", ["npx", "pw"]);
-    clineAdapter.installMcp(tmpRoot, "other", ["echo", "hi"]);
-
-    clineAdapter.removeMcp(tmpRoot, "playwright");
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
-    );
-    expect(cfg.mcpServers.playwright).toBeUndefined();
-    expect(cfg.mcpServers.other).toEqual({ command: "echo", args: ["hi"] });
-  });
-
-  it("removeMcp is a no-op when server is not present", () => {
-    clineAdapter.installMcp(tmpRoot, "other", ["echo", "hi"]);
-    // Should not throw
-    expect(() => clineAdapter.removeMcp(tmpRoot, "playwright")).not.toThrow();
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
-    );
-    expect(cfg.mcpServers.other).toEqual({ command: "echo", args: ["hi"] });
-  });
-
-  it("removeMcp is a no-op when mcp.json does not exist", () => {
-    expect(() => clineAdapter.removeMcp(tmpRoot, "playwright")).not.toThrow();
+    expect(clineAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 
   it("isMcpInstalled returns false when mcp.json is unparseable", () => {
     mkdirSync(join(tmpRoot, ".cline"), { recursive: true });
     writeFileSync(join(tmpRoot, ".cline", "mcp.json"), "{ invalid json");
     expect(clineAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
-  });
-
-  it("installMcp overwrites an existing server entry", () => {
-    clineAdapter.installMcp(tmpRoot, "playwright", ["npx", "old"]);
-    clineAdapter.installMcp(tmpRoot, "playwright", ["npx", "new"]);
-
-    const cfg = JSON.parse(
-      readFileSync(join(tmpRoot, ".cline", "mcp.json"), "utf-8"),
-    );
-    expect(cfg.mcpServers.playwright).toEqual({
-      command: "npx",
-      args: ["new"],
-    });
   });
 });
 
@@ -1262,7 +1076,7 @@ describe("piAdapter", () => {
   it("has correct metadata", () => {
     expect(piAdapter.id).toBe("pi");
     expect(piAdapter.displayName).toBe("Pi");
-    // Pi has no MCP client — MCP phases must skip it.
+    // Pi has no MCP client — MCP presence checks report false.
     expect(piAdapter.supportsMcp).toBe(false);
   });
 
@@ -1310,9 +1124,8 @@ describe("piAdapter MCP (no client)", () => {
     expect(piAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 
-  it("installMcp and removeMcp are no-ops (do not write files)", () => {
-    piAdapter.installMcp(tmpRoot, "playwright", ["npx", "@playwright/mcp@latest"]);
-    piAdapter.removeMcp(tmpRoot, "playwright");
+  it("reports no MCP support", () => {
+    expect(piAdapter.supportsMcp).toBe(false);
     expect(existsSync(join(tmpRoot, ".pi", "mcp.json"))).toBe(false);
   });
 });
@@ -1394,36 +1207,23 @@ describe("formatOmpCommand", () => {
   });
 });
 
-describe("ompAdapter MCP (.omp/mcp.json)", () => {
+describe("ompAdapter MCP (.omp/mcp.json, read-only)", () => {
   it("isMcpInstalled returns false when .omp/mcp.json does not exist", () => {
     expect(ompAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
   });
 
-  it("installMcp creates .omp/mcp.json with mcpServers structure", () => {
-    ompAdapter.installMcp(tmpRoot, "playwright", [
-      "npx",
-      "@playwright/mcp@latest",
-    ]);
-    const dest = join(tmpRoot, ".omp", "mcp.json");
-    expect(existsSync(dest)).toBe(true);
-    const config = JSON.parse(readFileSync(dest, "utf-8"));
-    expect(config.mcpServers.playwright).toEqual({
-      command: "npx",
-      args: ["@playwright/mcp@latest"],
-    });
-    expect(ompAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
-  });
-
-  it("removeMcp deletes only the named server", () => {
-    ompAdapter.installMcp(tmpRoot, "playwright", ["npx", "@playwright/mcp@latest"]);
-    ompAdapter.installMcp(tmpRoot, "filesystem", ["npx", "fs-mcp"]);
-    ompAdapter.removeMcp(tmpRoot, "playwright");
-    const config = JSON.parse(
-      readFileSync(join(tmpRoot, ".omp", "mcp.json"), "utf-8"),
+  it("detects a user-configured entry", () => {
+    mkdirSync(join(tmpRoot, ".omp"), { recursive: true });
+    writeFileSync(
+      join(tmpRoot, ".omp", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          playwright: { command: "npx", args: ["@playwright/mcp@latest"] },
+        },
+      }),
     );
-    expect(config.mcpServers.playwright).toBeUndefined();
-    expect(config.mcpServers.filesystem).toBeDefined();
-    expect(ompAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(false);
+    expect(ompAdapter.isMcpInstalled(tmpRoot, "playwright")).toBe(true);
+    expect(ompAdapter.isMcpInstalled(tmpRoot, "filesystem")).toBe(false);
   });
 });
 

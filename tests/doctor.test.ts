@@ -50,7 +50,7 @@ describe("doctor check logic", () => {
     checks.push({ category: "npm", name: "npm", ok: opts.npmOk, message: opts.npmOk ? "11.0.0" : "not found" });
     checks.push({ category: "OpenSpec", name: "openspec", ok: opts.openspecOk, message: opts.openspecOk ? "initialized" : "not initialized" });
     checks.push({ category: "Playwright Browsers", name: "playwright", ok: opts.playwrightOk, message: opts.playwrightOk ? "v20.0.0" : "not installed" });
-    checks.push({ category: "Playwright Test", name: "playwright-test", ok: opts.pwTestOk, message: opts.pwTestOk ? "installed" : "not installed" });
+    checks.push({ category: "Playwright Test", name: "playwright-framework", ok: opts.pwTestOk, message: opts.pwTestOk ? "installed" : "not installed" });
     checks.push({ category: "Playwright MCP", name: "playwright-mcp", ok: opts.mcpOk, message: opts.mcpOk ? "installed" : "not configured" });
     checks.push({ category: "Claude Code Skill", name: "skill", ok: opts.skillOk, message: opts.skillOk ? "installed" : "not installed" });
     checks.push({ category: "Seed Test", name: "seed", ok: opts.seedOk, message: opts.seedOk ? "found" : "not found (optional)" });

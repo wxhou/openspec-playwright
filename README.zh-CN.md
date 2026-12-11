@@ -93,7 +93,11 @@ npx playwright test tests/playwright/seed.spec.ts
 
 除 DeepSeek Harness（`openspec-e2e` 技能）、Codex（`$openspec-e2e <change>`）与 Kimi Code（`/skill:openspec-e2e <change>`）外，其余编辑器都调用 `/openspec-e2e <change>`。
 
-`oh-my-pi` 是 `omp` 的别名，`minimax-code` 是 `minimax` 的别名；id 大小写不敏感。用 `--tools claude,cursor`、`--tools all` 或 `--tools none` 限定安装集。Playwright MCP（编辑器驱动的 test-runner server）默认不安装，用 `--mcp` 为选中编辑器开启；未开启时优先使用 chrome-devtools，再回退到 `openspec-pw explore`、CLI 与运行产物。Pi 与 DeepSeek Harness 改用 `openspec-pw explore`。
+`oh-my-pi` 是 `omp` 的别名，`minimax-code` 是 `minimax` 的别名；id 大小写不敏感。用 `--tools claude,cursor`、`--tools all` 或 `--tools none` 限定安装集。
+
+## MCP
+
+Playwright MCP 由用户自行管理：在编辑器的 MCP 配置中添加 browser-only `playwright`（`npx @playwright/mcp@latest`；Claude Code：`claude mcp add --scope project playwright npx @playwright/mcp@latest`），见 [Playwright MCP 文档](https://playwright.dev/docs/getting-started-mcp)。[Chrome DevTools MCP](https://developer.chrome.com/blog/chrome-devtools-mcp) 与之同级，会话附加了哪个就用哪个。openspec-pw 不写入任何 MCP 配置；两者都没有时使用 `openspec-pw explore`、CLI 与运行产物。Pi 与 DeepSeek Harness 改用 `openspec-pw explore`。
 
 ## 目标
 
@@ -139,8 +143,8 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | 命令 | 用途 |
 |---|---|
 | `openspec-pw -v` | 打印版本。 |
-| `openspec-pw init` | 安装集成并生成目标脚手架。`--mcp` 额外安装 Playwright test-runner MCP。 |
-| `openspec-pw update` | 更新 CLI 并刷新生成文件；对工具文件的本地修改会保留。`--mcp` 安装 Playwright test-runner MCP。 |
+| `openspec-pw init` | 安装集成并生成目标脚手架。 |
+| `openspec-pw update` | 更新 CLI 并刷新生成文件；对工具文件的本地修改会保留。 |
 | `openspec-pw doctor` | 检查前置条件；必需项失败时退出码非零。`--json` 输出机器可读格式。 |
 | `openspec-pw mini-dev [project]` | 启动小程序开发服务器，用于在浏览器里探索页面；`--path <page>` 直接打开页面，`--open` 打开浏览器。 |
 | `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。 |
@@ -156,7 +160,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 
 `gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。
 
-常用 `init` 参数：`--tools`（编辑器）、`--mcp`（Playwright test-runner MCP）、`--agents`（官方 planner agent，Claude Code）、`--lang zh|en`、`--standards general|ml`（`ml` 为 ML-first 规范）、`--hook[=static|full]`、`--ci`、`--auto-pipeline`。
+常用 `init` 参数：`--tools`（编辑器）、`--lang zh|en`、`--standards general|ml`（`ml` 为 ML-first 规范）、`--hook[=static|full]`、`--ci`、`--auto-pipeline`。`--no-mcp` 作为静默兼容别名保留（MCP 由用户管理）。
 
 目标参数：`--api`、`--miniprogram`、`--with-api`、`--frontend` / `--no-frontend`（见[目标](#目标)）。完整参数用 `openspec-pw <command> --help`。
 

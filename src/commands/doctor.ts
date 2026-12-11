@@ -1,5 +1,4 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "fs";
-import { homedir } from "os";
 import { createRequire } from "node:module";
 import { join, basename, sep } from "path";
 import chalk from "chalk";
@@ -15,12 +14,10 @@ import {
   claudeAdapter,
   codebuddyAdapter,
   claudeWrapperStandardsContent,
-  enumerateVendoredAgents,
-  installedAgentsSnapshotDir,
 } from "../commands/editors.js";
 import {
   detectAppServer,
-  isTestRunnerMcpInstalled,
+  isPlaywrightMcpAttached,
   detectCodeGraphStatus,
   findEslintConfig,
   findRuffConfig,
@@ -115,7 +112,6 @@ const OPTIONAL_NAMES = new Set([
   "lint-ruff",
   "lint-ruff-cli",
   "lint-pylint-cli",
-  "vendored-agents-mcp",
   "api-suite-client",
   "api-suite-config",
   "api-suite-origin",
@@ -124,9 +120,9 @@ const OPTIONAL_NAMES = new Set([
 ]);
 
 // Per-editor optional checks can't be enumerated by exact name — match
-// the test-runner MCP checks (one per detected adapter) by prefix.
+// the browser MCP checks (one per detected adapter) by prefix.
 export function isOptionalCheck(name: string): boolean {
-  return OPTIONAL_NAMES.has(name) || name.startsWith("test-runner-mcp-");
+  return OPTIONAL_NAMES.has(name) || name.startsWith("playwright-mcp-");
 }
 
 /**
@@ -363,7 +359,7 @@ export function miniProgramChecks(projectRoot: string): DoctorCheck[] {
   }
   checks.push({
     category: "Mini Program",
-    name: "playwright-test-version",
+    name: "playwright-framework-version",
     ok: versionOk,
     message: pwVersion
       ? versionOk
@@ -632,7 +628,7 @@ export async function doctor(options: DoctorOptions = {}) {
   if (!hasPlaywrightScaffold) {
     checks.push({
       category: "Playwright Test",
-      name: "playwright-test",
+      name: "playwright-framework",
       ok: true,
       message: "no Playwright scaffold (minimal mode)",
     });
@@ -657,7 +653,7 @@ export async function doctor(options: DoctorOptions = {}) {
   }
   checks.push({
     category: "Playwright Test",
-    name: "playwright-test",
+    name: "playwright-framework",
     ok: hasPwTest,
     message: pwTestMsg,
   });
@@ -672,9 +668,9 @@ export async function doctor(options: DoctorOptions = {}) {
   // Playwright MCP — check each detected editor adapter
   const adapters = detectAdapters(projectRoot);
   if (target === "api") {
-    // No browser tool is part of the API target: a missing editor, MCP server
-    // or vendored agents is not a failure, and the generated CI runs this
-    // doctor step on a browserless runner.
+    // No browser tool is part of the API target: a missing editor or MCP
+    // server is not a failure, and the generated CI runs this doctor step on
+    // a browserless runner.
     checks.push({
       category: "Playwright MCP",
       name: "playwright-mcp",
@@ -712,85 +708,22 @@ export async function doctor(options: DoctorOptions = {}) {
       // fix (update never expands territory). Unauthorized → info line
       // pointing at the init extension path.
       const authorized = hasCommandArtifacts(projectRoot, adapter);
-      const testRunnerInstalled = isTestRunnerMcpInstalled(adapter, projectRoot);
+      const attached = isPlaywrightMcpAttached(adapter, projectRoot);
+      const installHint =
+        adapter.id === "claude"
+          ? "add browser-only playwright with: claude mcp add --scope project playwright npx @playwright/mcp@latest"
+          : "add browser-only playwright (npx @playwright/mcp@latest) in your editor's MCP config";
       checks.push({
         category: "Playwright MCP",
-        name: `test-runner-mcp-${adapter.label}`,
-        ok: authorized ? testRunnerInstalled : true,
+        name: `playwright-mcp-${adapter.label}`,
+        ok: true,
         authorized,
         message: authorized
-          ? testRunnerInstalled
-            ? "installed"
-            : `playwright-test MCP not installed (opt-in: openspec-pw update --mcp)`
+          ? attached
+            ? `Playwright MCP attached (${adapter.displayName})`
+            : `no Playwright MCP attached — ${installHint}`
           : `not configured in this project (run "openspec-pw init --tools ${adapter.id}" to add)`,
       });
-
-      // Claude Code MCP moved to project scope (0.3.69): a legacy user-scope
-      // playwright entry in ~/.claude.json is invisible to the project-level
-      // check above. With the single-server layout the project server is
-      // `playwright-test`, so any user-scope `playwright` entry is legacy —
-      // surface it (Claude Code would load it into every session).
-      if (adapter.id === "claude") {
-        try {
-          const globalCfg = JSON.parse(
-            readFileSync(join(homedir(), ".claude.json"), "utf-8"),
-          );
-          if (globalCfg?.mcpServers?.playwright) {
-            checks.push({
-              category: "Playwright MCP",
-              name: "playwright-mcp-legacy-global",
-              ok: true,
-              message:
-                "legacy user-scope playwright MCP found — remove with: claude mcp remove playwright",
-            });
-          }
-        } catch {
-          // no ~/.claude.json or unparseable — nothing to report
-        }
-      }
-    }
-
-    // Vendored Playwright agents (claude, opt-in via `init --agents`).
-    // Presence + ownership are informational; the only warning is the
-    // agents' MCP dependency — every tool they reference lives on the
-    // playwright-test server.
-    const claude = adapters.find((a) => a.id === "claude");
-    if (claude) {
-      const agentInv = enumerateVendoredAgents(projectRoot, installedAgentsSnapshotDir());
-      const agentsPresent = agentInv.owned.length + agentInv.modified.length;
-      if (agentsPresent > 0) {
-        checks.push({
-          category: "Vendored Agents",
-          name: "vendored-agents",
-          ok: true,
-          message: `${agentsPresent} file(s) (${agentInv.owned.length} owned, ${agentInv.modified.length} modified)`,
-        });
-        if (agentInv.modified.length > 0) {
-          checks.push({
-            category: "Vendored Agents",
-            name: "vendored-agents-drift",
-            ok: true,
-            message:
-              "differs from the bundled snapshot (manual edit or newer init-agents output) — update leaves it untouched",
-          });
-        }
-        if (!isTestRunnerMcpInstalled(claude, projectRoot)) {
-          checks.push({
-            category: "Vendored Agents",
-            name: "vendored-agents-mcp",
-            ok: false,
-            message:
-              'agents depend on the playwright-test MCP server, which is missing — run "openspec-pw init --mcp" or: claude mcp add --scope project playwright-test npx playwright run-test-mcp-server',
-          });
-        }
-      } else if (hasCommandArtifacts(projectRoot, claude)) {
-        checks.push({
-          category: "Vendored Agents",
-          name: "vendored-agents",
-          ok: true,
-          message: "not installed (opt-in: openspec-pw init --tools claude --agents)",
-        });
-      }
     }
 
     // Cursor-specific: command + skill readiness (spec requirement). Gated
@@ -841,7 +774,7 @@ export async function doctor(options: DoctorOptions = {}) {
   // @playwright/cli — awareness only (0.x, no semver promise; never a
   // dependency). Editor-independent, hence outside the adapter branch.
   // Gated on the Playwright scaffold like the other browser-tooling checks:
-  // minimal-mode projects have no agents/MCP to feed it.
+  // minimal-mode projects have no browser work to feed it.
   if (hasPlaywrightScaffold) {
     let cliAvailable = false;
     try {

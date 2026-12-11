@@ -13,14 +13,14 @@ export function HowItWorks() {
         <p className="section-desc">
           <span className="how-desc-zh">
             生成器读取 OpenSpec change 里的 scenario，写出带 spec 锚的 Playwright
-            用例；失败时 Healer 依据运行产物修复选择器——启用 test-runner MCP
-            时在同一会话里完成——报告落在 openspec/reports/。
+            用例；失败时 Healer 先读运行产物修复选择器，需要时在同一浏览器会话里继续排查——报告落在
+            openspec/reports/。
           </span>
           <span className="how-desc-en">
             The generator reads scenarios from the OpenSpec change and writes
             Playwright cases with spec anchors; on failure, the Healer repairs
-            selectors from the run artifacts — in the same test-runner session
-            when the MCP is enabled — and the run report lands under
+            selectors from the run artifacts first and, when needed, continues
+            in the same browser session — and the run report lands under
             openspec/reports/.
           </span>
         </p>

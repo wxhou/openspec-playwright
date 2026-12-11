@@ -25,7 +25,7 @@
 | All    | `/opsx:e2e all`     | sitemap + homepage crawl | `pages/*.ts` (Page Objects)     |
 
 > **Full regression is opt-in only.** Run `npx playwright test` for one spec file or full suite. Do NOT use `--only-changed` unless the user explicitly requests it.
-> **Roles** (workflow phases — only Planner also ships as an agent file via `--agents`): Planner (Steps 4–5) → test-plan.md; Generator (Step 6) → `.spec.ts` + Page Objects; Healer (Step 9) → repairs failures.
+> **Roles** (workflow phases): Planner (Steps 4–5) → test-plan.md; Generator (Step 6) → `.spec.ts` + Page Objects; Healer (Step 9) → repairs failures.
 
 > **STOP semantics**: **STOP** ends the turn — report the blocker, make no further tool calls, wait.
 > - **HARD STOP** (backend 5xx, seed failure, Phase 3 escalation, test-plan gate): report and wait.
@@ -37,26 +37,21 @@
 1. **Step 5 gate → `openspec-pw coverage <name> --plan <test-plan.md>`** from the repo root. Exit `1` lists uncovered scenarios; fix and re-run until `0`. Your own reading is not approval.
 2. **Phase 3 → abort** with a structured failure after applying the healer guardrails.
 
-**Browser tool routing** — pick by phase, not by tool preference:
+**Browser tools** — Playwright MCP (`playwright`, `@playwright/mcp`) and chrome-devtools are peers: use whichever the session has attached, whichever works for the step. openspec-pw never installs or writes MCP configuration (Claude Code: `claude mcp add --scope project playwright npx @playwright/mcp@latest`; other editors add the same server as `playwright`). If neither is attached, use `openspec-pw explore --file` (with an existing route table), the CLI, and run artifacts.
 
-| Phase | Use | Why |
-| ----- | --- | --- |
-| Exploration (Step 4) | Playwright browser MCP when connected — `playwright-test` preferred (it also runs and debugs tests); `playwright` (`@playwright/mcp`) gives browser tools only. Start with `browser_navigate` / `browser_snapshot` / `browser_click` | iterative reasoning over live page structure |
-| `playwright-test` and `playwright` absent (Step 4) | chrome-devtools first when configured — `navigate_page` / `take_snapshot` / `click`; when it is not configured, `openspec-pw explore --file <path>` if a route table exists; one throwaway script (`node <file>`) under `tmp/` only when no browser tool is attached at all — the mini target keeps its own exception — deleted after Step 4 | a live browser beats static route data; explore/script are the no-tool fallback |
-| Planning (Step 5) | `planner_*` tools when exposed | keeps page state while drafting the plan |
-| Generation (Step 6) | `generator_*` tools when exposed; otherwise hand-write the spec | record-then-write keeps the recorded flow and the spec in sync |
-| First execution (Step 9) | CLI `npx playwright test <file> --reporter=line` | no tool schemas or accessibility trees loaded into context |
-| Repair loop (Step 9, Phase 2, after failures) | read the last run's failure artifacts first — `test-results/**/error-context.md` holds the ARIA snapshot at the moment of failure — then `test_list` → `browser_snapshot` / `browser_console_messages` / `browser_network_requests` for what the artifact does not record (console errors, failed requests, visual layout, timing) → `test_debug` → `test_run` scoped to one file. With no Playwright MCP attached, chrome-devtools takes the same inspection steps (`navigate_page` / `take_snapshot` / console / network) and the CLI re-runs the test | the artifact already answers selector and text failures; a browser round-trip adds nothing there |
-| Post-heal re-run, gate, regression | CLI `npx playwright test` / `openspec-pw gate` | same reason as first execution |
-| Capability gap (Performance trace, full network panel) | chrome-devtools when configured; switch, do not retry the same failure | the test-runner server does not expose it |
+| Phase | Use |
+| ----- | --- |
+| Exploration (Step 4) | an attached browser tool (`playwright` or chrome-devtools) |
+| Planning (Step 5) | no browser tool — draft `test-plan.md` from exploration data |
+| Generation (Step 6) | no browser tool — hand-write the spec |
+| First execution, re-run, gate, regression | CLI `npx playwright test` / `openspec-pw gate` |
+| Repair loop (Step 9, Phase 2) | read `test-results/**/error-context.md` first; use an attached browser tool only for what the artifact does not record (console errors, failed requests, visual layout, timing); re-run with the CLI |
 
-**Rungs** — number them once and record that number: **rung 1** a Playwright MCP (`playwright-test`, or browser-only `playwright`), **rung 2** chrome-devtools (the default when no Playwright MCP is attached), **rung 3** no browser MCP (`openspec-pw explore`, CLI, `tmp/` script). `playwright-test` is opt-in (`openspec-pw init --mcp` or `openspec-pw update --mcp`) because its 90+ tool schemas load into every session; rung 3 is a first-class path, not a degradation.
+**Never write a throwaway script while any browser tool (Playwright MCP or chrome-devtools) is present** (web target; the mini-program section keeps its own exception). A script is only for reading a page — never a substitute for `npx playwright test`. When no browser tool is attached, `openspec-pw explore --file`, the CLI, and run artifacts are the fallback; a `tmp/` script is the last resort and is deleted after use.
 
-Step down only when the tool above is unavailable or failing; record the server and rung on `app-exploration.md`'s `Browser tools:` line; do not switch to escape a diagnosable failure. Enumerate the tools you actually have once before picking a rung (`/mcp` in Claude Code, the MCP settings elsewhere). With `playwright-test` the repair loop uses `test_*`; when it is absent, chrome-devtools takes the browser-facing work (it cannot run tests — the CLI does); with the browser-only `playwright` server, diagnose with `browser_*` and re-run with the CLI. **Never write a throwaway script while any browser tool (Playwright MCP or chrome-devtools) is present** (web target; the mini-program section keeps its own exception). A script is only for reading a page — never a substitute for `npx playwright test`, even when no MCP is attached. The pipeline generated by `openspec-pw init --auto-pipeline` re-runs `openspec-pw init --no-mcp` in CI: the MCP is never installed there and its status line stays out of the logs — use chrome-devtools when it is configured, otherwise the `explore`/CLI rungs.
+Record the tool used on `app-exploration.md`'s `Browser tools:` line: `playwright`, `chrome-devtools`, `openspec-pw explore`, `script`, or `none` when nothing was attached.
 
 **Context budget**: use `--reporter=line`, inspect only the routes under test, and keep traces/screenshots on disk — summarize evidence in the report instead of pasting it.
-
-**MCP tool names**: bare `browser_*` names belong to whichever Playwright MCP is connected; `test_*` / `planner_*` / `generator_*` exist only on `playwright-test`. Prefix them when your editor namespaces tools (e.g. `mcp__playwright-test__test_run`).
 
 ## Mini-program target
 
@@ -165,7 +160,7 @@ If seed fails → **HARD STOP**. Report the failing output and wait — environm
 
 **4.1. Verify BASE_URL**: navigate; HTTP 5xx → **STOP: backend error**. Read `app-knowledge.md` for known risks. Confirm the page belongs to **your app** (known element or title) — a foreign server on the port invalidates every test (false green).
 
-**4.2. Explore each route**: navigate → check console errors → snapshot DOM → screenshot. For ≥5 routes on the web target with no browser tool attached (no Playwright MCP and no chrome-devtools; see the routing table), use `openspec-pw explore --file <path-to-app-exploration.md>`. The command reads the route table, so write that file first in both modes — use the packaged `templates/app-exploration.md` as the shape. On the web target, the first fields after the title MUST be `BASE_URL:` and `Browser tools:` in change mode (`openspec/changes/<name>/specs/playwright/app-exploration.md`) — write `none (rung <n>)` when no browser tool is attached; the project-root file written in all mode may omit both, and `openspec-pw explore` then falls back to env/detection. Keep the lines when you reshape the sections, and add the missing one when an existing change-mode file lacks it. It runs sequentially; for parallel browsers use the MCP tools in the routing table.
+**4.2. Explore each route**: navigate → check console errors → snapshot DOM → screenshot. For ≥5 routes on the web target with no browser tool attached (no Playwright MCP and no chrome-devtools; see the browser-tools section), use `openspec-pw explore --file <path-to-app-exploration.md>`. The command reads the route table, so write that file first in both modes — use the packaged `templates/app-exploration.md` as the shape. On the web target, the first fields after the title MUST be `BASE_URL:` and `Browser tools:` in change mode (`openspec/changes/<name>/specs/playwright/app-exploration.md`) — write `none` when no browser tool is attached; the project-root file written in all mode may omit both, and `openspec-pw explore` then falls back to env/detection. Keep the lines when you reshape the sections, and add the missing one when an existing change-mode file lacks it. It runs sequentially; for parallel browsers use the attached browser tools.
 
 **App-level error decisions**:
 
@@ -198,7 +193,7 @@ Record findings in `app-exploration.md`. Output path:
 
 **Idempotency**: If `app-exploration.md` exists → read, verify routes, update only changed/new routes. **Route Snapshot Hash**: Navigate to sitemap.xml → hash content → if unchanged since last exploration, skip re-exploration entirely. Store hash in `app-knowledge.md` → `Exploration State`.
 
-**Session state**: `playwright-test` browser tools run in the paused test's fixture context — a fresh context with empty storage on every run. That is E2E isolation, not a config problem. For logged-in flows, use the storageState chain: `auth.setup.ts` (Step 7) writes `playwright/.auth/user.json`; `playwright.config.ts` feeds it in via `use.storageState` + `dependencies: ['setup']`. A persistent-profile login is not a valid precondition. Because every run starts fresh, never switch browser servers to carry state — a different server starts its own context. The routing table's step-down rule is about availability, not state.
+**Session state**: `playwright` browser tools run in their own context — a fresh context with empty storage on every run. That is E2E isolation, not a config problem. For logged-in flows, use the storageState chain: `auth.setup.ts` (Step 7) writes `playwright/.auth/user.json`; `playwright.config.ts` feeds it in via `use.storageState` + `dependencies: ['setup']`. A persistent-profile login is not a valid precondition. Because every run starts fresh, never switch browser servers to carry state — a different server starts its own context.
 
 **4.3. Update shared knowledge**: Extract project-level findings to `tests/playwright/app-knowledge.md`. Auto-de-duplicate by key.
 
@@ -216,10 +211,6 @@ Create `openspec/changes/<name>/specs/playwright/test-plan.md`. Inputs: specs, a
 
 **Idempotency**: If test-plan.md exists → read and supplement missing cases, never regenerate.
 
-**MCP planner tools (conditional)**: if `playwright-test` exposes `planner_setup_page` / `planner_save_plan`, drive exploration-to-plan through them; have `planner_save_plan` write the `test-plan.md` path above so exactly one plan exists. The human gate still applies.
-
-**Subagent delegation (conditional)**: if the editor supports subagents and `.claude/agents/playwright-test-planner.md` exists, you may delegate exploration-to-plan for context isolation. Pin the prompt to the inputs and output path; verify the plan covers every requirement before the gate.
-
 **⚠️ Human verification**: After creating/reading test-plan.md, **STOP** and display summary. Ask user to confirm before proceeding to Step 6.
 
 **In `--auto`**: replace that gate with `openspec-pw coverage <name> --plan <test-plan.md>`. Continue only when it exits `0`; on `1`, the missing scenarios are listed — add them to the plan and re-run. Do not continue past a red plan gate.
@@ -233,12 +224,6 @@ Create `openspec/changes/<name>/specs/playwright/test-plan.md`. Inputs: specs, a
 **Test shape**: name each test by the user behavior it proves; keep generation, download, and email as separate tests when they are separate flows — a failure should point at one behavior. For downloads and emails, assert the artifact itself, not the preview or the toast.
 
 **Spec idempotency**: if the `.spec.ts` exists, read it first; add missing requirements, update changed ones, keep passing tests (ask before deleting; in `--auto`, keep the test and note it in the report). Never regenerate wholesale. Each `test()` carries one anchor above it: `// spec: <capability>#<requirement-title-verbatim>` — the delta's exact `### Requirement:` title, no slug conversion. `openspec-pw audit` uses it to find tests whose behavior was deleted. One anchor per test; none on describes. The first segment is the capability dir under `openspec/specs/`, never the change name (`// spec: user-auth#Login timeout` ✓, `// spec: add-dark-mode#...` ✗).
-
-**MCP recording flow (conditional)**: if `playwright-test` exposes `generator_setup_page` / `generator_write_test` / `generator_read_log`, record-then-write: run each step in the real browser, let `generator_write_test` emit the spec, then review it against the per-assertion check, selector priority, and anchor rule (recorded output has no anchors — add one per test). Otherwise hand-write.
-
-**Subagent delegation (conditional)**: with subagents and your editor's Playwright agent file present (`.claude/agents/playwright-test-generator.md` for Claude Code; `--agents` ships Planner only), you may delegate generation. The prompt must carry Generation scope, Spec idempotency, the per-assertion check, selector priority, and Write scope; verify the output against them.
-
-**Installing the generator**: `npx playwright init-agents --loop <your loop>` — `claude`, `opencode`, `codex`, `copilot`, `vscode`; omitting `--loop` writes the Copilot set whatever your editor. Run it **before** `openspec-pw init`, then add the server back with `openspec-pw init --mcp` (or `update --mcp`) — init-agents rewrites `.mcp.json` wholesale. Editors with no official loop keep hand-writing; that is the default path, not a degradation. The command also emits the official healer; its use stays banned.
 
 **Page Object pattern** (read BasePage.ts first):
 ```typescript
@@ -317,9 +302,9 @@ When tests fail → **Healer** (3 phases):
 
 2-1. **Diagnose**: read failing specs + app-knowledge.md fixes; per test output TEST, ROUTE, ASSERTION, EXPECTED_BEHAVIOR, KNOWN_FIX and classify `ready-to-fix` / `needs-assertion-fix` / `needs-phase3` / `needs-more-diagnosis`. Then compare ASSERTION vs ACTUAL: selector typo, moved element, or drift is safe to fix; behavior changes, differing data, missing post-interaction elements, or requirement drift need Phase 3 (an assertion update is always a Phase 3 decision).
 
-2-2. **Selector repair**: Follow the Testing Principles selector priority. If the target element is gone, do not substitute the closest matching element — escalate unless the selector is provably stale and identifies the same element. If the `playwright-test` MCP exposes `browser_generate_locator`, use it to generate and validate the candidate against the live page before rewriting.
+2-2. **Selector repair**: Follow the Testing Principles selector priority. If the target element is gone, do not substitute the closest matching element — escalate unless the selector is provably stale and identifies the same element.
 
-2-3. **Diagnose, fix + verify**: read the failing run's `test-results/**/error-context.md` first — it holds the ARIA snapshot at the moment of failure and settles selector and text questions with no browser. Then run the repair loop from the routing table for what the artifact does not record: `test_list` → `browser_snapshot` / `browser_console_messages` / `browser_network_requests`, covering console errors, failed requests, visual layout and timing. Apply the fix → `test_debug` → `test_run` scoped to the single test file; browser-only `playwright`: diagnose with `browser_*`, re-run with `npx playwright test --grep "<test-name>"`; no Playwright MCP but chrome-devtools: read the artifact, then inspect the failing page with `navigate_page` / `take_snapshot` / console / network, and re-run with the same CLI; neither browser tool: the artifact is the whole diagnosis, then the same CLI re-run. Max 3 attempts per test, one error per round: fix one error, re-run, then the next.
+2-3. **Diagnose, fix + verify**: read the failing run's `test-results/**/error-context.md` first — it holds the ARIA snapshot at the moment of failure and settles selector and text questions with no browser. Then use the connected browser tool for what the artifact does not record: console errors, failed requests, visual layout and timing. Apply the fix → re-run with `npx playwright test --grep "<test-name>"`. No Playwright MCP but chrome-devtools: read the artifact, then inspect the failing page with chrome-devtools and re-run with the same CLI; neither browser tool: the artifact is the whole diagnosis, then the same CLI re-run. Max 3 attempts per test, one error per round: fix one error, re-run, then the next.
 
 2-4. **Log**: Append healed selector/assertion to `app-knowledge.md`. Auto-de-duplicate by Route + Old Selector (selectors) or Test + Old Assertion (assertions).
 
@@ -337,7 +322,7 @@ Wait for user input. Track escalation attempts — if 3 consecutive Phase 3 with
 
 **Healer guardrails** (non-negotiable during autonomous repair):
 - **Honest failure exit**: if the test logic is verified correct and the failure persists, the product behavior is wrong — mark the test `test.fixme()` with a comment before the failing step explaining ACTUAL vs EXPECTED behavior. During autonomous repair, **never** loosen assertions, edit expected values, or delete checks to make a failing test pass. (Updating assertions or specs remains a legitimate *human* Phase 3 decision — option (c) above.)
-- **No subagent delegation for repair**: never delegate the repair phase to the `playwright-test-healer` subagent, even when installed — its prompt allows editing assertions and expected values without asking. Repair inside this workflow runs only through Phases 1–3 above. (Delegating the Planner/Generator steps IS allowed — see Steps 5–6; you remain accountable for verifying their output against this workflow's rules.)
+- **No subagent delegation for repair**: never delegate the repair phase to an installed agent whose prompt allows editing assertions and expected values without asking. Repair inside this workflow runs only through Phases 1–3 above; you remain accountable for verifying any output against this workflow's rules.
 
 **Post-heal**: After all Phase 2 tests healed, re-run the healed test file (change mode: `npx playwright test tests/playwright/changes/<name>/<name>.spec.ts`) to confirm the suite is green before reporting.
 
@@ -349,7 +334,7 @@ Wait for user input. Track escalation attempts — if 3 consecutive Phase 3 with
 - Date `<timestamp>`
 - Mode `all` or `change (<change-name>)`
 - Base URL `<url>` — web only; the mini target has no `BASE_URL:`, write `n/a`
-- Tool: `<server> (rung <n>)` — write `none (rung <n>)` when no browser tool was attached; when the run switched rungs, list every server used and the lowest rung
+- Tool: `<server>` — write `none` when no browser tool was attached; when the run used more than one server, list each one
 
 Compile into `openspec/reports/playwright-e2e-<name>-<timestamp>.md` from Phase 1–3 output:
 - Summary table (App Bugs / Test Bugs healed / Flaky-RAFT / Escalations)
