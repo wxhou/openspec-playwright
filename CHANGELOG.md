@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Playwright test-runner MCP 改为默认不安装（90+ 工具会进入每个编辑器会话）：`init` / `update` 用 `--mcp` 显式开启，已有安装保持不变，`doctor` 与 e2e 模板给出开启提示；未安装时 e2e 工作流优先使用 chrome-devtools，未配置再回退 explore/CLI；`--no-mcp` 保留为兼容别名
 - 移除官网 CLAUDE.md 预览卡片下方的「快速开始 / GitHub」重复按钮组，保留首屏操作按钮和页脚链接
 - 官网改为 Vite + React 19 构建：`npm run build:docs` 产出 `docs/dist`，新增 `dev:docs` 与 `typecheck:docs`，`docs/src` 纳入 ESLint
 - 官网 Liquid Glass 只保留在功能层（导航、版本徽章），操作按钮与内容面板改用实色 `--surface`；hero 与工作方式区加入低频品牌色场，玻璃有可折射的内容，并支持降低透明度与增强对比偏好

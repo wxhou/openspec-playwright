@@ -93,7 +93,7 @@ npx playwright test tests/playwright/seed.spec.ts
 
 Invoke the installed command as `/openspec-e2e <change>` in every editor except DeepSeek Harness (the `openspec-e2e` skill), Codex (`$openspec-e2e <change>`) and Kimi Code (`/skill:openspec-e2e <change>`).
 
-`oh-my-pi` is an alias for `omp`, `minimax-code` for `minimax`; IDs are case-insensitive. Limit the install set with `--tools claude,cursor`, `--tools all`, or `--tools none`. Playwright MCP (the test-runner server the editor drives) is configured per project where supported; Pi and DeepSeek Harness fall back to `openspec-pw explore`.
+`oh-my-pi` is an alias for `omp`, `minimax-code` for `minimax`; IDs are case-insensitive. Limit the install set with `--tools claude,cursor`, `--tools all`, or `--tools none`. Playwright MCP (the test-runner server the editor drives) is opt-in: `--mcp` installs it for the selected editors. Without it the workflow uses chrome-devtools when configured, then falls back to `openspec-pw explore`, the CLI, and run artifacts. Pi and DeepSeek Harness fall back to `openspec-pw explore`.
 
 ## Targets
 
@@ -139,8 +139,8 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 | Command | Purpose |
 |---|---|
 | `openspec-pw -v` | Print the version. |
-| `openspec-pw init` | Install the integration and scaffold a target. |
-| `openspec-pw update` | Update the CLI and refresh generated files; your edits to tool files are kept. A project that was never initialized stops with an `init` hint. |
+| `openspec-pw init` | Install the integration and scaffold a target. `--mcp` adds the Playwright test-runner MCP. |
+| `openspec-pw update` | Update the CLI and refresh generated files; your edits to tool files are kept. A project that was never initialized stops with an `init` hint. `--mcp` installs the Playwright test-runner MCP. |
 | `openspec-pw doctor` | Check prerequisites; exits non-zero when a required check fails. `--json` for machine output. |
 | `openspec-pw mini-dev [project]` | Start the mini-program dev server for page exploration; `--path <page>` opens a page, `--open` launches the browser. |
 | `openspec-pw gate [change]` | Run every quality check: validate → lint → typecheck → test → flake → e2e. |
@@ -156,7 +156,7 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 
 `gate` exits `0` (pass), `1` (fail) or `2` (cannot decide). `--keep-going` runs all checks, `--only` / `--skip` select checks, `--coverage-min <pct>` sets the coverage threshold, `--strict-flake` fails on flakes, `--repeat N` reruns failed E2E tests, and `--ledger <path>` writes a scenario ledger.
 
-Common `init` flags: `--tools` (editors), `--no-mcp`, `--agents` (official planner agent, Claude Code), `--lang zh|en`, `--standards general|ml` (`ml` is the ML-first standards body), `--hook[=static|full]`, `--ci`, `--auto-pipeline`.
+Common `init` flags: `--tools` (editors), `--mcp` (Playwright test-runner MCP), `--agents` (official planner agent, Claude Code), `--lang zh|en`, `--standards general|ml` (`ml` is the ML-first standards body), `--hook[=static|full]`, `--ci`, `--auto-pipeline`.
 
 Target flags: `--api`, `--miniprogram`, `--with-api`, `--frontend` / `--no-frontend` (see Targets). Run `openspec-pw <command> --help` for the full list.
 

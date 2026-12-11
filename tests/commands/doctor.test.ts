@@ -872,7 +872,7 @@ describe("doctor authorization tiers", () => {
     const mcp = checks.find((c) => c.name === "test-runner-mcp-claude");
     expect(mcp?.ok).toBe(false);
     expect(mcp?.authorized).toBe(true);
-    expect(mcp?.message).toContain("run openspec-pw update");
+    expect(mcp?.message).toContain("openspec-pw update --mcp");
   });
 
   it("authorized editor with MCP installed is ok:true + authorized", async () => {

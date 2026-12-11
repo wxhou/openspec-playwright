@@ -227,6 +227,7 @@ const distExists = existsSync(distDir);
 
   it("init --help works", () => {
     const { stdout } = runCli("init --help");
+    expect(stdout).toContain("--mcp");
     expect(stdout).toContain("--no-mcp");
     expect(stdout).toContain("--ci");
     expect(stdout).toContain("--miniprogram");
@@ -258,6 +259,16 @@ const distExists = existsSync(distDir);
     for (const cmd of ["init", "update"]) {
       const { stdout } = runCli(`${cmd} --help`);
       expect(stdout).toContain("--lang");
+    }
+  });
+
+  it("init and update --help document the opt-in MCP flags", () => {
+    for (const cmd of ["init", "update"]) {
+      const { stdout } = runCli(`${cmd} --help`);
+      expect(stdout).toContain("--mcp");
+      // The compatibility alias stays accepted for generated CI pipelines.
+      expect(stdout).toContain("--no-mcp");
+      expect(stdout).not.toContain("deprecated");
     }
   });
 

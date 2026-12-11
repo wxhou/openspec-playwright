@@ -39,6 +39,7 @@ import {
   ensureTestRunnerMcp,
   isTestRunnerMcpInstalled,
   hasFrontendSignal,
+  hasTargetScaffold,
   resolveProjectTarget,
   hasApiCompanion,
   diagnoseProjectShape,
@@ -69,6 +70,7 @@ import {
   syncApiSuiteTemplates,
 } from "./api-suite-scaffold.js";
 import { syncCredentials } from "./credentials-sync.js";
+import { buildReExecArgs } from "./update-reexec.js";
 
 export { syncCredentials } from "./credentials-sync.js";
 import { fullRulesFile, wrapperHasMarkers, hasRuleFileMarkers } from "./editors/project-rules.js";
@@ -292,12 +294,8 @@ export async function update(options: UpdateOptions) {
       try {
         // Re-run with --no-cli (avoid re-updating the just-updated CLI) and
         // forward the user's other flags so the restarted process honors them
-        // too (e.g. --no-mcp must still skip the MCP phase, --lang must switch).
-        const reExecArgs = ["update", "--no-cli"];
-        if (options.mcp === false) reExecArgs.push("--no-mcp");
-        if (options.skill === false) reExecArgs.push("--no-skill");
-        if (options.lang) reExecArgs.push("--lang", options.lang);
-        execFileSync("openspec-pw", reExecArgs, {
+        // too (e.g. --mcp must still install the MCP phase, --lang must switch).
+        execFileSync("openspec-pw", buildReExecArgs(options), {
           stdio: "inherit",
           cwd: projectRoot,
         });
@@ -493,14 +491,13 @@ export async function update(options: UpdateOptions) {
     }
   }
 
-  // 2b. Install the Playwright test-runner MCP for each authorized editor
-  // (tool-owned command artifacts exist). Single project-scoped server
-  // matching the official `playwright init-agents` layout: `playwright-test`
-  // exposes both browser_* tools and the test_run/test_debug/test_list
-  // workflow tools. Frontend gate mirrors init — API-only projects don't
-  // need the browser MCP (the skip is announced, not silent). Unauthorized
-  // editors are skipped: MCP config files (e.g. .omp/mcp.json) are never
-  // created out of thin air.
+  // 2b. Playwright test-runner MCP — opt-in via --mcp. An installed server is
+  // left alone (it keeps working); a missing one is only added when the user
+  // asks, because the server exposes 90+ tools to every editor session.
+  // Frontend gate mirrors init — API-only projects don't need the browser
+  // MCP (the skip is announced, not silent). Unauthorized editors are
+  // skipped: MCP config files (e.g. .omp/mcp.json) are never created out of
+  // thin air.
   if (options.mcp !== false) {
     if (target === "api") {
       console.log(
@@ -508,7 +505,10 @@ export async function update(options: UpdateOptions) {
           "  - API target — skipping Playwright MCP (tests use the request fixture)",
         ),
       );
-    } else if (hasFrontendSignal(projectRoot) !== true) {
+    } else if (
+      hasFrontendSignal(projectRoot) !== true &&
+      !hasTargetScaffold(projectRoot)
+    ) {
       console.log(
         chalk.gray(
           "  - No frontend signal detected — skipping Playwright MCP (API tests use the request fixture)",
@@ -521,13 +521,12 @@ export async function update(options: UpdateOptions) {
       if (authorized.length === 0) {
         console.log(
           chalk.gray(
-            '  - No openspec-pw artifacts in this project — run "openspec-pw init" to set up the Playwright MCP',
+            '  - No openspec-pw artifacts in this project — run "openspec-pw init --mcp" to set up the Playwright MCP',
           ),
         );
-      } else {
+      } else if (options.mcp === true) {
         console.log(chalk.blue("\n─── Installing Playwright MCP ───"));
-        for (const adapter of getAllAdapters()) {
-          if (!hasCommandArtifacts(projectRoot, adapter)) continue;
+        for (const adapter of authorized) {
           if (isTestRunnerMcpInstalled(adapter, projectRoot)) {
             console.log(
               chalk.green(
@@ -548,6 +547,24 @@ export async function update(options: UpdateOptions) {
               chalk.gray(`    Install manually (see ${adapter.label} docs).`),
             );
           }
+        }
+      } else {
+        // Editors with no MCP client can never report installed — exclude
+        // them so a mixed selection never claims the server is missing.
+        const capable = authorized.filter((a) => a.supportsMcp !== false);
+        const missing = capable.filter(
+          (a) => !isTestRunnerMcpInstalled(a, projectRoot),
+        );
+        if (capable.length > 0 && missing.length > 0) {
+          console.log(
+            chalk.gray(
+              "  - Playwright MCP not installed (opt-in: openspec-pw update --mcp)",
+            ),
+          );
+        } else if (capable.length > 0) {
+          console.log(
+            chalk.green("  ✓ Playwright MCP already installed"),
+          );
         }
       }
     }
