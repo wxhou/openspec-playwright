@@ -206,4 +206,50 @@ describe("audit spec-anchor check (fixture)", () => {
     expect(r).toContain("Anchor uses a change name, not a capability");
     expect(r).not.toContain("Anchored to retired capability");
   });
+
+  it("fixme'd test with a complete spec-retire → zero reports", async () => {
+    writeMainSpec("coupon", ["别的 requirement"]);
+    writeTestFile("coupon", [
+      "// spec-retire: replaced by OAuth2; owner=@auth-team; remove-by=2026-06-30",
+      "// spec: coupon#优惠券七天后过期",
+      "test.fixme('expires', async ({ page }) => {});",
+    ].join("\n"));
+    await audit();
+    expect(report()).not.toContain("Anchored to removed requirement");
+  });
+
+  it("live test with a complete spec-keep → zero reports", async () => {
+    writeMainSpec("coupon", ["别的 requirement"]);
+    writeTestFile("coupon", [
+      "// spec-keep: public SDK compat; owner=@sdk-team; expires=2026-12-31",
+      "// spec: coupon#优惠券七天后过期",
+      "test('expires', async ({ page }) => {});",
+    ].join("\n"));
+    await audit();
+    expect(report()).not.toContain("Anchored to removed requirement");
+  });
+
+  it("incomplete marker still reports", async () => {
+    writeMainSpec("coupon", ["别的 requirement"]);
+    writeTestFile("coupon", [
+      "// spec-retire: replaced; owner=@auth-team",
+      "// spec: coupon#优惠券七天后过期",
+      "test.fixme('expires', async ({ page }) => {});",
+    ].join("\n"));
+    await audit();
+    const r = report();
+    expect(r).toContain("Anchored to removed requirement");
+    expect(r).toContain("Marker is incomplete");
+  });
+
+  it("contradictory live + spec-retire still reports", async () => {
+    writeMainSpec("coupon", ["别的 requirement"]);
+    writeTestFile("coupon", [
+      "// spec-retire: replaced; owner=@auth-team; remove-by=2026-06-30",
+      "// spec: coupon#优惠券七天后过期",
+      "test('expires', async ({ page }) => {});",
+    ].join("\n"));
+    await audit();
+    expect(report()).toContain("Anchored to removed requirement");
+  });
 });

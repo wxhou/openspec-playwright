@@ -1,0 +1,223 @@
+import { describe, it, expect } from "vitest";
+import {
+  directiveConflictsWithTest,
+  extractFixmeLines,
+  extractSpecAnchors,
+  extractTestDirectives,
+  findAnchoredTest,
+  normalizeEol,
+  parseDirectiveLine,
+} from "../../src/commands/spec-directives.js";
+
+const directive = (line: string, idx = 0) => {
+  const parsed = parseDirectiveLine(line, idx);
+  if (!parsed) throw new Error(`not a directive: ${line}`);
+  return parsed;
+};
+
+describe("spec anchors", () => {
+  it("extracts anchors from CRLF content with true line indices", () => {
+    const content = [
+      "// spec: coupon#优惠券七天后过期\r",
+      "test('a', async () => {});\r",
+      "",
+      "// spec: user-auth#API login returns token\r",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    expect(anchors).toEqual([
+      { capability: "coupon", requirementTitle: "优惠券七天后过期", line: 0 },
+      { capability: "user-auth", requirementTitle: "API login returns token", line: 3 },
+    ]);
+  });
+
+  it("normalizes lone CR as well as CRLF", () => {
+    expect(normalizeEol("a\r\nb\rc")).toBe("a\nb\nc");
+  });
+});
+
+describe("directive parsing", () => {
+  it("accepts `;` separators", () => {
+    const d = directive(
+      "// spec-retire: replaced by OAuth2; owner=@auth-team; remove-by=2026-06-30",
+    );
+    expect(d).toMatchObject({
+      kind: "retire",
+      reason: "replaced by OAuth2",
+      owner: "@auth-team",
+      until: "2026-06-30",
+      complete: true,
+    });
+  });
+
+  it("accepts `,` separators", () => {
+    const d = directive(
+      "// spec-keep: public SDK compat, owner=@sdk-team, expires=2026-12-31",
+    );
+    expect(d).toMatchObject({
+      kind: "keep",
+      reason: "public SDK compat",
+      owner: "@sdk-team",
+      until: "2026-12-31",
+      complete: true,
+    });
+  });
+
+  it("marks a marker incomplete when owner or date is missing", () => {
+    expect(directive("// spec-retire: x; owner=@a").complete).toBe(false);
+    expect(directive("// spec-retire: x; remove-by=2026-06-30").complete).toBe(false);
+    expect(
+      directive("// spec-retire: x; owner=@a; remove-by=06/30/2026").complete,
+    ).toBe(false);
+  });
+});
+
+describe("anchored test lookup", () => {
+  it("finds a declaration one or two lines below the anchor", () => {
+    const content = [
+      "// spec: cap#title",
+      "",
+      "test('x', async () => {});",
+      "// spec: cap#other",
+      "test.skip('y', async () => {});",
+    ].join("\n");
+    const [first, second] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, first)).toEqual({ line: 2, kind: "live" });
+    expect(findAnchoredTest(content, second)).toEqual({ line: 4, kind: "skip" });
+  });
+
+  it("finds the enclosing fixme when the anchor sits inside the body", () => {
+    const content = [
+      "test.fixme('stale', async () => {",
+      "  // spec: cap#title",
+      "});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toEqual({ line: 0, kind: "fixme" });
+  });
+
+  it("finds a body anchor after a nested test.step block", () => {
+    const content = [
+      "test('outer', async () => {",
+      "  await test.step('step', async () => {",
+      "  });",
+      "  // spec: cap#title",
+      "});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toEqual({ line: 0, kind: "live" });
+  });
+
+  it("returns null for a commented-out test", () => {
+    const content = [
+      "// spec: cap#title",
+      "// test('commented out', async () => {});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toBeNull();
+  });
+
+  it("still marks fixme block lines for the audit exemption", () => {
+    const content = [
+      "test('healthy', async () => {",
+      "});",
+      "",
+      "test.fixme('stale', async () => {",
+      "  // spec: coupon#优惠券七天后过期",
+      "});",
+    ].join("\n");
+    const fixme = extractFixmeLines(content);
+    expect(fixme.has(3)).toBe(true);
+    expect(fixme.has(5)).toBe(true);
+    expect(fixme.has(0)).toBe(false);
+  });
+});
+
+describe("directive attachment", () => {
+  const anchorAndTest = (directiveLines: string[], gap = 0) => {
+    const content = [
+      ...directiveLines,
+      "// spec: cap#title",
+      ...Array.from({ length: gap }, () => ""),
+      "test('x', async () => {});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchor);
+    if (!test) throw new Error("no anchored test");
+    return extractTestDirectives(content, anchor, test);
+  };
+
+  it("attaches a directive written above the anchor", () => {
+    const set = anchorAndTest([
+      "// spec-keep: public SDK compat; owner=@a; expires=2026-12-31",
+    ]);
+    expect(set.kind).toBe("single");
+    if (set.kind === "single") expect(set.directive.kind).toBe("keep");
+  });
+
+  it("attaches a directive written between anchor and test", () => {
+    const content = [
+      "// spec: cap#title",
+      "// spec-retire: migrating; owner=@a; remove-by=2026-06-30",
+      "test.fixme('x', async () => {});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchor);
+    if (!test) throw new Error("no anchored test");
+    const set = extractTestDirectives(content, anchor, test);
+    expect(set.kind).toBe("single");
+    if (set.kind === "single") expect(set.directive.kind).toBe("retire");
+  });
+
+  it("ignores a directive outside the 3-line window", () => {
+    const set = anchorAndTest(
+      [
+        "// spec-retire: too far; owner=@a; remove-by=2026-06-30",
+        "",
+        "",
+        "",
+        "",
+      ],
+    );
+    expect(set).toEqual({ kind: "none" });
+  });
+
+  it("reports a conflict when both marker kinds share the window", () => {
+    const set = anchorAndTest([
+      "// spec-retire: r; owner=@a; remove-by=2026-06-30",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+    ]);
+    expect(set.kind).toBe("conflict");
+  });
+
+  it("does not inherit a directive from the previous test", () => {
+    const content = [
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#one",
+      "test('one', async () => {});",
+      "// spec: cap#two",
+      "test('two', async () => {});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[1]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[1], test)).toEqual({
+      kind: "none",
+    });
+  });
+});
+
+describe("marker vs test state", () => {
+  const retire = directive("// spec-retire: r; owner=@a; remove-by=2026-06-30");
+  const keep = directive("// spec-keep: k; owner=@a; expires=2026-12-31");
+
+  it("flags a live test carrying spec-retire", () => {
+    expect(directiveConflictsWithTest(retire, { line: 2, kind: "live" })).toBe(true);
+    expect(directiveConflictsWithTest(keep, { line: 2, kind: "live" })).toBe(false);
+  });
+
+  it("flags a fixme or skip carrying spec-keep", () => {
+    expect(directiveConflictsWithTest(keep, { line: 2, kind: "fixme" })).toBe(true);
+    expect(directiveConflictsWithTest(keep, { line: 2, kind: "skip" })).toBe(true);
+    expect(directiveConflictsWithTest(retire, { line: 2, kind: "skip" })).toBe(false);
+  });
+});

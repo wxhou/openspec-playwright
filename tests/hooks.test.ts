@@ -21,13 +21,13 @@ describe("hook entry", () => {
   it("embeds the static tier and a finite timeout", () => {
     const entry = buildHookEntry("static");
     expect(entry.command).toContain("openspec-pw gate --hook");
-    expect(entry.command).toContain("--only validate,lint,typecheck,test");
+    expect(entry.command).toContain("--only validate,lint,typecheck,test,removal");
     expect(entry.timeout).toBeGreaterThan(0);
   });
 
   it("adds flake and e2e in the full tier", () => {
     const entry = buildHookEntry("full");
-    expect(entry.command).toContain("flake,e2e");
+    expect(entry.command).toContain("test,removal,flake,e2e");
     expect(entry.command).not.toContain("--repeat");
     expect(entry.timeout).toBeGreaterThan(buildHookEntry("static").timeout ?? 0);
   });
@@ -67,7 +67,7 @@ describe("mergeStopHook", () => {
       g.hooks.map((h) => h.command),
     );
     expect(commands).toContain("my-own-check");
-    expect(commands).toContain("openspec-pw gate --hook --only validate,lint,typecheck,test");
+    expect(commands).toContain("openspec-pw gate --hook --only validate,lint,typecheck,test,removal");
     expect(merged.hooks?.UserPromptSubmit).toEqual(user.hooks?.UserPromptSubmit);
     expect(merged.permissions).toEqual({ allow: ["Read"] });
   });

@@ -31,8 +31,8 @@ export type ClaudeSettings = {
 const OWN_MARKER = "openspec-pw gate";
 
 const TIER_CHECKS: Record<HookTier, string> = {
-  static: "validate,lint,typecheck,test",
-  full: "validate,lint,typecheck,test,flake,e2e",
+  static: "validate,lint,typecheck,test,removal",
+  full: "validate,lint,typecheck,test,removal,flake,e2e",
 };
 
 /** Timeout is generous but finite: a hook that never returns traps the turn. */

@@ -228,6 +228,22 @@ describe("e2e-command template: autonomous mode", () => {
     expect(template).toContain("E2E ABORTED: no specs");
     expect(template).toContain("E2E ABORTED: test data required");
     expect(template).toContain("keep the test and note it in the report");
+    // Removed requirements are the documented exception to keep-and-note.
+    expect(template).toContain(
+      "unmarked fixme or live test fails the `removal` gate",
+    );
+  });
+
+  it("handles tests anchored to removed requirements", () => {
+    expect(template).toContain(
+      'REMOVED requirements are the exception to "ask before deleting"',
+    );
+    expect(template).toContain(
+      "spec-retire: <reason>; owner=<owner>; remove-by=<YYYY-MM-DD>",
+    );
+    expect(template).toContain(
+      "spec-keep: <reason>; owner=<owner>; expires=<YYYY-MM-DD>",
+    );
   });
 
   it("passes the exploration file to the CLI in change mode", () => {

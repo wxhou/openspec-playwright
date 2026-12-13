@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `gate` 新增 `removal` 检查：change 的 `## REMOVED Requirements` 若仍有 live 锚定测试（或停用但无有效 `spec-retire`）则失败，`--only` / `--skip` 可显式控制
+- 员工规范新增「遗留与移除」规则：内部代码直接删；公开契约保留须写明兼容窗口、owner 与 remove-by；新增兼容层须带 `debt:`、删除条件与移除测试
+
+### Changed
+- 含 REMOVED 的 change 自动在 `validate` 之后运行 `removal`；无 REMOVED 的 change 检查集合不变
+- 假绿防护识别有效 `spec-retire`：带标记的新增 `test.fixme` 不再判 E2E 失败，无标记或字段不全仍失败
+- `audit` 的「锚定到已删除需求」豁免有效 `spec-retire` / `spec-keep` 标记，归档后不再误报
+- Stop hook 的 static/full 档位与 auto-pipeline agent 作业的静态 gate 加入 `removal`；已安装旧 hook 的项目需重跑 `init --hook` 才会带上该检查
+- E2E 命令模板在 REMOVED 时删除或标记锚定测试，不再适用「ask before deleting / keep and note」的例外
+
+### Docs
+- README、`--only` 帮助与官网规范预览同步 `removal` 检查与遗留/移除规则
+
 ## [0.3.134] - 2026-12-11
 
 ### Changed

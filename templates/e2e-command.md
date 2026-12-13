@@ -30,7 +30,7 @@
 > **STOP semantics**: **STOP** ends the turn — report the blocker, make no further tool calls, wait.
 > - **HARD STOP** (backend 5xx, seed failure, Phase 3 escalation, test-plan gate): report and wait.
 > - **SELF-HEAL** (only where stated, e.g. missing app-exploration): run the referenced step, then continue.
-> - **ABORT** (`--auto`): every STOP, and every question that would otherwise wait for a human, becomes `E2E ABORTED: <reason>` with a non-zero exit — never wait, never pass a blocker. Where a safe default exists (keep an existing test), take it and note the decision in the report. Reasons used here: `change name required`, `no specs`, `test data required`, `auth credentials required`.
+> - **ABORT** (`--auto`): every STOP, and every question that would otherwise wait for a human, becomes `E2E ABORTED: <reason>` with a non-zero exit — never wait, never pass a blocker. Where a safe default exists (keep an existing test), take it and note the decision in the report. The one exception is a test anchored to a requirement the change removes (`## REMOVED Requirements`): delete it, or mark it `spec-retire` / `spec-keep`; an unmarked fixme or live test fails the `removal` gate. Reasons used here: `change name required`, `no specs`, `test data required`, `auth credentials required`.
 
 **Autonomous mode (`--auto`)** — for CI; two substitutions:
 
@@ -223,7 +223,7 @@ Create `openspec/changes/<name>/specs/playwright/test-plan.md`. Inputs: specs, a
 
 **Test shape**: name each test by the user behavior it proves; keep generation, download, and email as separate tests when they are separate flows — a failure should point at one behavior. For downloads and emails, assert the artifact itself, not the preview or the toast.
 
-**Spec idempotency**: if the `.spec.ts` exists, read it first; add missing requirements, update changed ones, keep passing tests (ask before deleting; in `--auto`, keep the test and note it in the report). Never regenerate wholesale. Each `test()` carries one anchor above it: `// spec: <capability>#<requirement-title-verbatim>` — the delta's exact `### Requirement:` title, no slug conversion. `openspec-pw audit` uses it to find tests whose behavior was deleted. One anchor per test; none on describes. The first segment is the capability dir under `openspec/specs/`, never the change name (`// spec: user-auth#Login timeout` ✓, `// spec: add-dark-mode#...` ✗).
+**Spec idempotency**: if the `.spec.ts` exists, read it first; add missing requirements, update changed ones, keep passing tests (ask before deleting; in `--auto`, keep the test and note it in the report). Never regenerate wholesale. Each `test()` carries one anchor above it: `// spec: <capability>#<requirement-title-verbatim>` — the delta's exact `### Requirement:` title, no slug conversion. `openspec-pw audit` uses it to find tests whose behavior was deleted. One anchor per test; none on describes. The first segment is the capability dir under `openspec/specs/`, never the change name (`// spec: user-auth#Login timeout` ✓, `// spec: add-dark-mode#...` ✗). **REMOVED requirements are the exception to "ask before deleting"**: when the delta has `## REMOVED Requirements`, delete the anchored test, or mark it `test.fixme()` with `// spec-retire: <reason>; owner=<owner>; remove-by=<YYYY-MM-DD>`; keep it live only with `// spec-keep: <reason>; owner=<owner>; expires=<YYYY-MM-DD>`. Never leave a passing test for removed behavior, and leave the anchors of retained requirements untouched.
 
 **Page Object pattern** (read BasePage.ts first):
 ```typescript

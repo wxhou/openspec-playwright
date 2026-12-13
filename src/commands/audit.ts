@@ -14,6 +14,16 @@ import {
   resolveProjectTarget,
 } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
+import {
+  anchorIsExplicitlyHandled,
+  directiveProblem,
+  extractFixmeLines,
+  extractSpecAnchors,
+  type SpecAnchor,
+} from "./spec-directives.js";
+
+export { extractFixmeLines, extractSpecAnchors };
+export type { SpecAnchor };
 
 interface AuditResult {
   fileName: string;
@@ -237,67 +247,8 @@ export function auditExitCode(issueCount: number, gate?: boolean): number {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 // ─── Spec anchors (check 4c) ───────────────────────────────────────────────
-// Anchor format: `// spec: <capability>#<requirement-title-verbatim>`. The
-// title is the exact `### Requirement:` text from the delta spec — no slug
-// conversion, so matching against a main spec is a plain `includes`.
-
-export interface SpecAnchor {
-  capability: string;
-  requirementTitle: string;
-  /** 0-based line index of the anchor comment (directly usable for adjacency). */
-  line: number;
-}
-
-const ANCHOR_RE = /^\/\/\s*spec:\s*([^#\n]+)#(.+)$/;
-
 /** Shared-file exclusion set (SHARED_FILE_NAMES) as a local Set for helpers. */
 const SHARED_FILES_LOCAL = new Set(SHARED_FILE_NAMES);
-
-/** Extract every `// spec: <cap>#<title>` line from a spec file's content. */
-export function extractSpecAnchors(content: string): SpecAnchor[] {
-  const anchors: SpecAnchor[] = [];
-  content.split("\n").forEach((line, idx) => {
-    const m = ANCHOR_RE.exec(line.trim());
-    if (m) {
-      anchors.push({
-        capability: m[1].trim(),
-        requirementTitle: m[2].trim(),
-        line: idx,
-      });
-    }
-  });
-  return anchors;
-}
-
-/**
- * Indices of content lines that belong to a `test.fixme(...)` block. A fixme
- * test is a declared "known-stale, kept on purpose" — anchor checks skip it
- * (reporting it would be noise and push users toward deleting the anchor to
- * silence the report). Line-level regex, same style as the flake scanner.
- */
-export function extractFixmeLines(content: string): Set<number> {
-  const lines = content.split("\n");
-  const fixme = new Set<number>();
-  lines.forEach((line, idx) => {
-    if (/test\.fixme\s*\(/.test(line)) {
-      // The fixme title string ends the declaration; the test body spans
-      // until the matching close. Line-level approximation: the same line
-      // plus the block that follows until a line starting with `});` at the
-      // test's indentation. Cheap superset: mark the anchor candidates that
-      // lie within [line, next `});` line].
-      let end = idx;
-      for (let j = idx + 1; j < lines.length; j++) {
-        if (/^\s*\}\);/.test(lines[j])) {
-          end = j;
-          break;
-        }
-        if (j === lines.length - 1) end = j;
-      }
-      for (let k = idx; k <= end; k++) fixme.add(k);
-    }
-  });
-  return fixme;
-}
 
 /** Whether a `// spec:` anchor at line index `line` is exempt (inside a fixme block). */
 function anchorIsFixmeExempt(fixmeLines: Set<number>, line: number): boolean {
@@ -332,9 +283,21 @@ export function auditAnchorsCore(
     readArchivedDeltas: (capability: string) => Array<{ change: string; content: string }>;
     /** Active + archived change dir names, for detecting change-name anchors. */
     changeDirNames: string[];
+    /**
+     * Whether an anchor is explicitly retired/kept. Defaults to the shared
+     * spec-directives judgment; injectable so the pure core stays testable.
+     */
+    isExplicitlyHandled?: (content: string, anchor: SpecAnchor) => boolean;
   },
 ): AnchorAuditOutput {
-  const { testsDir, specFiles, readMainSpec, readArchivedDeltas, changeDirNames } = input;
+  const {
+    testsDir,
+    specFiles,
+    readMainSpec,
+    readArchivedDeltas,
+    changeDirNames,
+    isExplicitlyHandled = anchorIsExplicitlyHandled,
+  } = input;
   const results: AuditResult[] = [];
   const unanchoredByDir = new Map<string, number>();
   // POSIX-normalize paths so reports and dir derivation are identical on
@@ -403,16 +366,20 @@ export function auditAnchorsCore(
         continue;
       }
       if (!mainSpec.includes(anchor.requirementTitle)) {
+        // An explicit retire/keep marker is a decision, not an oversight.
+        if (isExplicitlyHandled(content, anchor)) continue;
         const archived = readArchivedDeltas(anchor.capability);
         const culprit = archived.find((d) =>
           d.content.includes(`### Requirement: ${anchor.requirementTitle}`),
         );
+        const problem = directiveProblem(content, anchor);
+        const note = problem ? ` ${problem}` : "";
         results.push({
           fileName: relPath,
           issue: "Anchored to removed requirement",
           detail: culprit
-            ? `Requirement "${anchor.requirementTitle}" is gone from the main spec — removed by archived change \`${culprit.change}\`. Test is a retire candidate (delete, fixme with reason, or keep if the behavior lives on).`
-            : `Requirement "${anchor.requirementTitle}" is gone from the main spec. Test is a retire candidate (delete, fixme with reason, or keep if the behavior lives on).`,
+            ? `Requirement "${anchor.requirementTitle}" is gone from the main spec — removed by archived change \`${culprit.change}\`. Test is a retire candidate (delete, fixme with reason, or keep if the behavior lives on).${note}`
+            : `Requirement "${anchor.requirementTitle}" is gone from the main spec. Test is a retire candidate (delete, fixme with reason, or keep if the behavior lives on).${note}`,
         });
       }
     }

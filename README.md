@@ -147,7 +147,7 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 | `openspec-pw update` | Update the CLI and refresh generated files; your edits to tool files are kept. A project that was never initialized stops with an `init` hint. |
 | `openspec-pw doctor` | Check prerequisites; exits non-zero when a required check fails. `--json` for machine output. |
 | `openspec-pw mini-dev [project]` | Start the mini-program dev server for page exploration; `--path <page>` opens a page, `--open` launches the browser. |
-| `openspec-pw gate [change]` | Run every quality check: validate → lint → typecheck → test → flake → e2e. |
+| `openspec-pw gate [change]` | Run every quality check: validate → lint → typecheck → test → flake → e2e. A change with `## REMOVED Requirements` also runs `removal` after validate. |
 | `openspec-pw add api` | Add a browserless API suite to an existing Web project. |
 | `openspec-pw coverage <change>` | Report spec–test coverage. `--fail-under <pct>` sets a threshold; `--plan <file>` checks a test plan; `--require-mapped` makes it a deterministic gate. |
 | `openspec-pw report [change]` | Print a read-only spec → scenario → test traceability matrix; prompts for a change when omitted. `--json` emits structured data; `--out <path>` writes inside the project; `--ledger` / `--report` supply evidence; `--force` overwrites an existing output. |
@@ -158,7 +158,7 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 | `openspec-pw remove` | Remove tool-owned files; `--all` scans the home directory, `--yes` skips confirmation. |
 | `openspec-pw install --claude` | Print or run the official Claude Code installer; `--run` executes it, `--verify` checks an existing install. |
 
-`gate` exits `0` (pass), `1` (fail) or `2` (cannot decide). `--keep-going` runs all checks, `--only` / `--skip` select checks, `--coverage-min <pct>` sets the coverage threshold, `--strict-flake` fails on flakes, `--repeat N` reruns failed E2E tests, and `--ledger <path>` writes a scenario ledger.
+`gate` exits `0` (pass), `1` (fail) or `2` (cannot decide). `--keep-going` runs all checks, `--only` / `--skip` select checks, `--coverage-min <pct>` sets the coverage threshold, `--strict-flake` fails on flakes, `--repeat N` reruns failed E2E tests, and `--ledger <path>` writes a scenario ledger. `removal` fails when a test anchored to a removed requirement is still live (or disabled without a reason); retire or keep it with `spec-retire` / `spec-keep`.
 
 Common `init` flags: `--tools` (editors), `--lang zh|en`, `--standards general|ml` (`ml` is the ML-first standards body), `--hook[=static|full]`, `--ci`, `--auto-pipeline`. `--no-mcp` is accepted as a silent compatibility alias (MCP is user-managed).
 
@@ -166,7 +166,7 @@ Target flags: `--api`, `--miniprogram`, `--with-api`, `--frontend` / `--no-front
 
 **CI.** `init --ci` writes a GitHub Actions workflow; `--auto-pipeline` adds the headless agent workflow (started by the `openspec:auto` label or a manual dispatch), which needs the `ANTHROPIC_API_KEY` secret (plus the E2E auth secrets for authenticated apps).
 
-**Hooks and lint.** `--hook[=static|full]` installs a Claude Code Stop hook that runs `gate` and blocks the agent on failure. `--lint-config` adds an ESLint/ruff config for the swallow-error checklist. The installed `lint-guidelines.md` also covers JavaScript/TypeScript, Python, Rust, Go and Java rules; `doctor` points to them when it detects those projects, while configuration stays project-owned.
+**Hooks and lint.** `--hook[=static|full]` installs a Claude Code Stop hook that runs `gate` and blocks the agent on failure. Re-run `init --hook` after upgrading to pick up new checks (e.g. `removal`). `--lint-config` adds an ESLint/ruff config for the swallow-error checklist. The installed `lint-guidelines.md` also covers JavaScript/TypeScript, Python, Rust, Go and Java rules; `doctor` points to them when it detects those projects, while configuration stays project-owned.
 
 **Reference.** The [project site](https://openspec-playwright.pages.dev/) covers features and workflows; [`docs/llms.txt`](https://github.com/wxhou/openspec-playwright/blob/main/docs/llms.txt) is a compact index; [`CHANGELOG.md`](https://github.com/wxhou/openspec-playwright/blob/main/CHANGELOG.md) records behavior changes.
 

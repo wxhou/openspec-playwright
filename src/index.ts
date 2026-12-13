@@ -403,7 +403,7 @@ program
   )
   .option(
     "--only <checks>",
-    "Comma-separated checks to run (validate,lint,typecheck,test,flake,e2e,coverage,audit)",
+    "Comma-separated checks to run (validate,lint,typecheck,test,flake,e2e,coverage,audit,removal)",
   )
   .option("--skip <checks>", "Comma-separated checks to skip")
   .option(
