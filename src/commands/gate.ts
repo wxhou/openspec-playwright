@@ -1018,10 +1018,7 @@ function resolveChange(
   }
 }
 
-// `openspec/` is usually gitignored, so creating or deleting a change does not
-// move the git fingerprint. Mixing the change scope into the cache entry stops
-// a pass computed while change-scoped checks were skipped (or for another
-// change) from being replayed for a change the gate never assessed.
+// `openspec/` is gitignored, so the cache key carries the change scope to avoid replaying a skipped pass.
 function hookChangeKey(
   exec: Executor,
   cwd: string,
@@ -1346,9 +1343,8 @@ export async function gate(
 
   // False-green guards. Both are deterministic; neither consults a model.
   // The "scenarios but no tests" rule only applies where E2E is actually set
-  // up — otherwise a backend-only project would be permanently red. With no
-  // resolved change there is no delta spec to compare against; the e2e result
-  // stays skipped with its "change unresolved" reason.
+  // up — otherwise a backend-only project would be permanently red.
+  // With no resolved change there is no delta spec, so e2e stays skipped.
   if (selected.checks.includes("e2e") && change.length > 0) {
     const changeDir = join(cwd, "openspec", "changes", change);
     const scenarios = existsSync(changeDir) ? countScenarios(changeDir) : 0;

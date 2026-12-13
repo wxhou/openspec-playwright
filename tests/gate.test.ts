@@ -687,8 +687,7 @@ describe("stop-hook change scope", () => {
   });
 
   it("skips e2e when no change is active instead of blocking", async () => {
-    // No suite spec files, so the "no scenarios" guard would otherwise rewrite
-    // the e2e result and erase the unresolved-change reason.
+    // No suite specs, so the "no scenarios" guard would erase the skip reason.
     rmSync(join(root, "tests/playwright/changes/demo"), { recursive: true, force: true });
     const exec = makeExec({ "openspec list": CHANGES([]) });
     const lines = capture();
