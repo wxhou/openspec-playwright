@@ -406,6 +406,25 @@ describe("runRemovalCheck", () => {
     expect(summary).toContain("public SDK compatibility");
   });
 
+  it("finds a removed requirement in a stacked anchor group", () => {
+    writeDelta("coupon", ["B"]);
+    writeTest(
+      "tests/playwright/changes/demo/coupon.spec.ts",
+      [
+        "// spec: coupon#A",
+        "// spec: coupon#B",
+        "// spec: coupon#C",
+        "test('covers three requirements', async ({ page }) => {});",
+      ].join("\n"),
+    );
+    const result = runRemovalCheck({ projectRoot: root, change: "demo" });
+    expect(result.status).toBe("fail");
+    if (result.status !== "fail") return;
+    expect(result.findings).toEqual([
+      expect.objectContaining({ requirement: "B", line: 4, reason: "live-unmarked" }),
+    ]);
+  });
+
   it("does not duplicate a finding for a repeated anchor", () => {
     writeDelta("coupon", ["A"]);
     writeTest(

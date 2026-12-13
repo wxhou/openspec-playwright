@@ -125,21 +125,24 @@ function testKindOf(modifier: string | undefined): TestKind {
 }
 
 /**
- * The test a `// spec:` anchor belongs to: a declaration 1–2 lines below it
- * (the template contract), or the enclosing block when the anchor was written
- * inside the body. `null` means the anchor points at no test — a commented-out
- * or absent test does not block.
+ * The test a `// spec:` anchor belongs to: a declaration below it, possibly
+ * under other stacked anchors (one test can prove several requirements), or
+ * the enclosing block when the anchor was written inside the body. `null`
+ * means the anchor points at no test — a commented-out or absent test does
+ * not block.
  */
 export function findAnchoredTest(
   rawContent: string,
   anchor: SpecAnchor,
 ): AnchoredTest | null {
   const lines = normalizeEol(rawContent).split("\n");
-  for (const offset of [1, 2]) {
-    const idx = anchor.line + offset;
-    if (idx >= lines.length) break;
+  for (let idx = anchor.line + 1; idx < lines.length; idx++) {
     const m = TEST_DECL_RE.exec(lines[idx]);
     if (m) return { line: idx, kind: testKindOf(m[1]) };
+    const trimmed = lines[idx].trim();
+    if (trimmed !== "" && !ANCHOR_RE.test(trimmed) && !DIRECTIVE_RE.test(trimmed)) {
+      break;
+    }
   }
   for (let i = anchor.line; i >= 0; i--) {
     const m = TEST_DECL_RE.exec(lines[i]);

@@ -85,6 +85,32 @@ describe("anchored test lookup", () => {
     expect(findAnchoredTest(content, second)).toEqual({ line: 4, kind: "skip" });
   });
 
+  it("resolves every anchor in a stacked group to the same test", () => {
+    const content = [
+      "test.describe('group', () => {",
+      "  // spec: cap#one",
+      "  // spec: cap#two",
+      "  // spec: cap#three",
+      "  test('x', async () => {});",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    expect(anchors).toHaveLength(3);
+    for (const anchor of anchors) {
+      expect(findAnchoredTest(content, anchor)).toEqual({ line: 4, kind: "live" });
+    }
+  });
+
+  it("does not skip over a commented-out test to the next one", () => {
+    const content = [
+      "// spec: cap#title",
+      "// test('commented out', async () => {});",
+      "test('live', async () => {});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toBeNull();
+  });
+
   it("finds the enclosing fixme when the anchor sits inside the body", () => {
     const content = [
       "test.fixme('stale', async () => {",
