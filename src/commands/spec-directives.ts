@@ -91,21 +91,53 @@ export function extractFixmeLines(rawContent: string): Set<number> {
   return fixme;
 }
 
-/** A declaration whose `{}` body and call both close on the same line. */
-const ONE_LINE_TEST_RE = /\}\s*\)\s*;?\s*(?:\/\/.*)?$/;
+const CALL_END_RE = /\)\s*;?\s*(?:\/\/.*)?$/;
+
+/** True when the declaration's body and call both close on the same line. */
+function isOneLineDeclaration(line: string): boolean {
+  if (!CALL_END_RE.test(line)) return false;
+  const code = line
+    .replace(/(['"`])(?:\\.|(?!\1)[\s\S])*?\1/g, "")
+    .replace(/\/\/.*$/, "");
+  const opens = code.match(/\{/g)?.length ?? 0;
+  const closes = code.match(/\}/g)?.length ?? 0;
+  return opens === closes;
+}
+
+function previousMeaningfulLine(lines: string[], from: number): string {
+  for (let i = from - 1; i >= 0; i--) {
+    if (lines[i].trim() !== "") return lines[i];
+  }
+  return "";
+}
+
+/** Whether line `j` closes a block declared at `indent`. */
+function closesBlock(lines: string[], j: number, indent: number): boolean {
+  const line = lines[j];
+  const lead = line.match(/^\s*/)?.[0].length ?? 0;
+  if (lead > indent) return false;
+  const trimmed = line.trim();
+  if (trimmed.startsWith("}")) return CALL_END_RE.test(line);
+  // Multi-line call shape: `test.skip(` … `      }` then `    );`.
+  return (
+    trimmed.startsWith(")") &&
+    CALL_END_RE.test(line) &&
+    previousMeaningfulLine(lines, j).trimEnd().endsWith("}")
+  );
+}
 
 /**
  * Last line of a test block starting at `start`. A one-line declaration ends
- * on its own line; otherwise the first `});` at (or above) the declaration's
- * indentation closes it — a nested `test.step` close is indented deeper and
- * must not swallow the rest of the body.
+ * on its own line; otherwise the first closing `}`/`)` at (or above) the
+ * declaration's indentation closes it — `});`, `})`, Playwright's
+ * `}, 10_000);` and a multi-line call's `);` — while a nested `test.step`
+ * close indented deeper must not swallow the body.
  */
 function blockEnd(lines: string[], start: number): number {
-  if (ONE_LINE_TEST_RE.test(lines[start])) return start;
+  if (isOneLineDeclaration(lines[start])) return start;
   const indent = lines[start].match(/^\s*/)?.[0].length ?? 0;
-  const closeRe = new RegExp(`^\\s{0,${indent}}\\}\\);`);
   for (let j = start + 1; j < lines.length; j++) {
-    if (closeRe.test(lines[j])) return j;
+    if (closesBlock(lines, j, indent)) return j;
   }
   return lines.length - 1;
 }
@@ -136,22 +168,34 @@ export function findAnchoredTest(
   anchor: SpecAnchor,
 ): AnchoredTest | null {
   const lines = normalizeEol(rawContent).split("\n");
+  // An anchor inside a test body belongs to that test, even when the body
+  // later calls test.skip()/test.fixme() as annotations — those calls match
+  // the declaration shape but are not tests of their own.
+  let enclosing: AnchoredTest | null = null;
+  let enclosingEnd = -1;
+  for (let i = anchor.line; i >= 0; i--) {
+    const m = TEST_DECL_RE.exec(lines[i]);
+    if (!m) continue;
+    const end = blockEnd(lines, i);
+    if (end >= anchor.line) {
+      enclosing = { line: i, kind: testKindOf(m[1]) };
+      enclosingEnd = end;
+      break;
+    }
+  }
   for (let idx = anchor.line + 1; idx < lines.length; idx++) {
+    const inBody = idx <= enclosingEnd;
     const m = TEST_DECL_RE.exec(lines[idx]);
-    if (m) return { line: idx, kind: testKindOf(m[1]) };
+    if (m) {
+      if (!inBody) return { line: idx, kind: testKindOf(m[1]) };
+      continue;
+    }
     const trimmed = lines[idx].trim();
     if (trimmed !== "" && !ANCHOR_RE.test(trimmed) && !DIRECTIVE_RE.test(trimmed)) {
       break;
     }
   }
-  for (let i = anchor.line; i >= 0; i--) {
-    const m = TEST_DECL_RE.exec(lines[i]);
-    if (!m) continue;
-    if (blockEnd(lines, i) >= anchor.line) {
-      return { line: i, kind: testKindOf(m[1]) };
-    }
-  }
-  return null;
+  return enclosing;
 }
 
 /** Parse one directive comment line, or `null` when the line is not one. */

@@ -238,6 +238,29 @@ describe("runRemovalCheck", () => {
     ]);
   });
 
+  it("reads a marker after a preceding test with a timeout argument", () => {
+    writeDelta("coupon", ["优惠券七天后过期"]);
+    writeTest(
+      "tests/playwright/changes/demo/coupon.spec.ts",
+      [
+        "test('slow', async ({ page }) => {",
+        "  await page.goto('/');",
+        "}, 10_000);",
+        "// spec-keep: public SDK compatibility; owner=@sdk-team; expires=2026-12-31",
+        "// spec: coupon#优惠券七天后过期",
+        "test('expires', async ({ page }) => {",
+        "  await page.goto('/coupons');",
+        "});",
+      ].join("\n"),
+    );
+    const result = runRemovalCheck({ projectRoot: root, change: "demo" });
+    expect(result.status).toBe("pass");
+    if (result.status !== "pass") return;
+    expect(result.kept).toEqual([
+      expect.objectContaining({ requirement: "优惠券七天后过期", line: 6 }),
+    ]);
+  });
+
   it("reads a marker after a one-line test with a trailing comment", () => {
     writeDelta("coupon", ["优惠券七天后过期"]);
     writeTest(

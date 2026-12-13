@@ -111,6 +111,94 @@ describe("anchored test lookup", () => {
     expect(findAnchoredTest(content, anchor)).toBeNull();
   });
 
+  it("resolves an anchor inside a body above an in-body test.skip call", () => {
+    const content = [
+      "test('real', async () => {",
+      "  // spec: cap#title",
+      "  test.skip(true, 'not in this browser');",
+      "});",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toEqual({ line: 0, kind: "live" });
+  });
+
+  it("finds the close of a semi-less multi-line test", () => {
+    const content = [
+      "test('one', async () => {",
+      "  await page.goto('/')",
+      "})",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#two",
+      "test('two', async () => {",
+      "})",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[0], test).kind).toBe("single");
+  });
+
+  it("finds the close and marker after a test with a timeout argument", () => {
+    const content = [
+      "test('slow', async () => {",
+      "  await page.goto('/');",
+      "}, 10_000);",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#slow",
+      "test('kept', async () => {",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[0], test).kind).toBe("single");
+  });
+
+  it("treats a one-line test with a timeout argument as self-contained", () => {
+    const content = [
+      "test('one', async () => {}, 10_000);",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#two",
+      "test('two', async () => {",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[0], test).kind).toBe("single");
+  });
+
+  it("finds the close of a multi-line test.skip call", () => {
+    const content = [
+      "test.skip(",
+      "  'multi',",
+      "  async () => {",
+      "  }",
+      ");",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#next",
+      "test('next', async () => {",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[0], test).kind).toBe("single");
+  });
+
+  it("finds an anchor inside a multi-line test.skip body", () => {
+    const content = [
+      "test.skip(",
+      "  'multi',",
+      "  async () => {",
+      "    // spec: cap#title",
+      "  }",
+      ");",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toEqual({ line: 0, kind: "skip" });
+  });
+
   it("finds the enclosing fixme when the anchor sits inside the body", () => {
     const content = [
       "test.fixme('stale', async () => {",
