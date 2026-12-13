@@ -53,6 +53,14 @@ import {
   hasApiCompanion,
 } from "../shared/index.js";
 import { planE2eSuites, type E2ePlanSet } from "./gate-suites.js";
+import { collectChangedFiles, collectNewFixmes } from "./gate-fixmes.js";
+import {
+  removalCheckResult,
+  runRemovalCheck,
+  shouldRunRemoval,
+} from "./gate-removal.js";
+
+export { collectChangedFiles, collectNewFixmes };
 
 // ─── Types ───────────────────────────────────────────────────────────────
 
@@ -64,7 +72,8 @@ export type CheckName =
   | "flake"
   | "e2e"
   | "coverage"
-  | "audit";
+  | "audit"
+  | "removal";
 
 export type CheckStatus = "pass" | "fail" | "skipped" | "error";
 export type Verdict = "pass" | "fail" | "inconclusive";
@@ -161,7 +170,7 @@ export const DEFAULT_CHECKS: CheckName[] = [
  * Valid names that are not run by default: their thresholds are project
  * specific, so they join the gate only when asked for explicitly.
  */
-export const OPTIONAL_CHECKS: CheckName[] = ["coverage", "audit"];
+export const OPTIONAL_CHECKS: CheckName[] = ["coverage", "audit", "removal"];
 
 export const ALL_CHECKS: CheckName[] = [...DEFAULT_CHECKS, ...OPTIONAL_CHECKS];
 
@@ -173,6 +182,7 @@ const CHECK_NEEDS_CHANGE = new Set<CheckName>([
   "validate",
   "e2e",
   "coverage",
+  "removal",
 ]);
 
 const TIMEOUTS: Record<CheckName, number> = {
@@ -184,6 +194,7 @@ const TIMEOUTS: Record<CheckName, number> = {
   e2e: 600_000,
   coverage: 60_000,
   audit: 120_000,
+  removal: 30_000,
 };
 
 /** Config files whose loosening turns a check green without improving code. */
@@ -415,7 +426,7 @@ export function touchedMainSpecs(cwd: string, change: string): string[] {
 }
 
 function planFor(
-  name: Exclude<CheckName, "e2e">,
+  name: Exclude<CheckName, "e2e" | "removal">,
   ctx: {
     projectRoot: string;
     change: string;
@@ -962,78 +973,6 @@ function runE2eSuites(
   return { ...combined, runs: toLedgerRuns(parts) };
 }
 
-/** Changed files under `HEAD`, with numstat. Untracked files count as all-added. */
-export function collectChangedFiles(
-  exec: Executor,
-  cwd: string,
-): Array<{ path: string; added: number; removed: number }> {
-  const out: Array<{ path: string; added: number; removed: number }> = [];
-  const diff = exec("git", ["diff", "--numstat", "HEAD"], { cwd, timeoutMs: 30_000 });
-  if (diff.exitCode === 0) {
-    for (const line of diff.stdout.split("\n")) {
-      const [added, removed, path] = line.split("\t");
-      if (!path) continue;
-      out.push({
-        path,
-        added: Number.parseInt(added, 10) || 0,
-        removed: Number.parseInt(removed, 10) || 0,
-      });
-    }
-  }
-  const untracked = exec("git", ["ls-files", "--others", "--exclude-standard"], {
-    cwd,
-    timeoutMs: 30_000,
-  });
-  if (untracked.exitCode === 0) {
-    for (const path of untracked.stdout.split("\n").map((l) => l.trim()).filter(Boolean)) {
-      out.push({ path, added: 1, removed: 0 });
-    }
-  }
-  return out;
-}
-
-/** New `test.fixme(` lines introduced by this change, as `path:line`. */
-export function collectNewFixmes(
-  exec: Executor,
-  cwd: string,
-  changed: Array<{ path: string }>,
-): string[] {
-  const found: string[] = [];
-  const diff = exec("git", ["diff", "-U0", "HEAD", "--", "*.ts"], { cwd, timeoutMs: 30_000 });
-  let currentPath = "";
-  let currentLine = 0;
-  if (diff.exitCode === 0) {
-    for (const raw of diff.stdout.split("\n")) {
-      if (raw.startsWith("+++ b/")) {
-        currentPath = raw.slice(6);
-        continue;
-      }
-      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(raw);
-      if (hunk) {
-        currentLine = Number.parseInt(hunk[1], 10);
-        continue;
-      }
-      if (raw.startsWith("+") && !raw.startsWith("+++")) {
-        if (raw.includes("test.fixme(")) found.push(`${currentPath}:${currentLine}`);
-        currentLine++;
-      }
-    }
-  }
-  // Untracked test files are not in the diff; scan them whole.
-  for (const file of changed) {
-    if (!/\.spec\.ts$/.test(file.path)) continue;
-    if (found.some((f) => f.startsWith(file.path))) continue;
-    const full = join(cwd, file.path);
-    if (!existsSync(full)) continue;
-    readFileSync(full, "utf-8")
-      .split("\n")
-      .forEach((line, idx) => {
-        if (line.includes("test.fixme(")) found.push(`${file.path}:${idx + 1}`);
-      });
-  }
-  return found;
-}
-
 function resolveChange(
   exec: Executor,
   cwd: string,
@@ -1299,6 +1238,23 @@ export async function gate(
     change = resolved.change;
   }
 
+  // A change that removes requirements gets the removal closure unless the
+  // caller chose the check list explicitly. `--skip removal` must win too:
+  // insertion after selection would otherwise re-add a skipped check.
+  const skipList = (options.skip ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (
+    options.only === undefined &&
+    !skipList.includes("removal") &&
+    change.length > 0 &&
+    shouldRunRemoval(cwd, change)
+  ) {
+    const validateIdx = selected.checks.indexOf("validate");
+    selected.checks.splice(validateIdx >= 0 ? validateIdx + 1 : 0, 0, "removal");
+  }
+
   const scripts = readScripts(cwd);
   const companion = hasApiCompanion(cwd);
   const results: CheckResult[] = [];
@@ -1338,6 +1294,8 @@ export async function gate(
       // Ledger-only runs must not add a flake artifact path the report never had.
       flakeRunDir = repeatCount > 0 ? ran.runDir : undefined;
       ledgerRuns = ran.runs;
+    } else if (name === "removal") {
+      result = removalCheckResult(change, runRemovalCheck({ projectRoot: cwd, change }), err, asJson);
     } else {
       const plan = planFor(name, {
         projectRoot: cwd,

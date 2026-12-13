@@ -1167,3 +1167,168 @@ describe("countScenarios", () => {
     expect(countScenarios(join(root, "openspec/changes/demo"))).toBe(2);
   });
 });
+
+describe("removal check", () => {
+  const removedFixture = () => {
+    write(
+      "openspec/changes/demo/specs/demo/spec.md",
+      "## REMOVED Requirements\n\n### Requirement: x\n",
+    );
+    write(
+      "tests/playwright/changes/demo/demo.spec.ts",
+      ["// spec: demo#x", "test('one', async () => {});"].join("\n"),
+    );
+  };
+
+  it("is a legal --only name and fails a live unmarked test", async () => {
+    removedFixture();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true, only: "removal" },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(1);
+    expect(lines.lines).toHaveLength(1);
+    const report = JSON.parse(lines.lines[0]);
+    expect(report.checks).toEqual([
+      expect.objectContaining({
+        name: "removal",
+        status: "fail",
+        exitCode: 1,
+        reason: expect.stringContaining("demo.spec.ts:2"),
+      }),
+    ]);
+    expect(DEFAULT_CHECKS).not.toContain("removal");
+    expect(ALL_CHECKS).toContain("removal");
+  });
+
+  it("skips with --only removal when the change has no REMOVED section", async () => {
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true, only: "removal" },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(0);
+    expect(JSON.parse(lines.lines[0]).checks[0]).toMatchObject({
+      name: "removal",
+      status: "skipped",
+    });
+  });
+
+  it("does not insert removal when the delta has no REMOVED section", async () => {
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(0);
+    const report = JSON.parse(lines.lines[0]);
+    expect(report.checks.map((c: { name: string }) => c.name)).toEqual(
+      DEFAULT_CHECKS,
+    );
+  });
+
+  it("inserts removal after validate when the delta removes a requirement", async () => {
+    removedFixture();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(1);
+    const report = JSON.parse(lines.lines[0]);
+    expect(report.checks.map((c: { name: string }) => c.name)).toEqual([
+      "validate",
+      "removal",
+    ]);
+  });
+
+  it("does not insert removal with an explicit --only", async () => {
+    removedFixture();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true, only: "lint" },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(0);
+    expect(
+      JSON.parse(lines.lines[0]).checks.map((c: { name: string }) => c.name),
+    ).toEqual(["lint"]);
+  });
+
+  it("does not re-add a skipped removal", async () => {
+    removedFixture();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true, skip: "removal" },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(0);
+    const names = JSON.parse(lines.lines[0]).checks.map(
+      (c: { name: string }) => c.name,
+    );
+    expect(names).not.toContain("removal");
+  });
+
+  it("returns 2 when the delta spec is malformed", async () => {
+    write("openspec/changes/demo/specs/spec.md", "## REMOVED Requirements\n");
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true, only: "removal" },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(2);
+    expect(JSON.parse(lines.lines[0]).checks[0]).toMatchObject({
+      name: "removal",
+      status: "error",
+    });
+  });
+
+  it("inserts removal and surfaces the parse error on the default path", async () => {
+    write("openspec/changes/demo/specs/spec.md", "## REMOVED Requirements\n");
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { json: true },
+      { cwd: root, exec: makeExec(), out: lines.out },
+    );
+    expect(code).toBe(2);
+    const report = JSON.parse(lines.lines[0]);
+    expect(report.checks.map((c: { name: string }) => c.name)).toEqual([
+      "validate",
+      "removal",
+    ]);
+    expect(report.checks[1]).toMatchObject({
+      name: "removal",
+      status: "error",
+    });
+  });
+
+  it("prints the full failure block to stderr in human mode", async () => {
+    removedFixture();
+    const out = capture();
+    const errs: string[] = [];
+    const code = await gate(
+      "demo",
+      { only: "removal" },
+      {
+        cwd: root,
+        exec: makeExec(),
+        out: out.out,
+        err: (line) => errs.push(line),
+      },
+    );
+    expect(code).toBe(1);
+    expect(errs.join("\n")).toContain("Choose one:");
+    expect(errs.join("\n")).toContain("spec-retire");
+    expect(out.lines.join("\n")).not.toContain("Choose one:");
+    expect(out.lines.join("\n")).toContain("removal");
+  });
+});

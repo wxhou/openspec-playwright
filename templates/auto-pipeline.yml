@@ -217,7 +217,7 @@ jobs:
       - name: Gate (static)
         env:
           CHANGE: ${{ steps.resolve.outputs.change }}
-        run: openspec-pw gate "$CHANGE" --only validate,lint,typecheck,test,flake --keep-going
+        run: openspec-pw gate "$CHANGE" --only validate,lint,typecheck,test,removal,flake --keep-going
 
       - name: Generate E2E tests
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.e2e != false }}

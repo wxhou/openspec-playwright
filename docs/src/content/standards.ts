@@ -25,7 +25,8 @@ export const CLAUDE_MD_ZH = `# 项目规范
   - 基线安全实践（参数化查询、输出编码、CSRF 防护）本就应存在，无须额外论证
 - 新增或改写的界面不写冗余文案：只保留用户明确要求或信息/操作必需的部分——不写用户未要求的介绍性/营销性文案（次级标签、副标题、逐项说明、slogan 等）；改动范围内任何文案删后信息/操作仍完整即冗余，删（用户明确要求的除外）；能用既有布局/层级消解的不加文案，不为省文案新增或重排布局元素（信息/操作必需文本与无障碍基础除外）
 - 🟡 简化有边界，永不简化掉：信任边界的输入校验、防数据丢失的错误处理、安全措施、无障碍基础、用户明确要求的东西；有已知天花板的取舍（全局锁、O(n²)、朴素启发式）用 \`debt:\` 注释写明升级触发条件、天花板和升级路径——debt 只属性能取舍，不豁免性能节的 🔴 与正确性/安全措施
-- 🔴 过时的直接删（过时=因本次改动而不再被引用或不再为真）：删除/修改时不留兼容层/迁移/fallback（仅限本次触及的范围）；与「保持既有测试通过」冲突时按测试红的分类分流
+- 🔴 过时的**内部代码**直接删（过时=因本次改动而不再被引用或不再为真）：删除/修改时不留兼容层/迁移/fallback（仅限本次触及的范围）；与「保持既有测试通过」冲突时按测试红的分类分流；公开契约不按本条直接删，按「遗留与移除」处理
+- 🔴 遗留与移除：spec 删除的行为只由内部代码提供时，同一改动内删实现与锚定测试，不留兼容层；公开契约（CLI/API/SDK/持久化数据）保留以测试标记为准——禁用测试用 \`// spec-retire: <原因>; owner=<...>; remove-by=<YYYY-MM-DD>\`（fixme/skip），live 测试用 \`// spec-keep: <原因>; owner=<...>; expires=<YYYY-MM-DD>\`，缺失、不全或与测试状态矛盾视为未处理；新增兼容层带 \`debt:\`、owner、删除条件与移除测试
 - 🔴 方案选型按优先级链依次判断，停在第一个成立的：要不要存在（YAGNI）→ 代码库已有可复用 → 标准库 → 平台原生特性 → 已装依赖 → 成熟有人维护的库 → 自己实现——没有明确理由不从零发明；确需自实现，同类问题优先采用经成熟产品验证的既有模式
 - 🔴 引入新依赖前先实查该生态的包注册源——AI 会幻觉包名（抢注攻击）；该生态有安装期脚本时（如 npm postinstall）再检查：下载并执行外部内容、包名与惯用名高度相似 → 可疑即弃
 - 🟡 精准改动：只改必要的，每一行都应能直接追溯到用户的请求；不"改进"相邻的代码/注释/格式，不重构没坏的东西；改完清理自己造成的垃圾（清理与重构分开提交）。匹配现有风格
@@ -141,7 +142,8 @@ export const CLAUDE_MD_EN = `# Project Guidelines
   - Baseline security practice (parameterized queries, output encoding, CSRF protection) is already owed, no extra justification needed.
 - New or rewritten interfaces carry no redundant secondary labels, subtitles, or item-by-item descriptions, and no un-requested slogans — keep only what the user explicitly requested or what information/actions require; within the scope of this change, any copy whose removal leaves information/actions intact is redundant, delete it unless the user explicitly requested that copy; resolve with existing layout/hierarchy instead of adding copy, and never add or rearrange layout elements just to save copy (text required for information/actions and accessibility basics are exempt)
 - 🟡 Simplification has boundaries, never simplify away: input validation at trust boundaries, error handling that prevents data loss, security measures, accessibility basics, anything the user explicitly asked for; corner-cutting with a known ceiling (global locks, O(n²), naive heuristics) gets a \`debt:\` comment marking the upgrade trigger condition, the ceiling and the upgrade path — debt is a performance trade-off only, it never exempts the 🔴 items in the Performance section or correctness/security measures
-- 🔴 Delete obsolete code outright (obsolete = no longer referenced or no longer true because of this change): no compat layers, migrations, or fallbacks when removing/editing (within the scope of the current change only); when deadlocked with "keep existing tests passing", route through the red-test triage in the Testing section
+- 🔴 Delete obsolete **internal** code outright (obsolete = no longer referenced or no longer true because of this change): no compat layers, migrations, or fallbacks when removing/editing (within the scope of the current change only); when deadlocked with "keep existing tests passing", route through the red-test triage in the Testing section; a public contract is not deleted under this rule — see "Legacy and removal"
+- 🔴 Legacy and removal: when a spec removes behavior served only by internal code, delete the implementation and its anchored test in the same change; no compat layer. A retained public contract (CLI/API/SDK/persistent data) is recorded by its test marker — \`// spec-retire: <reason>; owner=<...>; remove-by=<YYYY-MM-DD>\` on a disabled test, \`// spec-keep: <reason>; owner=<...>; expires=<YYYY-MM-DD>\` on a live one; a marker that is absent, incomplete, or contradicts the test state is untreated. A new compat layer follows the \`debt:\` rule with an owner, a removal condition and a removal test
 - 🔴 Solution selection walks the priority chain, stopping at the first that holds: should it exist at all (YAGNI) → reuse from the codebase → standard library → platform-native features → installed dependencies → mature maintained libraries → write it yourself — never invent from scratch without a clear reason; when self-implementation is required, solve similar problems with patterns proven in mature products
 - 🔴 Before adding any new dependency, verify it on that ecosystem's package registry first — LLMs hallucinate package names (squatting attacks); if that ecosystem has install-time scripts (e.g. npm postinstall), check them: lifecycle scripts that download and execute external content, or names closely imitating a common package → discard
 - 🟡 Surgical changes: touch only what's needed, every line traceable to the user's request; don't "improve" adjacent code/comments/formatting, don't refactor what isn't broken; clean up your own mess (cleanup and refactor in separate commits). Match existing style
@@ -282,6 +284,7 @@ export const ML_DELTA_ZH = `# 项目规范 · ML
 - 🟡 引入依赖按优先级链，新包先查生态注册源——AI 会幻觉包名（抢注攻击）
 - 🔴 禁止无界读取进内存：整数据集或全量预测攒齐再处理；循环内 I/O 批量化
 - 🟡 单文件 1500 行上限按职责拆；可能被重试的写操作做成幂等
+- 🔴 过时的内部代码直接删：spec 删除行为时同一改动内删实现与锚定测试，不留兼容层；公开契约保留以测试标记为准——禁用用 \`spec-retire\`（owner、remove-by），live 用 \`spec-keep\`（owner、expires），缺失、不全或矛盾视为未处理
 - 🟡 单测钉行为不钉实现：数据变换、切分、指标函数有确定性的测试
 - 🔴 保持既有测试通过；红测先分类：行为变更先重跑两次确认差异可复现，再改断言；不删、不跳过、不放宽断言变绿
 - 🟡 同一失败最多修 2 轮；连续 3 轮失败项未减少即停，先写出共同假设
@@ -359,6 +362,7 @@ export const ML_DELTA_EN = `# Project Guidelines · ML
 - 🟡 Dependency selection follows the priority chain; check the registry for a new package — LLMs hallucinate package names (squatting attacks)
 - 🔴 Never read unbounded data into memory: whole datasets or full prediction sets accumulated before processing; batch per-item I/O inside loops
 - 🟡 Single-file limit 1500 lines, split by responsibility; make writes that may be retried idempotent
+- 🔴 Delete obsolete internal code outright: when a spec removes behavior, delete the implementation and its anchored test in the same change; no compat layer. A retained public contract is recorded by its test marker — \`spec-retire\` (owner, remove-by) on a disabled test, \`spec-keep\` (owner, expires) on a live one; a marker that is absent, incomplete, or contradictory is untreated
 - 🟡 Unit tests pin behavior, not implementation: deterministic tests for data transforms, splits, and metric functions
 - 🔴 Keep existing tests passing; classify reds first — rerun twice to confirm the difference reproduces before changing an assertion; never delete, skip, or loosen assertions to go green
 - 🟡 One failure gets at most 2 repair rounds; 3 consecutive rounds with no reduction stop the work — state the shared assumption first

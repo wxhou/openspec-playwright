@@ -147,7 +147,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw update` | 更新 CLI 并刷新生成文件；对工具文件的本地修改会保留。 |
 | `openspec-pw doctor` | 检查前置条件；必需项失败时退出码非零。`--json` 输出机器可读格式。 |
 | `openspec-pw mini-dev [project]` | 启动小程序开发服务器，用于在浏览器里探索页面；`--path <page>` 直接打开页面，`--open` 打开浏览器。 |
-| `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。 |
+| `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。含 `## REMOVED Requirements` 的 change 在 validate 之后另跑 `removal`。 |
 | `openspec-pw add api` | 为已有 Web 项目追加零浏览器 API 套件。 |
 | `openspec-pw coverage <change>` | 报告 spec 与测试的覆盖情况。`--fail-under <pct>` 设阈值；`--plan <file>` 校验测试计划；`--require-mapped` 作为确定性门禁。 |
 | `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供证据；`--force` 覆盖已有输出。 |
@@ -158,7 +158,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw remove` | 删除工具自有文件；`--all` 扫描 home 目录，`--yes` 跳过确认。 |
 | `openspec-pw install --claude` | 打印或执行官方 Claude Code 安装器；`--run` 执行安装，`--verify` 检查已有安装。 |
 
-`gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。
+`gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。`removal` 在被删需求的锚定测试仍为 live（或停用但无理由）时失败；用 `spec-retire` / `spec-keep` 退休或保留。
 
 常用 `init` 参数：`--tools`（编辑器）、`--lang zh|en`、`--standards general|ml`（`ml` 为 ML-first 规范）、`--hook[=static|full]`、`--ci`、`--auto-pipeline`。`--no-mcp` 作为静默兼容别名保留（MCP 由用户管理）。
 
@@ -166,7 +166,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 
 **CI。** `init --ci` 生成 GitHub Actions 工作流；`--auto-pipeline` 追加无头 agent 工作流（由 `openspec:auto` 标签或手动触发启动），需要 `ANTHROPIC_API_KEY` secret（需要认证的应用还要 `E2E_*` 认证 secrets）。
 
-**钩子与 lint。** `--hook[=static|full]` 安装 Claude Code Stop hook，在 gate 失败时阻止 agent 收尾。`--lint-config` 为吞错清单生成 ESLint/ruff 配置。安装的 `lint-guidelines.md` 同时覆盖 JavaScript/TypeScript、Python、Rust、Go、Java 规则；`doctor` 检测到这些项目时会给出可选提示，具体配置仍由项目维护。
+**钩子与 lint。** `--hook[=static|full]` 安装 Claude Code Stop hook，在 gate 失败时阻止 agent 收尾。升级后重跑 `init --hook` 以带上新增检查（如 `removal`）。`--lint-config` 为吞错清单生成 ESLint/ruff 配置。安装的 `lint-guidelines.md` 同时覆盖 JavaScript/TypeScript、Python、Rust、Go、Java 规则；`doctor` 检测到这些项目时会给出可选提示，具体配置仍由项目维护。
 
 **参考。** [项目站](https://openspec-playwright.pages.dev/)覆盖功能与工作流；[`docs/llms.txt`](https://github.com/wxhou/openspec-playwright/blob/main/docs/llms.txt) 是精简索引；[`CHANGELOG.md`](https://github.com/wxhou/openspec-playwright/blob/main/CHANGELOG.md) 记录行为变更。
 
