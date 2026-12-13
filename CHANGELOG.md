@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stop hook 的 static/full 档位与 auto-pipeline agent 作业的静态 gate 加入 `removal`；已安装旧 hook 的项目需重跑 `init --hook` 才会带上该检查
 - E2E 命令模板在 REMOVED 时删除或标记锚定测试，不再适用「ask before deleting / keep and note」的例外
 
+### Fixed
+- Stop hook 在没有 active change 或存在多个 active change 时不再以退出码 `2` 阻断回合：依赖 change 的检查记为 skipped，其余检查照常判定；非 hook 模式与工具故障仍以 `2` 结束
+- hook 缓存按 change 作用域键复用，无 change 时的 pass 不会在新建 change 后继续放行
+
 ### Docs
 - README、`--only` 帮助与官网规范预览同步 `removal` 检查与遗留/移除规则
 

@@ -9,7 +9,6 @@
  * ambiguous change). Callers use that split to choose between "fix the code"
  * and "fix the environment".
  */
-import { createHash } from "crypto";
 import {
   copyFileSync,
   existsSync,
@@ -19,7 +18,6 @@ import {
   readdirSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, relative } from "path";
@@ -43,6 +41,11 @@ import {
   type LedgerRunInput,
   type LedgerSuite,
 } from "./gate-ledger.js";
+import {
+  readHookCache,
+  worktreeFingerprint,
+  writeHookCache,
+} from "./gate-hook-cache.js";
 import { isPathIgnored } from "../shared/ignore-check.js";
 import { spawnSync } from "../shared/exec.js";
 import {
@@ -973,32 +976,79 @@ function runE2eSuites(
   return { ...combined, runs: toLedgerRuns(parts) };
 }
 
+// `none`/`multiple` mean "no unique target right now" — the Stop hook can skip
+// change-scoped checks. `environment` means the resolver itself is broken.
+type ChangeResolution =
+  | { change: string }
+  | { error: string; kind: "none" | "multiple" | "environment" };
+
 function resolveChange(
   exec: Executor,
   cwd: string,
   requested?: string,
-): { change: string } | { error: string } {
+): ChangeResolution {
   if (requested) return { change: requested };
   let res = exec("openspec", ["list", "--json"], { cwd, timeoutMs: 30_000 });
   if (res.failure?.kind === "missing") {
     res = exec("npx", ["openspec", "list", "--json"], { cwd, timeoutMs: 60_000 });
   }
-  if (res.failure) return { error: res.failure.message };
+  if (res.failure) return { error: res.failure.message, kind: "environment" };
   try {
     const parsed = JSON.parse(res.stdout) as {
       root?: unknown;
       changes?: Array<{ name: string }>;
     };
-    if (!parsed.root) return { error: "not an OpenSpec project (no openspec/ root)" };
+    if (!parsed.root) {
+      return { error: "not an OpenSpec project (no openspec/ root)", kind: "environment" };
+    }
     const names = (parsed.changes ?? []).map((c) => c.name);
     if (names.length === 1) return { change: names[0] };
-    if (names.length === 0) return { error: "no active change; pass a change name" };
+    if (names.length === 0) {
+      return { error: "no active change; pass a change name", kind: "none" };
+    }
     return {
       error: `multiple active changes (${names.join(", ")}); pass one explicitly`,
+      kind: "multiple",
     };
   } catch {
-    return { error: "could not parse `openspec list --json` output" };
+    return {
+      error: "could not parse `openspec list --json` output",
+      kind: "environment",
+    };
   }
+}
+
+// `openspec/` is usually gitignored, so creating or deleting a change does not
+// move the git fingerprint. Mixing the change scope into the cache entry stops
+// a pass computed while change-scoped checks were skipped (or for another
+// change) from being replayed for a change the gate never assessed.
+function hookChangeKey(
+  exec: Executor,
+  cwd: string,
+  requested: string | undefined,
+  needsChange: boolean,
+  ledgerChange: string | null,
+): string | null {
+  if (ledgerChange !== null) return `change:${ledgerChange}`;
+  if (!needsChange) return "no-change-scope";
+  const resolved = resolveChange(exec, cwd, requested);
+  if ("error" in resolved) {
+    return resolved.kind === "environment" ? null : `unresolved:${resolved.error}`;
+  }
+  return `change:${resolved.change}`;
+}
+
+// Same key the read side computes, derived from what this run already resolved.
+function resolvedChangeKey(
+  change: string,
+  changeSkipReason: string | null,
+  needsChange: boolean,
+  ledgerChange: string | null,
+): string {
+  if (ledgerChange !== null) return `change:${ledgerChange}`;
+  if (!needsChange) return "no-change-scope";
+  if (changeSkipReason !== null) return `unresolved:${changeSkipReason}`;
+  return `change:${change}`;
 }
 
 function renderHuman(report: GateReport, out: (line: string) => void): void {
@@ -1067,8 +1117,6 @@ export interface HookPayload {
   stop_hook_active?: boolean;
 }
 
-export const HOOK_CACHE_FILE = join(".claude", ".openspec-pw-gate-cache.json");
-
 /** Claude Code writes the event payload to stdin; absent stdin means none. */
 export function readHookPayload(): HookPayload {
   if (process.stdin.isTTY) return {};
@@ -1083,46 +1131,6 @@ export function readHookPayload(): HookPayload {
     // No payload (or not JSON) is normal for a hand-run `gate --hook`.
     return {};
   }
-}
-
-/** Identifies the working tree state the last verdict was computed against. */
-export function worktreeFingerprint(exec: Executor, cwd: string): string {
-  const parts: string[] = [];
-  for (const args of [
-    ["rev-parse", "HEAD"],
-    ["status", "--porcelain"],
-    ["diff", "HEAD"],
-  ]) {
-    const res = exec("git", args, { cwd, timeoutMs: 20_000 });
-    parts.push(String(res.exitCode), res.stdout);
-  }
-  return createHash("sha1").update(parts.join("\u0000")).digest("hex");
-}
-
-interface HookCache {
-  fingerprint: string;
-  verdict: Verdict;
-}
-
-export function readHookCache(cwd: string): HookCache | null {
-  const path = join(cwd, HOOK_CACHE_FILE);
-  if (!existsSync(path)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf-8")) as HookCache;
-    return typeof parsed?.fingerprint === "string" &&
-      typeof parsed?.verdict === "string"
-      ? parsed
-      : null;
-  } catch {
-    // A corrupt cache only costs a re-run; never block on it.
-    return null;
-  }
-}
-
-export function writeHookCache(cwd: string, cache: HookCache): void {
-  const path = join(cwd, HOOK_CACHE_FILE);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(cache), "utf-8");
 }
 
 // ─── Entry point ─────────────────────────────────────────────────────────
@@ -1194,13 +1202,18 @@ export async function gate(
     return 2;
   }
 
+  const needsChange = selected.checks.some((name) => CHECK_NEEDS_CHANGE.has(name));
+
   if (hookMode) {
     hookFingerprint = worktreeFingerprint(exec, cwd);
     const cached = readHookCache(cwd);
     if (cached && cached.fingerprint === hookFingerprint) {
-      if (cached.verdict === "pass") return 0;
-      out(`  gate(hook): ${cached.verdict} (cached — working tree unchanged)`);
-      return 2;
+      const key = hookChangeKey(exec, cwd, changeName, needsChange, ledgerChange);
+      if (key !== null && key === cached.changeKey) {
+        if (cached.verdict === "pass") return 0;
+        out(`  gate(hook): ${cached.verdict} (cached — working tree unchanged)`);
+        return 2;
+      }
     }
   }
 
@@ -1227,15 +1240,20 @@ export async function gate(
   // Only some checks read a change. Resolving one unconditionally made a
   // `--only lint,typecheck,test` run fail with "multiple active changes" the
   // moment a repo had two changes open at once.
-  const needsChange = selected.checks.some((name) => CHECK_NEEDS_CHANGE.has(name));
   let change = ledgerChange ?? "";
+  let changeSkipReason: string | null = null;
   if (needsChange && ledgerChange === null) {
     const resolved = resolveChange(exec, cwd, changeName);
     if ("error" in resolved) {
-      err(`  gate: ${resolved.error}`);
-      return 2;
+      if (hookMode && resolved.kind !== "environment") {
+        changeSkipReason = resolved.error;
+      } else {
+        err(`  gate: ${resolved.error}`);
+        return 2;
+      }
+    } else {
+      change = resolved.change;
     }
-    change = resolved.change;
   }
 
   // A change that removes requirements gets the removal closure unless the
@@ -1273,6 +1291,18 @@ export async function gate(
     if (deadlineAt !== null && Date.now() > deadlineAt) {
       out("  gate(hook): deadline reached — not blocking the turn");
       return 0;
+    }
+    if (changeSkipReason !== null && CHECK_NEEDS_CHANGE.has(name)) {
+      const skipped: CheckResult = {
+        name,
+        status: "skipped",
+        exitCode: null,
+        durationMs: 0,
+        reason: `change unresolved: ${changeSkipReason}`,
+      };
+      results.push(skipped);
+      if (!asJson) out(`  gate: ${name} → skipped`);
+      continue;
     }
     let result: CheckResult;
     if (name === "e2e") {
@@ -1316,8 +1346,10 @@ export async function gate(
 
   // False-green guards. Both are deterministic; neither consults a model.
   // The "scenarios but no tests" rule only applies where E2E is actually set
-  // up — otherwise a backend-only project would be permanently red.
-  if (selected.checks.includes("e2e")) {
+  // up — otherwise a backend-only project would be permanently red. With no
+  // resolved change there is no delta spec to compare against; the e2e result
+  // stays skipped with its "change unresolved" reason.
+  if (selected.checks.includes("e2e") && change.length > 0) {
     const changeDir = join(cwd, "openspec", "changes", change);
     const scenarios = existsSync(changeDir) ? countScenarios(changeDir) : 0;
     const suiteDirs = companion
@@ -1449,7 +1481,11 @@ export async function gate(
   }
 
   if (hookMode && hookFingerprint) {
-    writeHookCache(cwd, { fingerprint: hookFingerprint, verdict: report.verdict });
+    writeHookCache(cwd, {
+      fingerprint: hookFingerprint,
+      verdict: report.verdict,
+      changeKey: resolvedChangeKey(change, changeSkipReason, needsChange, ledgerChange),
+    });
     // Exit 2 is Claude Code's "do not stop, here is why".
     return report.verdict === "pass" ? 0 : 2;
   }

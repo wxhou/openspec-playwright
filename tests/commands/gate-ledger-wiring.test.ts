@@ -11,11 +11,13 @@ import { tmpdir } from "os";
 import { join } from "path";
 import {
   gate,
-  worktreeFingerprint,
-  writeHookCache,
   type ExecResult,
   type Executor,
 } from "../../src/commands/gate.js";
+import {
+  worktreeFingerprint,
+  writeHookCache,
+} from "../../src/commands/gate-hook-cache.js";
 import type { Ledger } from "../../src/commands/gate-ledger.js";
 
 let root: string;
@@ -146,7 +148,11 @@ describe("gate --ledger wiring", () => {
 
   it("rejects --ledger with --hook even on a hook cache hit", async () => {
     const fingerprint = worktreeFingerprint(ledgerExec(), root);
-    writeHookCache(root, { fingerprint, verdict: "pass" });
+    writeHookCache(root, {
+      fingerprint,
+      verdict: "pass",
+      changeKey: "change:demo",
+    });
     const exec = ledgerExec();
     const code = await gate(
       "demo",
