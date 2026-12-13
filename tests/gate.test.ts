@@ -608,6 +608,148 @@ describe("stop-hook mode", () => {
   });
 });
 
+describe("stop-hook change scope", () => {
+  const callsOf = (exec: Executor): string[] =>
+    (exec as unknown as { calls: string[] }).calls;
+
+  it("skips change-scoped checks when no change is active", async () => {
+    const exec = makeExec({ "openspec list": CHANGES([]) });
+    const lines = capture();
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,removal,lint,typecheck,test" },
+      { cwd: root, exec, err: lines.out, hookPayload: {} },
+    );
+    expect(code).toBe(0);
+    const text = lines.lines.join("\n");
+    expect(text).toContain("validate → skipped");
+    expect(text).toContain("removal → skipped");
+    expect(text).toContain("change unresolved: no active change");
+    expect(text).toContain("lint → pass");
+    expect(callsOf(exec).some((c) => c.startsWith("openspec validate"))).toBe(false);
+    expect(callsOf(exec).some((c) => c.startsWith("npm run lint"))).toBe(true);
+  });
+
+  it("skips change-scoped checks with two active changes and lists candidates", async () => {
+    const exec = makeExec({ "openspec list": CHANGES(["a", "b"]) });
+    const lines = capture();
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec, err: lines.out, hookPayload: {} },
+    );
+    expect(code).toBe(0);
+    const text = lines.lines.join("\n");
+    expect(text).toContain("validate → skipped");
+    expect(text).toContain("multiple active changes (a, b)");
+    expect(text).toContain("lint → pass");
+  });
+
+  it("still exits 2 without a change in non-hook mode", async () => {
+    const exec = makeExec({ "openspec list": CHANGES([]) });
+    const errors = capture();
+    const code = await gate(
+      undefined,
+      { only: "validate" },
+      { cwd: root, exec, err: errors.out },
+    );
+    expect(code).toBe(2);
+    expect(errors.lines.join("\n")).toContain("no active change");
+  });
+
+  it("still exits 2 in hook mode when openspec is unavailable", async () => {
+    const exec = makeExec({
+      "openspec list": MISSING,
+      "npx openspec": MISSING,
+    });
+    const lines = capture();
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec, err: lines.out, hookPayload: {} },
+    );
+    expect(code).toBe(2);
+    expect(lines.lines.join("\n")).toContain("command not found");
+  });
+
+  it("still exits 2 in hook mode when openspec output is unparsable", async () => {
+    const exec = makeExec({
+      "openspec list": { exitCode: 0, stdout: "not json", stderr: "" },
+    });
+    const lines = capture();
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec, err: lines.out, hookPayload: {} },
+    );
+    expect(code).toBe(2);
+    expect(lines.lines.join("\n")).toContain("could not parse");
+  });
+
+  it("skips e2e when no change is active instead of blocking", async () => {
+    // No suite specs, so the "no scenarios" guard would erase the skip reason.
+    rmSync(join(root, "tests/playwright/changes/demo"), { recursive: true, force: true });
+    const exec = makeExec({ "openspec list": CHANGES([]) });
+    const lines = capture();
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,e2e" },
+      { cwd: root, exec, err: lines.out, hookPayload: {} },
+    );
+    expect(code).toBe(0);
+    const text = lines.lines.join("\n");
+    expect(text).toContain("e2e → skipped");
+    expect(text).toContain("change unresolved: no active change");
+    expect(text).not.toContain("change has no scenarios");
+  });
+
+  it("does not replay a no-change pass after a change appears", async () => {
+    const first = makeExec({ "openspec list": CHANGES([]) });
+    const firstLines = capture();
+    const initial = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec: first, err: firstLines.out, hookPayload: {} },
+    );
+    expect(initial).toBe(0);
+
+    // The git fingerprint is unchanged; only the change list differs.
+    const second = makeExec({
+      "openspec list": CHANGES(["demo"]),
+      "npm run lint": FAIL,
+    });
+    const secondLines = capture();
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec: second, err: secondLines.out, hookPayload: {} },
+    );
+    expect(code).toBe(2);
+    expect(secondLines.lines.join("\n")).toContain("lint → fail");
+  });
+
+  it("still reuses a no-change pass while no change exists", async () => {
+    const first = makeExec({ "openspec list": CHANGES([]) });
+    const initial = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec: first, err: capture().out, hookPayload: {} },
+    );
+    expect(initial).toBe(0);
+
+    const second = makeExec({
+      "openspec list": CHANGES([]),
+      "npm run lint": FAIL,
+    });
+    const code = await gate(
+      undefined,
+      { hook: true, only: "validate,lint" },
+      { cwd: root, exec: second, err: capture().out, hookPayload: {} },
+    );
+    expect(code).toBe(0);
+  });
+});
+
 describe("runtime flake evidence", () => {
   beforeEach(() => {
     write(".gitignore", "tmp/\n");

@@ -166,7 +166,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 
 **CI。** `init --ci` 生成 GitHub Actions 工作流；`--auto-pipeline` 追加无头 agent 工作流（由 `openspec:auto` 标签或手动触发启动），需要 `ANTHROPIC_API_KEY` secret（需要认证的应用还要 `E2E_*` 认证 secrets）。
 
-**钩子与 lint。** `--hook[=static|full]` 安装 Claude Code Stop hook，在 gate 失败时阻止 agent 收尾。升级后重跑 `init --hook` 以带上新增检查（如 `removal`）。`--lint-config` 为吞错清单生成 ESLint/ruff 配置。安装的 `lint-guidelines.md` 同时覆盖 JavaScript/TypeScript、Python、Rust、Go、Java 规则；`doctor` 检测到这些项目时会给出可选提示，具体配置仍由项目维护。
+**钩子与 lint。** `--hook[=static|full]` 安装 Claude Code Stop hook，在 gate 失败时阻止 agent 收尾。没有 active change 或同时存在多个时，依赖 change 的检查（`validate`、`removal`、`e2e`、`coverage`）记为 skipped，不阻断回合；`openspec` 缺失等解析失败仍会阻断。升级后重跑 `init --hook` 以带上新增检查（如 `removal`）。`--lint-config` 为吞错清单生成 ESLint/ruff 配置。安装的 `lint-guidelines.md` 同时覆盖 JavaScript/TypeScript、Python、Rust、Go、Java 规则；`doctor` 检测到这些项目时会给出可选提示，具体配置仍由项目维护。
 
 **参考。** [项目站](https://openspec-playwright.pages.dev/)覆盖功能与工作流；[`docs/llms.txt`](https://github.com/wxhou/openspec-playwright/blob/main/docs/llms.txt) 是精简索引；[`CHANGELOG.md`](https://github.com/wxhou/openspec-playwright/blob/main/CHANGELOG.md) 记录行为变更。
 
