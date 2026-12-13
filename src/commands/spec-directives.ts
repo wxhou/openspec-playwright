@@ -91,6 +91,9 @@ export function extractFixmeLines(rawContent: string): Set<number> {
   return fixme;
 }
 
+/** A declaration whose `{}` body and call both close on the same line. */
+const ONE_LINE_TEST_RE = /\}\s*\)\s*;?\s*(?:\/\/.*)?$/;
+
 /**
  * Last line of a test block starting at `start`. A one-line declaration ends
  * on its own line; otherwise the first `});` at (or above) the declaration's
@@ -98,9 +101,9 @@ export function extractFixmeLines(rawContent: string): Set<number> {
  * must not swallow the rest of the body.
  */
 function blockEnd(lines: string[], start: number): number {
-  if (/\);\s*$/.test(lines[start])) return start;
+  if (ONE_LINE_TEST_RE.test(lines[start])) return start;
   const indent = lines[start].match(/^\s*/)?.[0].length ?? 0;
-  const closeRe = new RegExp(`^\\s{0,${indent}\\}\\};`);
+  const closeRe = new RegExp(`^\\s{0,${indent}}\\}\\);`);
   for (let j = start + 1; j < lines.length; j++) {
     if (closeRe.test(lines[j])) return j;
   }

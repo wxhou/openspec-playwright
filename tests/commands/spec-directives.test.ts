@@ -130,6 +130,33 @@ describe("anchored test lookup", () => {
     expect(fixme.has(5)).toBe(true);
     expect(fixme.has(0)).toBe(false);
   });
+
+  it("stops a fixme block at its own close when another test follows", () => {
+    const content = [
+      "test.fixme('stale', async () => {",
+      "  // spec: cap#title",
+      "});",
+      "test('healthy', async () => {",
+      "  await page.goto('/');",
+      "});",
+    ].join("\n");
+    const fixme = extractFixmeLines(content);
+    expect(fixme.has(0)).toBe(true);
+    expect(fixme.has(2)).toBe(true);
+    expect(fixme.has(3)).toBe(false);
+    expect(fixme.has(5)).toBe(false);
+  });
+
+  it("does not attribute an orphan anchor to an earlier multi-line test", () => {
+    const content = [
+      "test('one', async () => {",
+      "});",
+      "// spec: cap#orphan",
+      "const x = 1;",
+    ].join("\n");
+    const [anchor] = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchor)).toBeNull();
+  });
 });
 
 describe("directive attachment", () => {
@@ -203,6 +230,53 @@ describe("directive attachment", () => {
     expect(extractTestDirectives(content, anchors[1], test)).toEqual({
       kind: "none",
     });
+  });
+
+  it("finds a directive that follows a preceding multi-line test", () => {
+    const content = [
+      "test('one', async () => {",
+      "  await page.goto('/');",
+      "});",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#two",
+      "test('two', async () => {",
+      "  await page.goto('/two');",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    const set = extractTestDirectives(content, anchors[0], test);
+    expect(set.kind).toBe("single");
+    if (set.kind === "single") expect(set.directive.kind).toBe("keep");
+  });
+
+  it("finds a directive after a one-line test with a trailing comment", () => {
+    const content = [
+      "test('one', async () => {}); // legacy",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#two",
+      "test('two', async () => {",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[0], test).kind).toBe("single");
+  });
+
+  it("finds a directive after a semi-less one-line test", () => {
+    const content = [
+      "test('one', async () => {})",
+      "// spec-keep: k; owner=@a; expires=2026-12-31",
+      "// spec: cap#two",
+      "test('two', async () => {",
+      "});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    const test = findAnchoredTest(content, anchors[0]);
+    if (!test) throw new Error("no anchored test");
+    expect(extractTestDirectives(content, anchors[0], test).kind).toBe("single");
   });
 });
 

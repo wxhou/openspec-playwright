@@ -211,6 +211,54 @@ describe("runRemovalCheck", () => {
     expect(result.kept[0].until).toBe("2026-12-31");
   });
 
+  it("reads a marker after a preceding multi-line test", () => {
+    writeDelta("coupon", ["优惠券七天后过期"]);
+    writeTest(
+      "tests/playwright/changes/demo/coupon.spec.ts",
+      [
+        "test('setup', async ({ page }) => {",
+        "  await page.goto('/');",
+        "});",
+        "// spec-keep: public SDK compatibility; owner=@sdk-team; expires=2026-12-31",
+        "// spec: coupon#优惠券七天后过期",
+        "test('expires', async ({ page }) => {",
+        "  await page.goto('/coupons');",
+        "});",
+      ].join("\n"),
+    );
+    const result = runRemovalCheck({ projectRoot: root, change: "demo" });
+    expect(result.status).toBe("pass");
+    if (result.status !== "pass") return;
+    expect(result.kept).toEqual([
+      expect.objectContaining({
+        requirement: "优惠券七天后过期",
+        line: 6,
+        owner: "@sdk-team",
+      }),
+    ]);
+  });
+
+  it("reads a marker after a one-line test with a trailing comment", () => {
+    writeDelta("coupon", ["优惠券七天后过期"]);
+    writeTest(
+      "tests/playwright/changes/demo/coupon.spec.ts",
+      [
+        "test('setup', async ({ page }) => {}); // legacy",
+        "// spec-keep: public SDK compatibility; owner=@sdk-team; expires=2026-12-31",
+        "// spec: coupon#优惠券七天后过期",
+        "test('expires', async ({ page }) => {",
+        "  await page.goto('/coupons');",
+        "});",
+      ].join("\n"),
+    );
+    const result = runRemovalCheck({ projectRoot: root, change: "demo" });
+    expect(result.status).toBe("pass");
+    if (result.status !== "pass") return;
+    expect(result.kept).toEqual([
+      expect.objectContaining({ requirement: "优惠券七天后过期", line: 4 }),
+    ]);
+  });
+
   it("fails a test.skip without spec-retire", () => {
     writeDelta("coupon", ["优惠券七天后过期"]);
     writeTest(
