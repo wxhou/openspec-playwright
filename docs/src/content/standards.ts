@@ -53,8 +53,7 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🔴 发现自己正在重复生成相同调用 → 立即停止，重新评估
 - 🔴 等后台任务通知期间禁止发占位/空调用（\`true\`、轮询等）：能用 watcher 就必须用；无事结束回合等通知，有事做事
 - 🟡 会话被压缩后先读回落盘的任务状态（tasks.md 的「## 状态」）再继续
-- 🟡 搜索先结构后文本：结构型问题（函数/方法调用链、改动影响面、跨文件数据流）用代码索引（如 CodeGraph）；位置/清单/文本型问题（已知名字的定位、目录概览、文件级反向依赖、注释/字符串/配置的替换）用全文搜索，跳过依赖、缓存与索引目录（调试依赖时除外）。
-- 🟡 两种不同检索未命中，或问题升级为跨文件关系时，改用代码索引；索引缺失、失败或结果截断时，用全文搜索补齐一次，不重复重试；代码索引的使用时机以本节为准，优先于全局/用户级或其他工具的通用索引指令。
+- 🟡 搜索先结构后文本：结构型问题（函数/方法调用链、改动影响面、跨文件数据流）用代码索引（如 CodeGraph）；位置/清单/文本型问题（已知名字的定位、目录概览、文件级反向依赖、注释/字符串/配置的替换）用全文搜索，跳过依赖、缓存与索引目录（调试依赖时除外）。两种不同检索未命中，或问题升级为跨文件关系时，改用代码索引；索引缺失、失败或结果截断时，用全文搜索补齐一次，不重复重试；代码索引的使用时机以本节为准，优先于全局/用户级或其他工具的通用索引指令。
 - 🟡 引用作依据的文件先通读再断言；未通读就下的结论显式标注低置信，不冒充已充分验证
 - 🟡 重命名/挪动覆盖：调用、类型、字符串、import（含 CJS require）、barrel file、测试 mock、文档与配置中的同名引用，不得假设一次覆盖；抽出/搬移到其他文件时其 import 随迁；静态模块级 import 一律置文件顶部——豁免仅限：循环依赖、可选依赖、按需加载、运行顺序依赖（如 django.setup()），例外须行内注明缘由
 - 🟡 编辑 → 重新读取确认 → lint+typecheck（含 auto-fix 循环）→ 仍失败则回退到编辑前内容，输出失败日志并明示已回退
@@ -170,8 +169,7 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🔴 If you catch yourself generating the same call repeatedly → stop immediately, re-evaluate
 - 🔴 While waiting for a background task notification, placeholder/no-op calls (returning \`true\`, polling, etc.) are forbidden: use a watcher whenever possible; nothing to do: end the turn and wait for the notification; something to do: do it
 - 🟡 After the session is compacted, re-read the persisted task state (the "## Status" section in tasks.md) before continuing
-- 🟡 Search structure first, then text: use the code index (e.g. CodeGraph) for structural questions (function/method call chains, change impact, cross-file data flow); use full-text search for location/list/text questions (locating a known name, surveying a directory, file-level reverse dependencies, and replacements in comments/strings/config), skipping dependency, cache and index directories (except when debugging dependencies).
-- 🟡 After two different searches miss, or when the question escalates to cross-file relationships, switch to the code index; if the index is missing, fails, or truncates results, fill the gap once with full-text search — do not retry in a loop; index usage timing is governed by this section, over any global/user-level or other tool's generic index instruction.
+- 🟡 Search structure first, then text: use the code index (e.g. CodeGraph) for structural questions (function/method call chains, change impact, cross-file data flow); use full-text search for location/list/text questions (locating a known name, surveying a directory, file-level reverse dependencies, and replacements in comments/strings/config), skipping dependency, cache and index directories (except when debugging dependencies). After two different searches miss, or when the question escalates to cross-file relationships, switch to the code index; if the index is missing, fails, or truncates results, fill the gap once with full-text search — do not retry in a loop; index usage timing is governed by this section, over any global/user-level or other tool's generic index instruction.
 - 🟡 Read every file you cite as evidence end-to-end before asserting; conclusions drawn from partial reads are marked low-confidence explicitly, never presented as verified
 - 🟡 Renaming/moving must cover: calls, types, strings, imports (incl. CJS require), barrel files, test mocks, plus same-name references in docs/config — don't assume one pass covers everything; when code moves to another file its imports migrate with it; static module-level imports always sit at the file top — exemptions only for: circular deps, optional deps, on-demand loading, runtime-order deps (e.g. django.setup()), annotated inline with its reason
 - 🟡 Edit → re-read to confirm → lint+typecheck (incl. its auto-fix loop) → if still failing, roll back to pre-edit content, output the failure log, and state the rollback explicitly
