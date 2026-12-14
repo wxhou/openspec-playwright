@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.135] - 2026-12-14
 
 ### Added
 - `gate` 新增 `removal` 检查：change 的 `## REMOVED Requirements` 若仍有 live 锚定测试（或停用但无有效 `spec-retire`）则失败，`--only` / `--skip` 可显式控制
