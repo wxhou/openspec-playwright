@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - E2E 流程默认只用 Playwright MCP 进行浏览器操作，仅在其未附加或无法完成步骤时降级到 Chrome DevTools MCP
+- 员工规范移除「遗留与移除」规则；`removal` 检查与 `spec-retire` / `spec-keep` 标记说明保留在模板、README 与 gate 提示中
 
 ### Docs
 - README 与官网 Quickstart 同步 Playwright MCP 默认 / Chrome DevTools MCP 兜底说明
