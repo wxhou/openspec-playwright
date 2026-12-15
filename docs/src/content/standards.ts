@@ -280,7 +280,7 @@ export const ML_DELTA_ZH = `# 项目规范 · ML
 - 🟡 引入依赖按优先级链，新包先查生态注册源——AI 会幻觉包名（抢注攻击）
 - 🔴 禁止无界读取进内存：整数据集或全量预测攒齐再处理；循环内 I/O 批量化
 - 🟡 单文件 1500 行上限按职责拆；可能被重试的写操作做成幂等
-- 🔴 过时的内部代码直接删，不留兼容层、迁移或 fallback
+- 🔴 过时的内部代码直接删，不留兼容层、迁移或 fallback；公开契约（CLI/API/SDK/持久化数据）不按本条直接删
 - 🟡 单测钉行为不钉实现：数据变换、切分、指标函数有确定性的测试
 - 🔴 保持既有测试通过；红测先分类：行为变更先重跑两次确认差异可复现，再改断言；不删、不跳过、不放宽断言变绿
 - 🟡 同一失败最多修 2 轮；连续 3 轮失败项未减少即停，先写出共同假设
@@ -358,7 +358,7 @@ export const ML_DELTA_EN = `# Project Guidelines · ML
 - 🟡 Dependency selection follows the priority chain; check the registry for a new package — LLMs hallucinate package names (squatting attacks)
 - 🔴 Never read unbounded data into memory: whole datasets or full prediction sets accumulated before processing; batch per-item I/O inside loops
 - 🟡 Single-file limit 1500 lines, split by responsibility; make writes that may be retried idempotent
-- 🔴 Delete obsolete internal code outright; no compat layers, migrations, or fallbacks
+- 🔴 Delete obsolete internal code outright; no compat layers, migrations, or fallbacks; a public contract (CLI/API/SDK/persistent data) is not deleted under this rule
 - 🟡 Unit tests pin behavior, not implementation: deterministic tests for data transforms, splits, and metric functions
 - 🔴 Keep existing tests passing; classify reds first — rerun twice to confirm the difference reproduces before changing an assertion; never delete, skip, or loosen assertions to go green
 - 🟡 One failure gets at most 2 repair rounds; 3 consecutive rounds with no reduction stop the work — state the shared assumption first

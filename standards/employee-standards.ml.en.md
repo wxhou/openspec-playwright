@@ -110,7 +110,7 @@
 - 🔴 Run the project's lint and typecheck after every edit; passing is success. On failure, auto-fix the touched files first, then rerun; when the project has no such check, tell the user and report it as not run
 - 🟡 Dependency selection follows the priority chain: already in the codebase → standard library → installed dependency → mature maintained library → implement yourself; check the ecosystem's registry first for a new package — LLMs hallucinate package names (squatting attacks)
 - 🟡 Write only what's requested: no un-requested extension points or abstractions; touch only the lines needed and match the existing style
-- 🔴 Delete obsolete internal code outright; no compat layers, migrations, or fallbacks
+- 🔴 Delete obsolete internal code outright; no compat layers, migrations, or fallbacks; a public contract (CLI/API/SDK/persistent data) is not deleted under this rule
 - 🟡 Single-file limit 1500 lines: this edit pushing a file past 1500 splits it by responsibility
 - 🔴 Never read unbounded data into memory: whole datasets, full prediction or log sets accumulated before processing — without a confirmed upper bound, stream/batch with an explicit batch size
 - 🟡 Per-item I/O inside loops must be batched (per-sample disk reads, N+1 calls); no caches that grow without a cap or eviction
