@@ -37,19 +37,19 @@
 1. **Step 5 gate → `openspec-pw coverage <name> --plan <test-plan.md>`** from the repo root. Exit `1` lists uncovered scenarios; fix and re-run until `0`. Your own reading is not approval.
 2. **Phase 3 → abort** with a structured failure after applying the healer guardrails.
 
-**Browser tools** — Playwright MCP (`playwright`, `@playwright/mcp`) and chrome-devtools are peers: use whichever the session has attached, whichever works for the step. openspec-pw never installs or writes MCP configuration (Claude Code: `claude mcp add --scope project playwright npx @playwright/mcp@latest`; other editors add the same server as `playwright`). If neither is attached, use `openspec-pw explore --file` (with an existing route table), the CLI, and run artifacts.
+**Browser tools** — Use Playwright MCP (`playwright`, `@playwright/mcp`) by default; do not use chrome-devtools unless Playwright MCP is absent or, after trying it, cannot complete the step (unsupported action, repeated tool failure); note the reason in `app-exploration.md`. openspec-pw never installs or writes MCP configuration (Claude Code: `claude mcp add --scope project playwright npx @playwright/mcp@latest`; other editors add the same server as `playwright`). If neither is attached, use `openspec-pw explore --file` (with an existing route table), the CLI, and run artifacts.
 
 | Phase | Use |
 | ----- | --- |
-| Exploration (Step 4) | an attached browser tool (`playwright` or chrome-devtools) |
+| Exploration (Step 4) | Playwright MCP (`playwright`); chrome-devtools only if Playwright MCP is absent or fails to complete the step |
 | Planning (Step 5) | no browser tool — draft `test-plan.md` from exploration data |
 | Generation (Step 6) | no browser tool — hand-write the spec |
 | First execution, re-run, gate, regression | CLI `npx playwright test` / `openspec-pw gate` |
-| Repair loop (Step 9, Phase 2) | read `test-results/**/error-context.md` first; use an attached browser tool only for what the artifact does not record (console errors, failed requests, visual layout, timing); re-run with the CLI |
+| Repair loop (Step 9, Phase 2) | read `test-results/**/error-context.md` first; use an attached browser tool (Playwright MCP; chrome-devtools only if Playwright MCP is absent or cannot complete the step) only for what the artifact does not record (console errors, failed requests, visual layout, timing); re-run with the CLI |
 
 **Never write a throwaway script while any browser tool (Playwright MCP or chrome-devtools) is present** (web target; the mini-program section keeps its own exception). A script is only for reading a page — never a substitute for `npx playwright test`. When no browser tool is attached, `openspec-pw explore --file`, the CLI, and run artifacts are the fallback; a `tmp/` script is the last resort and is deleted after use.
 
-Record the tool used on `app-exploration.md`'s `Browser tools:` line: `playwright`, `chrome-devtools`, `openspec-pw explore`, `script`, or `none` when nothing was attached.
+Record the tool used on `app-exploration.md`'s `Browser tools:` line: `playwright`, `chrome-devtools` (with why Playwright MCP was not used: absent or could not complete the step), `openspec-pw explore`, `script`, or `none` when nothing was attached.
 
 **Context budget**: use `--reporter=line`, inspect only the routes under test, and keep traces/screenshots on disk — summarize evidence in the report instead of pasting it.
 
@@ -304,7 +304,7 @@ When tests fail → **Healer** (3 phases):
 
 2-2. **Selector repair**: Follow the Testing Principles selector priority. If the target element is gone, do not substitute the closest matching element — escalate unless the selector is provably stale and identifies the same element.
 
-2-3. **Diagnose, fix + verify**: read the failing run's `test-results/**/error-context.md` first — it holds the ARIA snapshot at the moment of failure and settles selector and text questions with no browser. Then use the connected browser tool for what the artifact does not record: console errors, failed requests, visual layout and timing. Apply the fix → re-run with `npx playwright test --grep "<test-name>"`. No Playwright MCP but chrome-devtools: read the artifact, then inspect the failing page with chrome-devtools and re-run with the same CLI; neither browser tool: the artifact is the whole diagnosis, then the same CLI re-run. Max 3 attempts per test, one error per round: fix one error, re-run, then the next.
+2-3. **Diagnose, fix + verify**: read the failing run's `test-results/**/error-context.md` first — it holds the ARIA snapshot at the moment of failure and settles selector and text questions with no browser. Then use the connected browser tool for what the artifact does not record: console errors, failed requests, visual layout and timing — Playwright MCP by default, falling back to chrome-devtools only when it is absent or cannot complete the step. Apply the fix → re-run with `npx playwright test --grep "<test-name>"`. If neither browser tool is attached, the artifact is the whole diagnosis, then the same CLI re-run. Max 3 attempts per test, one error per round: fix one error, re-run, then the next.
 
 2-4. **Log**: Append healed selector/assertion to `app-knowledge.md`. Auto-de-duplicate by Route + Old Selector (selectors) or Test + Old Assertion (assertions).
 

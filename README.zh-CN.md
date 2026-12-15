@@ -97,7 +97,7 @@ npx playwright test tests/playwright/seed.spec.ts
 
 ## MCP
 
-Playwright MCP 由用户自行管理：在编辑器的 MCP 配置中添加 browser-only `playwright`（`npx @playwright/mcp@latest`；Claude Code：`claude mcp add --scope project playwright npx @playwright/mcp@latest`），见 [Playwright MCP 文档](https://playwright.dev/docs/getting-started-mcp)。[Chrome DevTools MCP](https://developer.chrome.com/blog/chrome-devtools-mcp) 与之同级，会话附加了哪个就用哪个。openspec-pw 不写入任何 MCP 配置；两者都没有时使用 `openspec-pw explore`、CLI 与运行产物。Pi 与 DeepSeek Harness 改用 `openspec-pw explore`。
+Playwright MCP 由用户自行管理且为默认浏览器工具：在编辑器的 MCP 配置中添加 browser-only `playwright`（`npx @playwright/mcp@latest`；Claude Code：`claude mcp add --scope project playwright npx @playwright/mcp@latest`），见 [Playwright MCP 文档](https://playwright.dev/docs/getting-started-mcp)。默认只用 Playwright MCP，仅当它未附加或无法完成该步骤时改用 [Chrome DevTools MCP](https://developer.chrome.com/blog/chrome-devtools-mcp) 兜底。openspec-pw 不写入任何 MCP 配置；两者都没有时使用 `openspec-pw explore`、CLI 与运行产物。Pi 与 DeepSeek Harness 改用 `openspec-pw explore`。
 
 ## 目标
 
