@@ -21,8 +21,7 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 多步任务每步带验证，循环验证直到成功（任务验证的同一检查修复 2 轮后仍失败 → 记录失败并停，停前用一句话写出各次尝试共同依赖的假设，改掉该假设之前不再重试）
 - 🟡 架构决策不留临时方案：新功能先跑通最小端到端路径，再增量扩展；确需妥协时按本节的 \`debt:\` 规则写明升级触发条件，并经用户确认
 - 🟡 只写被要求的：不加用户未要求的扩展点（"灵活"/"可配置"之类，不限词面）、单次使用抽象，不主动为想象中的场景写防御
-- 🟡 在「并发与事务」之外新增竞态防护，或处于信任边界的极端情况，若复现、事故记录、项目威胁模型、合规要求四项都不存在 → 先说明再动手：给出失败模式、量级依据、复杂度代价；未获同意或用户不可达 → 不加并报告
-  - 基线安全实践（参数化查询、输出编码、CSRF 防护）本就应存在，无须额外论证
+- 🟡 在「并发与事务」之外新增竞态防护或处理信任边界极端情况时，若无复现、事故记录、威胁模型或合规依据，先说明失败模式、量级与复杂度；未获同意只报告。
 - 新增或改写的界面不写冗余文案：只保留用户明确要求或信息/操作必需的部分——不写用户未要求的介绍性/营销性文案（次级标签、副标题、逐项说明、slogan 等）；改动范围内任何文案删后信息/操作仍完整即冗余，删（用户明确要求的除外）；能用既有布局/层级消解的不加文案，不为省文案新增或重排布局元素（信息/操作必需文本与无障碍基础除外）
 - 🟡 简化有边界，永不简化掉：信任边界的输入校验、防数据丢失的错误处理、安全措施、无障碍基础、用户明确要求的东西；有已知天花板的取舍（全局锁、O(n²)、朴素启发式）用 \`debt:\` 注释写明升级触发条件、天花板和升级路径——debt 只属性能取舍，不豁免性能节的 🔴 与正确性/安全措施
 - 🔴 过时的**内部代码**直接删（过时=因本次改动而不再被引用或不再为真）：删除/修改时不留兼容层/迁移/fallback（仅限本次触及的范围）；与「保持既有测试通过」冲突时按测试红的分类分流；公开契约不按本条直接删
@@ -31,10 +30,9 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 精准改动：只改必要的，每一行都应能直接追溯到用户的请求；不"改进"相邻的代码/注释/格式，不重构没坏的东西；改完清理自己造成的垃圾（清理与重构分开提交）。匹配现有风格
 - 🟡 模块化与关注点分离：新增/改动的逻辑落在职责所属的模块——先复用承载同一职责的既有模块，没有才按现有目录约定新建；不因正在编辑就塞进当前文件，不塞进邻近的无关文件或万能工具（如 \`utils\`/\`helpers\`/\`common\`），不把无关职责塞进同一模块
 - 🟡 实现注释只写 why——约束、取舍、workaround、反直觉决策，一行以内；自明常量不注释。公共接口必须写明用途，签名表达不了的契约必须写明（单位、返回语义、抛出的错误、副作用、前置条件）；文档注释的存在性交给 lint（见 \`lint-guidelines.md\`；未安装或该语言无对应规则 → 按语言惯例写）。不写改动/分步叙述、已删代码引用、注释掉的代码、复述字面含义。机制标注（lint/类型抑制、来源与授权、TODO(user)、spec 锚）除外。判据：删掉这句，读者会不会调用错或改错？不会 → 删。
-- ⚪ 注释密度与命名习惯匹配周围代码：同文件内一致即可，不要求对齐某个外部标准
 - 🟡 代码文件行数上限 1500：本次编辑推过 1500 即违例，按职责拆分；存量已超限的报告不动，不得继续堆叠（生成/vendored 产物除外）
 - 🟡 新建或改建数据结构时，把非法组合挡在构造处（联合类型、枚举、构造参数校验），而不是散落成各使用点的 if 兜底；动态语言在构造或解析入口一次拦截；未被本次改动触及的既有结构不动
-- 🟡 状态建模：改动涉及相互约束的布尔/可空字段/阶段分支时，先理清状态、状态转换、非法组合与竞态；派生值不单独建模。简单流程不必引入状态机库；长流程、跨进程、可恢复/并行再考虑工作流引擎，关键协议再考虑形式化模型。
+- 🟡 状态建模：改动涉及相互约束的布尔/可空字段/阶段分支时，先理清状态、状态转换、非法组合与竞态；派生值不单独建模。关键协议再考虑形式化模型。
 - 🟡 数据库迁移：schema 变更走项目迁移工具与目录，生成后 lint/审查，不绕过工具手写 SQL；无工具先问，不自行发明——遗留手搓脚本须版本化、可审查、可回滚；AI 不直连共享环境执行 DDL，本地/独立测试库与一次性演示库不在此限；破坏性变更按 expand/contract 分阶段，已应用的迁移不改。
 - 🟡 会被重试、或可能中途失败的写操作做成幂等：重跑一次终态不变（不重复插入、不重复扣减）；做不到的在调用处注明不可重试，而不是默认调用方只调一次
 - 🟡 并发与事务：状态能各持一份就不共享；必须共享的收窄到单一写入口，其余只读。多步写同处一个事务或设计补偿（saga/outbox）；事务只包临界读写，不做外部调用；事务体须可整体重试。检查后行动改为原子条件写（条件 UPDATE/唯一约束/版本号），冲突时重试或显式失败；应用层锁只保护进程内状态。
@@ -91,7 +89,6 @@ export const CLAUDE_MD_ZH = `# 项目规范
   - 用户同意占位 → \`TODO(user)\` 标注并附问询上下文
   - 用户提供数据 → 使用真实数据
   - 用户明示可用假数据（如"随便造几个"）→ 视为授权，可造并标注 \`// fake data（用户授权）\`，禁止静默编造
-- 写接口对接代码前先检索 OpenAPI/接口文档 → 查到查阅真实定义并标注来源（如 \`// 来源: docs/api/openapi.yaml#/paths/...\`），查不到询问用户
 
 ## 临时文件管理
 - 🟡 非源码临时文件（截图、日志、heapdump 等）放仓库根 \`tmp/\` 下按写入当天建的日期目录（本地系统日期，如 \`tmp/20261117/\`，当天首次写入时创建），文件名含时间（\`HHMMSS\`，同名加序号）；临时=本次验证/调试产生的非交付物；测试数据按项目 fixtures 惯例存放
@@ -136,8 +133,7 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Multi-step tasks: verify every step, loop until verified (if the same task-verification check still fails after 2 repair rounds → record the failure and stop; before stopping, state in one sentence the assumption every attempt relied on — no further retry until that assumption changes)
 - 🟡 No temporary architecture decisions: prove a new feature's minimal end-to-end path first, then extend incrementally; when a compromise is truly needed, follow this section's \`debt:\` rule and state the upgrade trigger condition, with the user's confirmation
 - 🟡 Write only what's requested: no un-requested extension points (flexibility/configurability — wording aside), no single-use abstractions, no proactive defensive code for imagined scenarios
-- 🟡 For new race protection beyond the concurrency and transactions rule, or an extreme case at a trust boundary, if all four are absent (reproduction, incident record, project threat model, compliance requirement), explain it and get consent before acting: state the failure mode, its magnitude and basis, and the complexity cost; without consent or if the user is unreachable → do not add it and report
-  - Baseline security practice (parameterized queries, output encoding, CSRF protection) is already owed, no extra justification needed.
+- 🟡 For new race protection beyond the concurrency and transactions rule, or an extreme trust-boundary case, when there is no reproduction, incident record, project threat model, or compliance basis, first state the failure mode, magnitude, and complexity; without consent, report only.
 - New or rewritten interfaces carry no redundant secondary labels, subtitles, or item-by-item descriptions, and no un-requested slogans — keep only what the user explicitly requested or what information/actions require; within the scope of this change, any copy whose removal leaves information/actions intact is redundant, delete it unless the user explicitly requested that copy; resolve with existing layout/hierarchy instead of adding copy, and never add or rearrange layout elements just to save copy (text required for information/actions and accessibility basics are exempt)
 - 🟡 Simplification has boundaries, never simplify away: input validation at trust boundaries, error handling that prevents data loss, security measures, accessibility basics, anything the user explicitly asked for; corner-cutting with a known ceiling (global locks, O(n²), naive heuristics) gets a \`debt:\` comment marking the upgrade trigger condition, the ceiling and the upgrade path — debt is a performance trade-off only, it never exempts the 🔴 items in the Performance section or correctness/security measures
 - 🔴 Delete obsolete **internal** code outright (obsolete = no longer referenced or no longer true because of this change): no compat layers, migrations, or fallbacks when removing/editing (within the scope of the current change only); when deadlocked with "keep existing tests passing", route through the red-test triage in the Testing section; a public contract is not deleted under this rule
@@ -146,10 +142,9 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Surgical changes: touch only what's needed, every line traceable to the user's request; don't "improve" adjacent code/comments/formatting, don't refactor what isn't broken; clean up your own mess (cleanup and refactor in separate commits). Match existing style
 - 🟡 Modularity and separation of concerns: new/changed logic belongs in the module that owns the responsibility — reuse an existing module that already carries the same responsibility first, and only create one following the existing directory conventions; never bolt it onto the current file just because you are editing it, an unrelated neighboring file, or a catch-all utility (e.g., utils/helpers/common), never pack unrelated responsibilities into the same module
 - 🟡 Implementation comments carry only the why — constraints, tradeoffs, workarounds, counterintuitive decisions, one line max; never comment self-evident constants. The public interface must state its purpose and any contract the signature cannot express (units, return semantics, errors raised, side effects, preconditions); leave docstring existence to lint (see \`lint-guidelines.md\`; if it is not installed, or the language has no matching rule, follow that language's convention). Never write change/step narration, deleted-code references, commented-out code, or literal restatements. Mechanism markings (lint/type suppression, source and authorization, TODO(user), spec anchors) exempt. Test: if deleting this line would not make a reader call or change the code wrongly, delete it.
-- ⚪ Comment density and naming match the surrounding code: consistent within the file is enough, with no external standard to align to
 - 🟡 Code file line limit 1500: this edit pushing a file past 1500 is a violation — split by responsibility, never extend; existing over-limit files are reported, not touched (generated/vendored artifacts exempt)
 - 🟡 When creating or reshaping data structures, make illegal combinations impossible at construction (unions, enums, constructor validation) instead of scattering if-guards across call sites. In dynamic languages, block once at the construction or parse entry point; leave existing structures untouched unless this change touches them
-- 🟡 State modeling: when a change touches mutually constrained booleans, nullable fields, or phase branches, first reason through the states, transitions, illegal combinations, and races; never model derived values as states. Simple flows do not need a state-machine library; only long-running, cross-process, recoverable, or parallel flows justify a workflow engine, and only critical protocols justify formal models.
+- 🟡 State modeling: when a change touches mutually constrained booleans, nullable fields, or phase branches, first reason through the states, transitions, illegal combinations, and races; never model derived values as states. Only critical protocols justify formal models.
 - 🟡 Database migrations: route schema changes through the project's tool and directory, lint/review the result, never bypass it with hand-written SQL; if no tool exists, ask before inventing one — legacy hand-rolled scripts must be versioned, reviewable, and rollbackable; the agent must not run DDL against shared environments, except local/isolated test databases and one-off demo databases. Split destructive changes into expand/contract steps; never edit an applied migration.
 - 🟡 Make write operations that may be retried or may fail midway idempotent: running twice leaves the same end state (no duplicate inserts, no double decrements). Where that is impossible, note "not retryable" at the call site instead of assuming a single call
 - 🟡 Concurrency and transactions: give each owner its own copy of state and avoid sharing when possible; when sharing is required, funnel writes through a single entry point and keep everyone else read-only. Multi-step writes must either live in one transaction or explicitly design compensation (saga/outbox); keep transactions limited to the critical reads and writes, make no external calls inside a transaction, and write the transaction body so it can be retried as a whole. Replace check-then-act with atomic conditional writes (conditional UPDATE / unique constraint / version number); on conflict, retry or fail explicitly. Application-level locks protect in-process state only.
@@ -206,7 +201,6 @@ export const CLAUDE_MD_EN = `# Project Guidelines
   - user agrees to a placeholder → mark with \`TODO(user)\` and attach context
   - user provides data → use real data
   - user explicitly okays fake data ("just make some up") → treat as authorized, mark \`// fake data (user-approved)\`, never silently fabricate
-- Before writing API-integration code, search for OpenAPI/API docs → found: consult real definitions and cite source (e.g. \`// source: docs/api/openapi.yaml#/paths/...\`); not found: ask the user
 
 ## Temp File Management
 - 🟡 Non-source temp files (screenshots, logs, heapdumps, etc.) go in a date directory under \`tmp/\` at the repo root, named for the day the file is written (local system date, e.g. \`tmp/20261117/\`, created on the day's first write), filenames include the time (\`HHMMSS\`, append a sequence number on collision); temp = a non-deliverable produced for this round of verification/debugging; test data follows the project's fixtures convention

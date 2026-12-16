@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- 员工规范删除注释密度偏好与重复的 OpenAPI 对接条款，压缩竞态防护门槛，并保留状态建模中的关键协议形式化模型提示
+
 ## [0.3.136] - 2026-12-16
 
 ### Changed
