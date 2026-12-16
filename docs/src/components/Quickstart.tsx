@@ -256,8 +256,8 @@ export function Quickstart() {
       </p>
 
       <p className="works-with reveal">
-        <span className="browser-tools-label-zh">浏览器工具（自行安装）：</span>
-        <span className="browser-tools-label-en">Browser tools (self-managed):</span>
+        <span className="browser-tools-label-zh">浏览器工具（自行安装；Playwright MCP 默认，Chrome DevTools MCP 兜底）：</span>
+        <span className="browser-tools-label-en">Browser tools (self-managed; Playwright MCP default, Chrome DevTools MCP fallback):</span>
         <a
           href="https://playwright.dev/docs/getting-started-mcp"
           target="_blank"

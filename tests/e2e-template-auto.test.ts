@@ -68,14 +68,16 @@ describe("e2e-command template: autonomous mode", () => {
     expect(template).toContain("npx playwright test");
   });
 
-  it("treats Playwright MCP and chrome-devtools as peers", () => {
+  it("defaults to Playwright MCP with chrome-devtools as fallback", () => {
     expect(template).not.toContain("Steps 5–9");
     expect(template).toContain("First execution, re-run, gate, regression");
     expect(template).toContain("Repair loop (Step 9, Phase 2");
     expect(template).toContain(
-      "Playwright MCP (`playwright`, `@playwright/mcp`) and chrome-devtools are peers",
+      "Use Playwright MCP (`playwright`, `@playwright/mcp`) by default",
     );
-    expect(template).toContain("use whichever the session has attached");
+    expect(template).toContain(
+      "do not use chrome-devtools unless Playwright MCP is absent or, after trying it, cannot complete the step",
+    );
     expect(template).toContain(
       "Never write a throwaway script while any browser tool (Playwright MCP or chrome-devtools) is present",
     );
@@ -84,6 +86,17 @@ describe("e2e-command template: autonomous mode", () => {
       "claude mcp add --scope project playwright npx @playwright/mcp@latest",
     );
     expect(template).toContain("**Roles** (workflow phases)");
+
+    // Default first, fallback second — not peers.
+    const section = template.slice(
+      template.indexOf("**Browser tools**"),
+      template.indexOf("**Context budget**"),
+    );
+    const defaultAt = section.indexOf("Use Playwright MCP");
+    const fallbackAt = section.indexOf("do not use chrome-devtools unless");
+    expect(defaultAt).toBeGreaterThan(-1);
+    expect(fallbackAt).toBeGreaterThan(-1);
+    expect(defaultAt).toBeLessThan(fallbackAt);
   });
 
   // The diagnosis loop must stay anchored: failure artifacts first, then an
@@ -114,7 +127,7 @@ describe("e2e-command template: autonomous mode", () => {
     // state cannot work; the session-state paragraph must say so.
     expect(template).toContain("never switch browser servers to carry state");
     // The repair row must put the failure artifact first, then route to an
-    // attached browser tool without enumerating tool names.
+    // attached browser tool (Playwright MCP; chrome-devtools only as fallback).
     const rowStart = at("Repair loop (Step 9, Phase 2");
     const rowEnd = routing.indexOf("\n", rowStart);
     expect(rowEnd).toBeGreaterThan(rowStart);
@@ -134,6 +147,9 @@ describe("e2e-command template: autonomous mode", () => {
     const fixStep = template.slice(fixStart, fixEnd);
     expect(fixStep).toContain("connected browser tool");
     expect(fixStep).toContain("error-context.md");
+    expect(fixStep).toContain(
+      "Playwright MCP by default, falling back to chrome-devtools only when it is absent or cannot complete the step",
+    );
   });
 
   // The routing rule says to record the tool, but `app-exploration.md` had no
@@ -187,10 +203,9 @@ describe("e2e-command template: autonomous mode", () => {
     expect(miniSection).toContain("has no `BASE_URL:`");
     expect(miniSection).not.toContain("`BASE_URL:` and `Browser tools:` header lines");
 
-    // The two browser tools are peers; no rung numbering or step-down order
-    // may come back.
+    // Playwright MCP is the default and chrome-devtools the fallback; no
+    // numbered rungs may come back.
     expect(template).not.toMatch(/rung/i);
-    expect(template).not.toMatch(/step-down/i);
 
     const reportSection = template.slice(
       template.indexOf("### 10. Report results"),

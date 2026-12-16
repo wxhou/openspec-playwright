@@ -97,7 +97,7 @@ Invoke the installed command as `/openspec-e2e <change>` in every editor except 
 
 ## MCP
 
-Playwright MCP is user-managed: add the browser-only `playwright` server (`npx @playwright/mcp@latest`) in your editor's MCP configuration (Claude Code: `claude mcp add --scope project playwright npx @playwright/mcp@latest`); see the [Playwright MCP docs](https://playwright.dev/docs/getting-started-mcp). [Chrome DevTools MCP](https://developer.chrome.com/blog/chrome-devtools-mcp) is a peer — use whichever server the session has attached. openspec-pw never writes MCP config; without either, the workflow uses `openspec-pw explore`, the CLI, and run artifacts. Pi and DeepSeek Harness fall back to `openspec-pw explore`.
+Playwright MCP is user-managed and the default browser tool: add the browser-only `playwright` server (`npx @playwright/mcp@latest`) in your editor's MCP configuration (Claude Code: `claude mcp add --scope project playwright npx @playwright/mcp@latest`); see the [Playwright MCP docs](https://playwright.dev/docs/getting-started-mcp). Use only Playwright MCP unless it is absent or cannot complete the step; [Chrome DevTools MCP](https://developer.chrome.com/blog/chrome-devtools-mcp) is the fallback. openspec-pw never writes MCP config; without either, the workflow uses `openspec-pw explore`, the CLI, and run artifacts. Pi and DeepSeek Harness fall back to `openspec-pw explore`.
 
 ## Targets
 
