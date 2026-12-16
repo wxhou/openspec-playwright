@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.136] - 2026-12-16
 
 ### Changed
 - E2E 流程默认只用 Playwright MCP 进行浏览器操作，仅在其未附加或无法完成步骤时降级到 Chrome DevTools MCP
