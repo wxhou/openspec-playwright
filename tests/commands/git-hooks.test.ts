@@ -93,7 +93,10 @@ describe("git pre-push hook module", () => {
     expect(content).toContain(
       "openspec-pw gate --hook --only validate,lint,typecheck,test,removal </dev/null || exit $?",
     );
-    expect(statSync(result.path).mode & 0o111).not.toBe(0);
+    // Windows has no executable mode bit exposed via stat.
+    if (process.platform !== "win32") {
+      expect(statSync(result.path).mode & 0o111).not.toBe(0);
+    }
   });
 
   it("installs the full tier with flake and e2e", () => {
@@ -272,8 +275,12 @@ describe("git pre-push hook module", () => {
     const installed = installGitHook(worktree, "static");
     expect("error" in installed).toBe(false);
     if ("error" in installed) return;
-    expect(realpathSync(installed.path)).toBe(
-      realpathSync(join(main, ".git", "hooks", "pre-push")),
+    const canonical = (path: string) =>
+      process.platform === "win32"
+        ? realpathSync.native(path).toLowerCase()
+        : realpathSync(path);
+    expect(canonical(installed.path)).toBe(
+      canonical(join(main, ".git", "hooks", "pre-push")),
     );
     expect(existsSync(installed.path)).toBe(true);
   });
