@@ -263,6 +263,30 @@ describe("generateGithubWorkflow", () => {
     await generateGithubWorkflow(tmpDir);
     expect(readFileSync(join(tmpDir, ".github", "workflows", "openspec-pw.yml"), "utf-8")).toBe("existing");
   });
+
+  it("writes report capture and the job summary step", async () => {
+    const { generateGithubWorkflow } = await import("../../src/commands/init.js");
+    await generateGithubWorkflow(tmpDir);
+    const content = readFileSync(
+      join(tmpDir, ".github", "workflows", "openspec-pw.yml"),
+      "utf-8",
+    );
+    expect(content).toContain("openspec-pw-web-report.json");
+    expect(content).toContain("--add-reporter=json");
+    expect(content).toContain("openspec-pw summary");
+    expect(content).toContain('>> "$GITHUB_STEP_SUMMARY"');
+  });
+
+  it("writes both suite report paths for the API companion workflow", async () => {
+    const { generateGithubWorkflow } = await import("../../src/commands/init.js");
+    await generateGithubWorkflow(tmpDir, "web", true);
+    const content = readFileSync(
+      join(tmpDir, ".github", "workflows", "openspec-pw.yml"),
+      "utf-8",
+    );
+    expect(content).toContain("openspec-pw-web-report.json");
+    expect(content).toContain("openspec-pw-api-report.json");
+  });
 });
 
 // ─── command execution: shared/exec wrapper ───────────────────────────────

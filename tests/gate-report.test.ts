@@ -592,4 +592,22 @@ describe("per-test ledger summaries", () => {
     expect(summary.tests[0].tags).toEqual(["@smoke"]);
     expect(summary.tests[2].tags).toEqual(["@flaky"]);
   });
+
+  it("builds deep titled title paths in linear time", () => {
+    const depth = 10_000;
+    const leaf =
+      '{"specs":[{"title":"deep test","file":"deep.spec.ts","tests":[{"results":[{"status":"failed"}]}]}]}';
+    let nested = leaf;
+    for (let i = depth - 1; i >= 0; i--) {
+      nested = `{"title":"s${i}","suites":[${nested}]}`;
+    }
+    const summary = parsePlaywrightReport(`{"suites":[${nested}]}`);
+    expect("error" in summary).toBe(false);
+    if ("error" in summary) return;
+    const expected = Array.from({ length: depth }, (_, i) => `s${i}`)
+      .concat("deep test")
+      .join(" › ");
+    expect(summary.tests[0].titlePath).toBe(expected);
+    expect(summary.failureCauses[0].titlePath).toBe(expected);
+  });
 });

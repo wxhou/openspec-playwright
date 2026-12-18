@@ -69,6 +69,69 @@ function addCompanionArtifactPaths(rendered: string): string {
 }
 
 /**
+ * Shell lines for a Playwright step that captures a JSON report without
+ * altering a reporter the project already configured. When the config has a
+ * JSON reporter, reuse its output file; when it writes to stdout or config
+ * loading fails, keep the original command and let summary mark the report
+ * unavailable.
+ */
+export function captureRunLines(reportFile: string, configPath?: string): string[] {
+  const testCommand = configPath
+    ? `npx playwright test --config ${configPath}`
+    : "npx playwright test";
+  return [
+    `REPORT_FILE="$RUNNER_TEMP/${reportFile}"`,
+    `PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)`,
+    `case "$PW_HELP" in`,
+    `  *--add-reporter*)`,
+    `    CAPTURE_FILE="\${REPORT_FILE}.capture"`,
+    `    CAPTURE_FILE="$CAPTURE_FILE" node - <<'NODE'`,
+    `const fs = require("node:fs");`,
+    `const path = require("node:path");`,
+    `(async () => {`,
+    `  let mode = "skip";`,
+    `  try {`,
+    `    const testPkg = require.resolve("@playwright/test/package.json");`,
+    `    const { configLoader } = require(require.resolve("playwright/lib/common", { paths: [path.dirname(testPkg)] }));`,
+    `    const config = await configLoader.loadConfig(configLoader.resolveConfigLocation(${configPath ? JSON.stringify(configPath) : ""}));`,
+    `    const json = (config.config.reporter || []).find(([name]) => name === "json");`,
+    `    if (!json) {`,
+    `      mode = "add";`,
+    `    } else {`,
+    `      const options = json[1] || {};`,
+    `      const envFile = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE;`,
+    `      const output = envFile`,
+    `        ? path.resolve(process.cwd(), envFile)`,
+    `        : options.outputFile`,
+    `          ? path.resolve(config.configDir, options.outputFile)`,
+    `          : "";`,
+    `      if (output) mode = \`reuse:\${output}\`;`,
+    `    }`,
+    `  } catch {}`,
+    `  fs.writeFileSync(process.env.CAPTURE_FILE, mode);`,
+    `})();`,
+    `NODE`,
+    `    CAPTURE=$(cat "$CAPTURE_FILE" 2>/dev/null || true)`,
+    `    case "$CAPTURE" in`,
+    `      add) PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" ${testCommand} --add-reporter=json ;;`,
+    `      reuse:*)`,
+    `        if ${testCommand}; then`,
+    `          PW_STATUS=0`,
+    `        else`,
+    `          PW_STATUS=$?`,
+    `        fi`,
+    `        cp "\${CAPTURE#reuse:}" "$REPORT_FILE" 2>/dev/null || true`,
+    `        exit "$PW_STATUS"`,
+    `        ;;`,
+    `      *) ${testCommand} ;;`,
+    `    esac`,
+    `    ;;`,
+    `  *) ${testCommand} ;;`,
+    `esac`,
+  ];
+}
+
+/**
  * Web + API companion: the API suite needs no browser binaries, so its step
  * runs before the browser install and carries only the API origin/auth
  * variables. The Web step keeps its own credentials; the doctor step gets no
@@ -87,7 +150,11 @@ function renderCompanionWorkflow(template: string): string {
     const indent = match[1];
     const step = [
       `${indent}- name: Run API E2E tests`,
-      `${indent}  run: npx playwright test --config playwright.api.config.ts`,
+      `${indent}  run: |`,
+      ...captureRunLines(
+        "openspec-pw-api-report.json",
+        "playwright.api.config.ts",
+      ).map((line) => `${indent}    ${line}`),
       `${indent}  env:`,
       `${indent}    E2E_API_BASE_URL: \${{ secrets.E2E_API_BASE_URL }}`,
       `${indent}    E2E_API_SERVER_COMMAND: \${{ vars.E2E_API_SERVER_COMMAND }}`,
@@ -99,7 +166,20 @@ function renderCompanionWorkflow(template: string): string {
     ].join("\n");
     rendered = rendered.replace(match[0], step + match[0]);
   }
+  rendered = addCompanionReportPaths(rendered);
   return addCompanionArtifactPaths(rendered);
+}
+
+/**
+ * The companion workflow writes two suite-specific JSON reports; add the API
+ * report to the summary step alongside the template's Web report.
+ */
+function addCompanionReportPaths(rendered: string): string {
+  return rendered.replace(
+    /^([ \t]*)--report "\$RUNNER_TEMP\/openspec-pw-web-report\.json" \\$/m,
+    (line: string, indent: string) =>
+      `${line}\n${indent}--report "$RUNNER_TEMP/openspec-pw-api-report.json" \\`,
+  );
 }
 
 const COMPANION_STEP_ENV = [
@@ -321,6 +401,8 @@ function renderApiWorkflow(template: string, hasLockfile: boolean): string {
 
   return out
     .join("\n")
+    .split("openspec-pw-web-report.json")
+    .join("openspec-pw-api-report.json")
     .split("${{ secrets.BASE_URL || 'http://localhost:3000' }}")
     .join("${{ secrets.BASE_URL }}")
     // The web auth default targets a generic browser login; API targets must

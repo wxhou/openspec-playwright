@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { execFileSync } from "child_process";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   existsSync,
@@ -60,6 +61,10 @@ import {
   RemoveError,
 } from "../../src/commands/remove.js";
 import { syncRunner } from "../../src/commands/miniprogram-runner.js";
+import {
+  GIT_HOOK_BEGIN,
+  installGitHook,
+} from "../../src/commands/git-hooks.js";
 
 const mockedDetectCodeGraphStatus = vi.mocked(detectCodeGraphStatus);
 const mockedDetectAdapters = vi.mocked(detectAdapters);
@@ -767,6 +772,108 @@ describe("removeInProject() MCP ownership", () => {
     await removeInProject(tmp, { all: true });
 
     expect(readFileSync(mcp, "utf-8")).toBe(original);
+  });
+});
+
+// ─── Git hook ────────────────────────────────────────────────────────────
+
+describe("removeInProject() git hook", () => {
+  const prePush = () => join(tmp, ".git", "hooks", "pre-push");
+  const initGit = () => execFileSync("git", ["init", "-q"], { cwd: tmp });
+
+  it("removes the managed block and preserves user hook content", async () => {
+    initGit();
+    const original = "#!/bin/sh\necho user-check\n";
+    writeFileSync(prePush(), original);
+    installGitHook(tmp, "static");
+
+    await removeInProject(tmp);
+
+    expect(readFileSync(prePush(), "utf-8")).toBe(original);
+  });
+
+  it("deletes a tool-only git hook", async () => {
+    initGit();
+    installGitHook(tmp, "static");
+
+    await removeInProject(tmp);
+
+    expect(existsSync(prePush())).toBe(false);
+  });
+
+  it("skips malformed markers with a notice and keeps the file", async () => {
+    initGit();
+    const original = `#!/bin/sh\n${GIT_HOOK_BEGIN}\n`;
+    writeFileSync(prePush(), original);
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log");
+    spy.mockImplementation((msg?: unknown) => lines.push(String(msg)));
+    try {
+      await removeInProject(tmp);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(readFileSync(prePush(), "utf-8")).toBe(original);
+    expect(lines.join("\n")).toContain("Git hook skipped");
+  });
+
+  it("skips a symlinked hook target", async () => {
+    if (process.platform === "win32") return;
+    initGit();
+    const outside = mkdtempSync(join(tmpdir(), "ospw-git-hook-outside-"));
+    try {
+      const target = join(outside, "pre-push");
+      const original = "#!/bin/sh\necho shared\n";
+      writeFileSync(target, original);
+      symlinkSync(target, prePush());
+      const lines: string[] = [];
+      const spy = vi.spyOn(console, "log");
+      spy.mockImplementation((msg?: unknown) => lines.push(String(msg)));
+      try {
+        await removeInProject(tmp);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(readFileSync(target, "utf-8")).toBe(original);
+      expect(lines.join("\n")).toContain("Git hook skipped");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("skips a global core.hooksPath outside the repository", async () => {
+    initGit();
+    const outside = mkdtempSync(join(tmpdir(), "ospw-git-hook-shared-"));
+    try {
+      const sharedHook = join(outside, "pre-push");
+      const original = `#!/bin/sh\n${GIT_HOOK_BEGIN}\necho shared\n`;
+      writeFileSync(sharedHook, original);
+      execFileSync("git", ["config", "core.hooksPath", outside], { cwd: tmp });
+      const lines: string[] = [];
+      const spy = vi.spyOn(console, "log");
+      spy.mockImplementation((msg?: unknown) => lines.push(String(msg)));
+      try {
+        await removeInProject(tmp);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(readFileSync(sharedHook, "utf-8")).toBe(original);
+      expect(lines.join("\n")).toContain("Git hook skipped");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not clean git hooks in batch mode", async () => {
+    initGit();
+    installGitHook(tmp, "static");
+
+    await removeInProject(tmp, { all: true });
+
+    expect(existsSync(prePush())).toBe(true);
   });
 });
 

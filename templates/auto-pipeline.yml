@@ -79,7 +79,18 @@ jobs:
       # open at once. These four checks do not need one; the agent job runs the
       # full gate (validate + e2e included) before it opens the PR.
       - name: Gate
-        run: openspec-pw gate --only lint,typecheck,test,flake --keep-going
+        run: |
+          set -o pipefail
+          openspec-pw gate --only lint,typecheck,test,flake --keep-going --json | tee gate.json
+
+      - name: Write job summary
+        if: always()
+        continue-on-error: true
+        run: |
+          openspec-pw summary \
+            --gate gate.json \
+            --artifacts-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts" \
+            >> "$GITHUB_STEP_SUMMARY"
 
   # ── Agent: label or manual dispatch only ────────────────────────────────
   agent:
@@ -275,6 +286,16 @@ jobs:
             esac
           fi
           openspec-pw gate "$CHANGE" "${ARGS[@]}" --json --keep-going | tee gate.json
+
+      - name: Write job summary
+        if: always()
+        continue-on-error: true
+        run: |
+          ARGS=(--gate gate.json --artifacts-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts")
+          if [ -f "$RUNNER_TEMP/ledger.json" ]; then
+            ARGS+=(--ledger "$RUNNER_TEMP/ledger.json")
+          fi
+          openspec-pw summary "${ARGS[@]}" >> "$GITHUB_STEP_SUMMARY"
 
       # Advisory only: checks the implementation against the change artifacts and
       # records the report in the PR. It never decides whether the PR opens.

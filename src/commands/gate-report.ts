@@ -186,7 +186,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * a TypeError escaping the gate (design: 不崩溃也不放行).
  */
 function malformedReportPart(suites: unknown[]): string | null {
-  for (const suite of suites) {
+  const pending: unknown[] = [];
+  for (let i = suites.length - 1; i >= 0; i--) pending.push(suites[i]);
+  while (pending.length > 0) {
+    const suite = pending.pop();
     if (!isRecord(suite)) return "a malformed suite entry";
     for (const key of ["title", "file"] as const) {
       if (suite[key] !== undefined && typeof suite[key] !== "string") {
@@ -240,13 +243,36 @@ function malformedReportPart(suites: unknown[]): string | null {
         }
       }
     }
-    const nested = malformedReportPart((suite.suites ?? []) as unknown[]);
-    if (nested !== null) return nested;
+    const nested = (suite.suites ?? []) as unknown[];
+    for (let i = nested.length - 1; i >= 0; i--) pending.push(nested[i]);
   }
   return null;
 }
 
 const FAILURE_STATUSES = new Set(["failed", "timedOut", "interrupted"]);
+
+interface PathNode {
+  title: string;
+  parent: PathNode | null;
+}
+
+/**
+ * Materialize the describe path on demand. Storing a linked node per suite
+ * keeps traversal linear in depth instead of copying the whole path array for
+ * every nested suite.
+ */
+function joinTitlePath(
+  suitePath: PathNode | null,
+  title: string,
+): string | undefined {
+  const parts: string[] = [];
+  if (title) parts.push(title);
+  for (let node = suitePath; node !== null; node = node.parent) {
+    if (node.title) parts.push(node.title);
+  }
+  if (parts.length <= 1) return undefined;
+  return parts.reverse().join(" › ");
+}
 
 /** Map Playwright's per-test outcome to the ledger's state model. */
 function ledgerStatus(
@@ -305,20 +331,27 @@ export function parsePlaywrightReport(
   let total = 0;
   let skippedTests = 0;
 
-  const walk = (suite: PlaywrightSuite, path: string[]): void => {
+  const pending: Array<{ suite: PlaywrightSuite; path: PathNode | null }> = [];
+  for (let i = report.suites.length - 1; i >= 0; i--) {
+    pending.push({ suite: report.suites[i], path: null });
+  }
+  while (pending.length > 0) {
+    const { suite, path } = pending.pop()!;
     // The top-level suite is named after the spec file; it is not a describe.
     const suiteTitle = suite.title ?? "";
     const isFileSuite =
       (suite.file !== undefined && suiteTitle === suite.file) ||
-      (path.length === 0 && /\.(spec|test)\.[cm]?[jt]sx?$/.test(suiteTitle));
+      (path === null && /\.(spec|test)\.[cm]?[jt]sx?$/.test(suiteTitle));
     const suitePath =
-      isFileSuite || suiteTitle === "" ? path : [...path, suiteTitle];
+      isFileSuite || suiteTitle === ""
+        ? path
+        : { title: suiteTitle, parent: path };
     for (const spec of suite.specs ?? []) {
       const file = spec.file ?? suite.file ?? "";
       const title = spec.title ?? "";
       for (const test of spec.tests ?? []) {
         const results = test.results ?? [];
-        const titlePathParts = [...suitePath, title].filter(Boolean);
+        const titlePath = joinTitlePath(suitePath, title);
         if (results.length > 0) {
           const tags = [
             ...(spec.tags ?? []).map(reportTag),
@@ -326,9 +359,7 @@ export function parsePlaywrightReport(
           ];
           ledgerTests.push({
             title,
-            ...(titlePathParts.length > 1
-              ? { titlePath: titlePathParts.join(" › ") }
-              : {}),
+            ...(titlePath !== undefined ? { titlePath } : {}),
             file,
             ...(test.projectName ? { project: test.projectName } : {}),
             status: ledgerStatus(test, results),
@@ -362,9 +393,7 @@ export function parsePlaywrightReport(
           failureCauses.push({
             title,
             file,
-            ...(titlePathParts.length > 1
-              ? { titlePath: titlePathParts.join(" › ") }
-              : {}),
+            ...(titlePath !== undefined ? { titlePath } : {}),
             ...(test.projectName ? { project: test.projectName } : {}),
             cause: attribution.cause,
             evidence: attribution.evidence,
@@ -399,9 +428,7 @@ export function parsePlaywrightReport(
             failureCauses.push({
               title,
               file,
-              ...(titlePathParts.length > 1
-                ? { titlePath: titlePathParts.join(" › ") }
-                : {}),
+              ...(titlePath !== undefined ? { titlePath } : {}),
               ...(test.projectName ? { project: test.projectName } : {}),
               cause: attribution.cause,
               evidence: attribution.evidence,
@@ -412,9 +439,11 @@ export function parsePlaywrightReport(
         }
       }
     }
-    for (const child of suite.suites ?? []) walk(child, suitePath);
-  };
-  for (const suite of report.suites) walk(suite, []);
+    const children = suite.suites ?? [];
+    for (let i = children.length - 1; i >= 0; i--) {
+      pending.push({ suite: children[i], path: suitePath });
+    }
+  }
 
   const config = isRecord(report.config) ? report.config : undefined;
   const rootDir =

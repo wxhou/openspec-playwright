@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `openspec-pw summary` renders a compact Markdown summary from gate, Playwright report and scenario ledger JSON with explicit size limits and honest `unavailable` sections
+- `init --ci` 生成的 E2E workflow 在支持 `--add-reporter` 时按套件采集 JSON 报告并写入 job summary 与运行链接；已有 JSON reporter 配置保持原样（复用其输出文件或跳过采集），旧版 Playwright 回退原命令，摘要步骤不改变测试结论且不携带 secrets
+- auto-pipeline 的 PR `gate` 与 agent `Gate` 步骤把门禁裁决、检查结果与场景账本写入 job summary，不改变门禁退出码、权限、PR 正文或账本 artifact
+- `init --git-hook[=static|full]` 在仓库生效的 hooks 目录安装受管 git `pre-push` 钩子，复用 `gate --hook` 档位并保留用户已有钩子；超时按阻断推送处理（Stop hook 保持非阻塞），`--no-git-hook` 与单项目 `remove` 移除受管块或仅工具文件并保留用户内容，拒绝符号链接、损坏标记与项目外 `core.hooksPath`
+
 ### Changed
 - 员工规范删除注释密度偏好与重复的 OpenAPI 对接条款，压缩竞态防护门槛，并保留状态建模中的关键协议形式化模型提示
 

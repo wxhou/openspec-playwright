@@ -207,6 +207,68 @@ describe("gate: API companion", () => {
     }
   });
 
+  it("blocks the push when the git pre-push hook deadline is reached", async () => {
+    let now = 1_000_000;
+    const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const base = makeExec(root);
+      const calls: string[] = [];
+      const exec: Executor = (cmd, args, opts) => {
+        calls.push(posix([cmd, ...args].join(" ")));
+        const result = base(cmd, args, opts);
+        if (cmd === "npx" && args[0] === "playwright") now += 900_000;
+        return result;
+      };
+      const lines = capture();
+      const code = await gate(
+        "demo",
+        { hook: true, only: "e2e" },
+        { cwd: root, exec, err: lines.out, hookPayload: {}, gitHook: true },
+      );
+      expect(code).toBe(2);
+      expect(lines.lines.join("\n")).toContain("blocking push");
+      expect(
+        calls.filter((call) => call.startsWith("npx playwright test")),
+      ).toHaveLength(1);
+    } finally {
+      dateSpy.mockRestore();
+    }
+  });
+
+  it("blocks the push when a git pre-push hook deadline is reached before a check", async () => {
+    let now = 1_000_000;
+    const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const base = makeExec(root);
+      const calls: string[] = [];
+      const exec: Executor = (cmd, args, opts) => {
+        calls.push(posix([cmd, ...args].join(" ")));
+        const result = base(cmd, args, opts);
+        if (cmd === "npm" && args[0] === "run" && args[1] === "lint") {
+          now += 400_000;
+        }
+        return result;
+      };
+      const lines = capture();
+      const code = await gate(
+        "demo",
+        { hook: true, only: "lint,typecheck", keepGoing: true },
+        {
+          cwd: root,
+          exec,
+          err: lines.out,
+          hookPayload: {},
+          gitHook: true,
+        },
+      );
+      expect(code).toBe(2);
+      expect(lines.lines.join("\n")).toContain("blocking push");
+      expect(calls.filter((call) => call.startsWith("npm run typecheck"))).toHaveLength(0);
+    } finally {
+      dateSpy.mockRestore();
+    }
+  });
+
   it("fails when the API suite fails and the Web suite passes", async () => {
     const exec = makeExec(root, {
       "npx playwright test --config": FAIL,

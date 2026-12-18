@@ -1,7 +1,20 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
+import { spawnSync } from "child_process";
+import { tmpdir } from "os";
+import { join } from "path";
 import { fileURLToPath } from "url";
-import { renderWorkflowTemplate } from "../../src/shared/workflow-render.js";
+import {
+  captureRunLines,
+  renderWorkflowTemplate,
+} from "../../src/shared/workflow-render.js";
 
 // A Windows checkout gives templates CRLF endings; the renderer splits on
 // `\n`, so normalize before asserting whole-line strings.
@@ -340,7 +353,7 @@ describe("bundled github workflow template", () => {
     expect(rendered.match(/E2E_API_ROLES:/g)).toHaveLength(1);
     const doctorBlock = rendered.slice(
       rendered.indexOf("run: openspec-pw doctor --json"),
-      rendered.indexOf("run: npx playwright test"),
+      rendered.indexOf("- name: Run E2E tests"),
     );
     expect(doctorBlock).not.toContain("E2E_API_TOKEN");
     expect(doctorBlock).not.toContain("E2E_API_ROLES");
@@ -366,6 +379,88 @@ describe("bundled github workflow template", () => {
     expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
   });
 
+  it("keeps the template Run E2E block identical to the capture helper", () => {
+    const lines = readTemplate().split("\n");
+    const runAt = lines.findIndex(
+      (line) => line.trim() === "run: |",
+      lines.findIndex((line) => line.trim() === "- name: Run E2E tests"),
+    );
+    expect(runAt).toBeGreaterThan(-1);
+    const indent = lines[runAt].match(/^\s*/)![0].length + 2;
+    const body: string[] = [];
+    for (let i = runAt + 1; i < lines.length; i++) {
+      if (!lines[i].startsWith(" ".repeat(indent))) break;
+      body.push(lines[i].slice(indent));
+    }
+    expect(body).toEqual(captureRunLines("openspec-pw-web-report.json"));
+  });
+
+  it("captures a JSON report and writes a non-blocking job summary", () => {
+    const template = readTemplate();
+    expect(template).toContain(
+      'REPORT_FILE="$RUNNER_TEMP/openspec-pw-web-report.json"',
+    );
+    expect(template).toContain(
+      "PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)",
+    );
+    expect(template).toContain('CAPTURE_FILE="${REPORT_FILE}.capture"');
+    expect(template).toContain(
+      'PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --add-reporter=json',
+    );
+    expect(template).toContain('cp "${CAPTURE#reuse:}" "$REPORT_FILE"');
+    expect(template).toContain("if npx playwright test; then");
+    expect(template).not.toContain("export PLAYWRIGHT_JSON_OUTPUT_FILE=");
+    expect(template).toContain("*) npx playwright test ;;");
+    expect(template).toContain("playwright/lib/common");
+
+    const summaryAt = template.indexOf("- name: Summarize test results");
+    expect(summaryAt).toBeGreaterThan(template.indexOf("- name: Run E2E tests"));
+    const summary = template.slice(summaryAt);
+    expect(summary).toContain("if: always()");
+    expect(summary).toContain("continue-on-error: true");
+    expect(summary).toContain(
+      '--report "$RUNNER_TEMP/openspec-pw-web-report.json"',
+    );
+    expect(summary).toContain(
+      '--artifacts-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts"',
+    );
+    expect(summary).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    expect(summary).not.toContain("secrets.");
+    expect(summary).not.toContain("E2E_");
+  });
+
+  it("uses a distinct API report path and summary on the API target", () => {
+    const rendered = renderWorkflowTemplate(readTemplate(), { target: "api" });
+    expect(rendered).toContain(
+      'REPORT_FILE="$RUNNER_TEMP/openspec-pw-api-report.json"',
+    );
+    expect(rendered).not.toContain("openspec-pw-web-report.json");
+    expect(rendered).toContain(
+      'PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --add-reporter=json',
+    );
+    expect(rendered).toContain("*) npx playwright test ;;");
+    expect(rendered).toContain(
+      '--report "$RUNNER_TEMP/openspec-pw-api-report.json"',
+    );
+  });
+
+  it("keeps report capture and summary in the mini-program workflow", () => {
+    const rendered = renderWorkflowTemplate(readTemplate(), {
+      target: "miniprogram",
+      buildCommand: "npm run build:mp-weixin",
+    });
+    expect(rendered).toContain(
+      'REPORT_FILE="$RUNNER_TEMP/openspec-pw-web-report.json"',
+    );
+    expect(rendered).toContain(
+      'PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --add-reporter=json',
+    );
+    expect(rendered).toContain("- name: Summarize test results");
+    expect(rendered.indexOf("npm run build:mp-weixin")).toBeLessThan(
+      rendered.indexOf("- name: Run E2E tests"),
+    );
+  });
+
   it("inserts the companion API step before the browser install with scoped env", () => {
     const template = readTemplate();
     const rendered = renderWorkflowTemplate(template, {
@@ -381,6 +476,15 @@ describe("bundled github workflow template", () => {
     expect(browserAt).toBeLessThan(webAt);
     expect(rendered).toContain(
       "npx playwright test --config playwright.api.config.ts",
+    );
+    expect(rendered).toContain(
+      'REPORT_FILE="$RUNNER_TEMP/openspec-pw-api-report.json"',
+    );
+    expect(rendered).toContain(
+      'PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --config playwright.api.config.ts --add-reporter=json',
+    );
+    expect(rendered).toContain(
+      'configLoader.resolveConfigLocation("playwright.api.config.ts")',
     );
 
     const apiBlock = rendered.slice(apiAt, browserAt);
@@ -398,6 +502,14 @@ describe("bundled github workflow template", () => {
     expect(apiBlock).not.toContain("E2E_USERNAME");
     expect(apiBlock).not.toContain("E2E_PASSWORD");
     expect(apiBlock).not.toMatch(/^\s*BASE_URL:/m);
+    expect(apiBlock).not.toContain("PLAYWRIGHT_JSON_OUTPUT_FILE:");
+
+    const summary = rendered.slice(
+      rendered.indexOf("- name: Summarize test results"),
+    );
+    expect(summary).toMatch(
+      /--report "\$RUNNER_TEMP\/openspec-pw-web-report\.json" \\\n\s+--report "\$RUNNER_TEMP\/openspec-pw-api-report\.json"/,
+    );
 
     // Web credentials stay on the Web step; API env does not leak to it.
     const webBlock = rendered.slice(webAt);
@@ -417,5 +529,77 @@ describe("bundled github workflow template", () => {
     expect(rendered).toContain("tests/api/test-results/");
     expect(rendered).toContain("tests/playwright/test-results/");
     expect(rendered.match(/run: npx playwright install/g)).toHaveLength(1);
+  });
+});
+
+describe("CI report capture detection", () => {
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+
+  function captureScript(text: string): string {
+    const lines = text.split("\n");
+    const start = lines.findIndex((line) =>
+      line.includes("node - <<'NODE'"),
+    );
+    expect(start).toBeGreaterThan(-1);
+    const script: string[] = [];
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i].trim() === "NODE") {
+        return script.map((line) => line.replace(/^ {10}/, "")).join("\n");
+      }
+      script.push(lines[i]);
+    }
+    throw new Error("unterminated NODE heredoc");
+  }
+
+  function detectMode(config: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "openspec-pw-capture-"));
+    try {
+      symlinkSync(
+        join(repoRoot, "node_modules"),
+        join(dir, "node_modules"),
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      mkdirSync(join(dir, "tests"), { recursive: true });
+      writeFileSync(join(dir, "playwright.config.js"), config);
+      const script = captureScript(readTemplate());
+      const result = spawnSync(process.execPath, ["-"], {
+        cwd: dir,
+        input: script,
+        encoding: "utf-8",
+        env: { ...process.env, CAPTURE_FILE: join(dir, "capture.txt") },
+      });
+      expect(result.status).toBe(0);
+      return readFileSync(join(dir, "capture.txt"), "utf-8");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("adds a JSON reporter when the project has none", () => {
+    expect(detectMode("module.exports = { testDir: './tests' };\n")).toBe(
+      "add",
+    );
+  });
+
+  it("reuses an existing JSON reporter output file", () => {
+    const mode = detectMode(
+      "module.exports = { testDir: './tests', reporter: [['json', { outputFile: 'reports/out.json' }]] };\n",
+    );
+    expect(mode.startsWith("reuse:")).toBe(true);
+    expect(mode.endsWith(join("reports", "out.json"))).toBe(true);
+  });
+
+  it("leaves a stdout-only JSON reporter untouched", () => {
+    expect(
+      detectMode(
+        "module.exports = { testDir: './tests', reporter: 'json' };\n",
+      ),
+    ).toBe("skip");
+  });
+
+  it("skips capture when the config cannot be loaded", () => {
+    expect(
+      detectMode("throw new Error('bad config');\n"),
+    ).toBe("skip");
   });
 });

@@ -54,7 +54,55 @@ jobs:
         run: openspec-pw doctor --json
 
       - name: Run E2E tests
-        run: npx playwright test
+        run: |
+          REPORT_FILE="$RUNNER_TEMP/openspec-pw-web-report.json"
+          PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)
+          case "$PW_HELP" in
+            *--add-reporter*)
+              CAPTURE_FILE="${REPORT_FILE}.capture"
+              CAPTURE_FILE="$CAPTURE_FILE" node - <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          (async () => {
+            let mode = "skip";
+            try {
+              const testPkg = require.resolve("@playwright/test/package.json");
+              const { configLoader } = require(require.resolve("playwright/lib/common", { paths: [path.dirname(testPkg)] }));
+              const config = await configLoader.loadConfig(configLoader.resolveConfigLocation());
+              const json = (config.config.reporter || []).find(([name]) => name === "json");
+              if (!json) {
+                mode = "add";
+              } else {
+                const options = json[1] || {};
+                const envFile = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE;
+                const output = envFile
+                  ? path.resolve(process.cwd(), envFile)
+                  : options.outputFile
+                    ? path.resolve(config.configDir, options.outputFile)
+                    : "";
+                if (output) mode = `reuse:${output}`;
+              }
+            } catch {}
+            fs.writeFileSync(process.env.CAPTURE_FILE, mode);
+          })();
+          NODE
+              CAPTURE=$(cat "$CAPTURE_FILE" 2>/dev/null || true)
+              case "$CAPTURE" in
+                add) PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --add-reporter=json ;;
+                reuse:*)
+                  if npx playwright test; then
+                    PW_STATUS=0
+                  else
+                    PW_STATUS=$?
+                  fi
+                  cp "${CAPTURE#reuse:}" "$REPORT_FILE" 2>/dev/null || true
+                  exit "$PW_STATUS"
+                  ;;
+                *) npx playwright test ;;
+              esac
+              ;;
+            *) npx playwright test ;;
+          esac
         env:
           E2E_USERNAME: ${{ secrets.E2E_USERNAME }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
@@ -75,3 +123,12 @@ jobs:
             tests/playwright/test-results/
             openspec/reports/
           retention-days: 7
+
+      - name: Summarize test results
+        if: always()
+        continue-on-error: true
+        run: |
+          openspec-pw summary \
+            --report "$RUNNER_TEMP/openspec-pw-web-report.json" \
+            --artifacts-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts" \
+            >> "$GITHUB_STEP_SUMMARY"
