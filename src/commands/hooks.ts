@@ -30,6 +30,9 @@ export type ClaudeSettings = {
 /** Any command containing this fragment belongs to us. */
 const OWN_MARKER = "openspec-pw gate";
 
+/** Marks gate --hook calls from the git pre-push hook (fail-closed deadlines). */
+export const GIT_HOOK_ENV = "OPENSPEC_PW_GIT_HOOK";
+
 const TIER_CHECKS: Record<HookTier, string> = {
   static: "validate,lint,typecheck,test,removal",
   full: "validate,lint,typecheck,test,removal,flake,e2e",

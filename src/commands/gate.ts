@@ -55,6 +55,11 @@ import {
   diagnoseProjectShape,
   hasApiCompanion,
 } from "../shared/index.js";
+import { GIT_HOOK_ENV } from "./hooks.js";
+import {
+  readHookPayload,
+  type HookPayload,
+} from "./gate-hook-payload.js";
 import { planE2eSuites, type E2ePlanSet } from "./gate-suites.js";
 import { collectChangedFiles, collectNewFixmes } from "./gate-fixmes.js";
 import {
@@ -155,6 +160,8 @@ export interface GateDeps {
   err?: (line: string) => void;
   /** Overrides stdin in tests — reading fd 0 would block the runner. */
   hookPayload?: HookPayload;
+  /** Overrides `OPENSPEC_PW_GIT_HOOK=1` (git pre-push fail-closed deadlines). */
+  gitHook?: boolean;
 }
 
 // ─── Check registry ──────────────────────────────────────────────────────
@@ -1109,26 +1116,7 @@ function renderHuman(report: GateReport, out: (line: string) => void): void {
 
 // ─── Stop-hook mode ──────────────────────────────────────────────────────
 
-export interface HookPayload {
-  /** True when this stop is already the result of a previous block. */
-  stop_hook_active?: boolean;
-}
-
-/** Claude Code writes the event payload to stdin; absent stdin means none. */
-export function readHookPayload(): HookPayload {
-  if (process.stdin.isTTY) return {};
-  try {
-    const raw = readFileSync(0, "utf-8");
-    if (!raw.trim()) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return typeof parsed === "object" && parsed !== null
-      ? (parsed as HookPayload)
-      : {};
-  } catch {
-    // No payload (or not JSON) is normal for a hand-run `gate --hook`.
-    return {};
-  }
-}
+export { readHookPayload, type HookPayload };
 
 // ─── Entry point ─────────────────────────────────────────────────────────
 
@@ -1144,6 +1132,8 @@ export async function gate(
   const cwd = deps.cwd ?? process.cwd();
   const exec: Executor = deps.exec ?? defaultExecutor;
   const hookMode = options.hook === true;
+  const gitHookMode =
+    hookMode && (deps.gitHook ?? process.env[GIT_HOOK_ENV] === "1");
   const err = deps.err ?? ((line: string) => console.error(line));
   // In hook mode nothing may reach stdout, and every message goes to stderr so
   // Claude Code feeds it back to the model on exit 2.
@@ -1187,7 +1177,7 @@ export async function gate(
 
   if (hookMode) {
     const payload = deps.hookPayload ?? readHookPayload();
-    if (payload.stop_hook_active) {
+    if (!gitHookMode && payload.stop_hook_active) {
       out("  gate(hook): already blocked once this turn — letting it stop");
       return 0;
     }
@@ -1279,15 +1269,23 @@ export async function gate(
   let ledgerRuns: LedgerRunInput[] | undefined;
 
   // The hook's own timeout is a safety valve: a gate that never returns would
-  // make the turn impossible to end, which is worse than skipping a check.
+  // make the turn impossible to end. The Stop hook fails open; a git pre-push
+  // hook must fail closed because a skipped check cannot allow a push.
   const deadlineAt = hookMode
     ? Date.now() + (selected.checks.includes("e2e") ? 890_000 : 295_000)
     : null;
+  const deadlineExit = (): 0 | 2 => {
+    if (gitHookMode) {
+      out("  gate(hook): deadline reached — blocking push");
+      return 2;
+    }
+    out("  gate(hook): deadline reached — not blocking the turn");
+    return 0;
+  };
 
   for (const name of selected.checks) {
     if (deadlineAt !== null && Date.now() > deadlineAt) {
-      out("  gate(hook): deadline reached — not blocking the turn");
-      return 0;
+      return deadlineExit();
     }
     if (changeSkipReason !== null && CHECK_NEEDS_CHANGE.has(name)) {
       const skipped: CheckResult = {
@@ -1312,8 +1310,7 @@ export async function gate(
         ledgerTarget !== undefined,
       );
       if (ran.deadlineReached) {
-        out("  gate(hook): deadline reached — not blocking the turn");
-        return 0;
+        return deadlineExit();
       }
       result = ran.result;
       flakyEntries = ran.flaky ?? [];

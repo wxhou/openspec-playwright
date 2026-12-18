@@ -67,14 +67,8 @@ jobs:
             let mode = "skip";
             try {
               const testPkg = require.resolve("@playwright/test/package.json");
-              const { configLoader } = require(
-                require.resolve("playwright/lib/common", {
-                  paths: [path.dirname(testPkg)],
-                }),
-              );
-              const config = await configLoader.loadConfig(
-                configLoader.resolveConfigLocation(),
-              );
+              const { configLoader } = require(require.resolve("playwright/lib/common", { paths: [path.dirname(testPkg)] }));
+              const config = await configLoader.loadConfig(configLoader.resolveConfigLocation());
               const json = (config.config.reporter || []).find(([name]) => name === "json");
               if (!json) {
                 mode = "add";
@@ -94,9 +88,7 @@ jobs:
           NODE
               CAPTURE=$(cat "$CAPTURE_FILE" 2>/dev/null || true)
               case "$CAPTURE" in
-                add)
-                  PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --add-reporter=json
-                  ;;
+                add) PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --add-reporter=json ;;
                 reuse:*)
                   if npx playwright test; then
                     PW_STATUS=0

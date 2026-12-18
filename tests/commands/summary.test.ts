@@ -200,6 +200,28 @@ describe("summary command", () => {
     expect(out).not.toContain("profile works");
   });
 
+  it("escapes unmapped scenario reasons in the affected list", () => {
+    const ledger = write(
+      "ledger.json",
+      JSON.stringify(
+        ledgerReport({
+          unmappedScenarios: [
+            {
+              scenario: "logout works",
+              reason: "no-match | <script>alert(1)</script>\nnext line",
+            },
+          ],
+        }),
+      ),
+    );
+    const { code, out } = run({ ledger });
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "logout works — unmapped — no-match \\| &lt;script&gt;alert(1)&lt;/script&gt; next line",
+    );
+    expect(out).not.toContain("<script>");
+  });
+
   it("marks missing report unavailable while keeping valid gate output", () => {
     const gate = write("gate.json", JSON.stringify(gateReport({ verdict: "pass" })));
     const { code, out } = run({ gate, report: [join(root, "missing.json")] });

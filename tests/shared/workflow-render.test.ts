@@ -11,7 +11,10 @@ import { spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { join } from "path";
 import { fileURLToPath } from "url";
-import { renderWorkflowTemplate } from "../../src/shared/workflow-render.js";
+import {
+  captureRunLines,
+  renderWorkflowTemplate,
+} from "../../src/shared/workflow-render.js";
 
 // A Windows checkout gives templates CRLF endings; the renderer splits on
 // `\n`, so normalize before asserting whole-line strings.
@@ -374,6 +377,22 @@ describe("bundled github workflow template", () => {
   it("Web target rendering stays byte-identical", () => {
     const template = readTemplate();
     expect(renderWorkflowTemplate(template, { target: "web" })).toBe(template);
+  });
+
+  it("keeps the template Run E2E block identical to the capture helper", () => {
+    const lines = readTemplate().split("\n");
+    const runAt = lines.findIndex(
+      (line) => line.trim() === "run: |",
+      lines.findIndex((line) => line.trim() === "- name: Run E2E tests"),
+    );
+    expect(runAt).toBeGreaterThan(-1);
+    const indent = lines[runAt].match(/^\s*/)![0].length + 2;
+    const body: string[] = [];
+    for (let i = runAt + 1; i < lines.length; i++) {
+      if (!lines[i].startsWith(" ".repeat(indent))) break;
+      body.push(lines[i].slice(indent));
+    }
+    expect(body).toEqual(captureRunLines("openspec-pw-web-report.json"));
   });
 
   it("captures a JSON report and writes a non-blocking job summary", () => {

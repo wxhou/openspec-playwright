@@ -20,13 +20,19 @@ import {
   isPathInsideProjectRoot,
   resolvePathRealPath,
 } from "../shared/path-guard.js";
-import { buildHookEntry, isHookTier, type HookTier } from "./hooks.js";
+import {
+  buildHookEntry,
+  GIT_HOOK_ENV,
+  isHookTier,
+  type HookTier,
+} from "./hooks.js";
 
 export const GIT_HOOK_BEGIN = "# >>> openspec-pw pre-push >>>";
 export const GIT_HOOK_END = "# <<< openspec-pw pre-push <<<";
 
 const HOOK_NAME = "pre-push";
 const SHEBANG = "#!/bin/sh";
+const APPENDED_MARKER = "# openspec-pw: appended to an existing hook";
 const SEPARATOR_MARKER =
   "# openspec-pw: joined onto a file without a trailing newline";
 
@@ -183,12 +189,16 @@ export function resolveGitHookLocation(
 
 export function buildGitHookBlock(
   tier: HookTier,
-  joinedWithoutNewline = false,
+  options: {
+    joinedWithoutNewline?: boolean;
+    appendedToExisting?: boolean;
+  } = {},
 ): string[] {
   return [
     GIT_HOOK_BEGIN,
-    ...(joinedWithoutNewline ? [SEPARATOR_MARKER] : []),
-    `${buildHookEntry(tier).command} </dev/null || exit $?`,
+    ...(options.appendedToExisting ? [APPENDED_MARKER] : []),
+    ...(options.joinedWithoutNewline ? [SEPARATOR_MARKER] : []),
+    `${GIT_HOOK_ENV}=1 ${buildHookEntry(tier).command} </dev/null || exit $?`,
     GIT_HOOK_END,
   ];
 }
@@ -309,11 +319,18 @@ export function installGitHook(
         encoding: "utf-8",
         mode: 0o755,
       });
-      chmodSync(hookPath, 0o755);
     } catch (err) {
       return {
         kind: "io",
         error: `failed to write git hook ${hookPath}: ${(err as Error).message}`,
+      };
+    }
+    try {
+      chmodSync(hookPath, 0o755);
+    } catch (err) {
+      return {
+        kind: "io",
+        error: `created git hook ${hookPath} but failed to make it executable: ${(err as Error).message}`,
       };
     }
     return { path: hookPath, tier, action: "created" };
@@ -329,30 +346,43 @@ export function installGitHook(
     const joinedWithoutNewline = !existing.endsWith("\n");
     next = appendBlock(
       existing,
-      buildGitHookBlock(tier, joinedWithoutNewline),
+      buildGitHookBlock(tier, {
+        joinedWithoutNewline,
+        appendedToExisting: true,
+      }),
     );
   } else {
     const existingLines = splitLines(existing).slice(
       block.range.start,
       block.range.end + 1,
     );
-    const joinedWithoutNewline = existingLines.some(
-      (line) => bareLine(line).trim() === SEPARATOR_MARKER,
+    const markers = new Set(
+      existingLines.map((line) => bareLine(line).trim()),
     );
     next = replaceBlock(
       existing,
       block.range,
-      buildGitHookBlock(tier, joinedWithoutNewline),
+      buildGitHookBlock(tier, {
+        joinedWithoutNewline: markers.has(SEPARATOR_MARKER),
+        appendedToExisting: markers.has(APPENDED_MARKER),
+      }),
     );
   }
   if (next !== existing) {
     try {
       writeFileSync(hookPath, next, "utf-8");
-      ensureExecutable(hookPath);
     } catch (err) {
       return {
         kind: "io",
         error: `failed to write git hook ${hookPath}: ${(err as Error).message}`,
+      };
+    }
+    try {
+      ensureExecutable(hookPath);
+    } catch (err) {
+      return {
+        kind: "io",
+        error: `wrote git hook ${hookPath} but failed to make it executable: ${(err as Error).message}`,
       };
     }
     return { path: hookPath, tier, action: "updated" };
@@ -404,9 +434,9 @@ export function uninstallGitHook(
 
   const lines = splitLines(read.content);
   const blockLines = lines.slice(block.range.start, block.range.end + 1);
-  const joinedWithoutNewline = blockLines.some(
-    (line) => bareLine(line).trim() === SEPARATOR_MARKER,
-  );
+  const markers = new Set(blockLines.map((line) => bareLine(line).trim()));
+  const joinedWithoutNewline = markers.has(SEPARATOR_MARKER);
+  const appendedToExisting = markers.has(APPENDED_MARKER);
   const remainingLines = [
     ...lines.slice(0, block.range.start),
     ...lines.slice(block.range.end + 1),
@@ -415,7 +445,8 @@ export function uninstallGitHook(
     .map((line) => bareLine(line).trim())
     .filter(Boolean);
   const toolOnly =
-    nonblank.length === 0 || (nonblank.length === 1 && nonblank[0] === SHEBANG);
+    !appendedToExisting &&
+    (nonblank.length === 0 || (nonblank.length === 1 && nonblank[0] === SHEBANG));
 
   try {
     if (toolOnly) {
@@ -423,7 +454,7 @@ export function uninstallGitHook(
       return { path: hookPath, removed: true, deleted: true };
     }
     let remaining = remainingLines.join("");
-    if (joinedWithoutNewline) {
+    if (joinedWithoutNewline && block.range.end === lines.length - 1) {
       if (remaining.endsWith("\r\n")) remaining = remaining.slice(0, -2);
       else if (remaining.endsWith("\n")) remaining = remaining.slice(0, -1);
     }

@@ -75,7 +75,10 @@ function addCompanionArtifactPaths(rendered: string): string {
  * loading fails, keep the original command and let summary mark the report
  * unavailable.
  */
-function captureRunLines(reportFile: string, configPath: string): string[] {
+export function captureRunLines(reportFile: string, configPath?: string): string[] {
+  const testCommand = configPath
+    ? `npx playwright test --config ${configPath}`
+    : "npx playwright test";
   return [
     `REPORT_FILE="$RUNNER_TEMP/${reportFile}"`,
     `PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)`,
@@ -90,7 +93,7 @@ function captureRunLines(reportFile: string, configPath: string): string[] {
     `  try {`,
     `    const testPkg = require.resolve("@playwright/test/package.json");`,
     `    const { configLoader } = require(require.resolve("playwright/lib/common", { paths: [path.dirname(testPkg)] }));`,
-    `    const config = await configLoader.loadConfig(configLoader.resolveConfigLocation(${JSON.stringify(configPath)}));`,
+    `    const config = await configLoader.loadConfig(configLoader.resolveConfigLocation(${configPath ? JSON.stringify(configPath) : ""}));`,
     `    const json = (config.config.reporter || []).find(([name]) => name === "json");`,
     `    if (!json) {`,
     `      mode = "add";`,
@@ -110,9 +113,9 @@ function captureRunLines(reportFile: string, configPath: string): string[] {
     `NODE`,
     `    CAPTURE=$(cat "$CAPTURE_FILE" 2>/dev/null || true)`,
     `    case "$CAPTURE" in`,
-    `      add) PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" npx playwright test --config ${configPath} --add-reporter=json ;;`,
+    `      add) PLAYWRIGHT_JSON_OUTPUT_FILE="$REPORT_FILE" ${testCommand} --add-reporter=json ;;`,
     `      reuse:*)`,
-    `        if npx playwright test --config ${configPath}; then`,
+    `        if ${testCommand}; then`,
     `          PW_STATUS=0`,
     `        else`,
     `          PW_STATUS=$?`,
@@ -120,10 +123,10 @@ function captureRunLines(reportFile: string, configPath: string): string[] {
     `        cp "\${CAPTURE#reuse:}" "$REPORT_FILE" 2>/dev/null || true`,
     `        exit "$PW_STATUS"`,
     `        ;;`,
-    `      *) npx playwright test --config ${configPath} ;;`,
+    `      *) ${testCommand} ;;`,
     `    esac`,
     `    ;;`,
-    `  *) npx playwright test --config ${configPath} ;;`,
+    `  *) ${testCommand} ;;`,
     `esac`,
   ];
 }

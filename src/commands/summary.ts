@@ -402,7 +402,8 @@ function renderLedger(result: ReadSource): string[] {
     .filter((scenario) => scenario.status === "failed" || scenario.status === "unmapped")
     .map((scenario) => {
       const reason = reasons.get(scenario.scenario);
-      const suffix = scenario.status === "unmapped" && reason ? ` — ${reason}` : "";
+      const suffix =
+        scenario.status === "unmapped" && reason ? ` — ${escapeText(reason)}` : "";
       return `- ${escapeText(scenario.scenario)} — ${scenario.status}${suffix} (${code(scenario.spec)})`;
     });
   if (affected.length > 0) {

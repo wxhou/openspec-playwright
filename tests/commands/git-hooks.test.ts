@@ -91,7 +91,7 @@ describe("git pre-push hook module", () => {
     expect(content).toContain(GIT_HOOK_BEGIN);
     expect(content).toContain(GIT_HOOK_END);
     expect(content).toContain(
-      "openspec-pw gate --hook --only validate,lint,typecheck,test,removal </dev/null || exit $?",
+      "OPENSPEC_PW_GIT_HOOK=1 openspec-pw gate --hook --only validate,lint,typecheck,test,removal </dev/null || exit $?",
     );
     // Windows has no executable mode bit exposed via stat.
     if (process.platform !== "win32") {
@@ -105,7 +105,7 @@ describe("git pre-push hook module", () => {
     expect("error" in result).toBe(false);
     const content = readFileSync(hookPath(root), "utf-8");
     expect(content).toContain(
-      "openspec-pw gate --hook --only validate,lint,typecheck,test,removal,flake,e2e </dev/null || exit $?",
+      "OPENSPEC_PW_GIT_HOOK=1 openspec-pw gate --hook --only validate,lint,typecheck,test,removal,flake,e2e </dev/null || exit $?",
     );
   });
 
@@ -325,6 +325,35 @@ describe("git pre-push hook module", () => {
     expect(readFileSync(hookPath(root), "utf-8")).toBe(original);
   });
 
+  it("preserves a shebang-only existing hook across install, update, and uninstall", () => {
+    initGitRepo(root);
+    const original = "#!/bin/sh\n";
+    writeFileSync(hookPath(root), original);
+    installGitHook(root, "static");
+    installGitHook(root, "full");
+
+    const removed = uninstallGitHook(root);
+    expect(removed.removed).toBe(true);
+    if (!removed.removed) return;
+    expect(removed.deleted).toBe(false);
+    expect(readFileSync(hookPath(root), "utf-8")).toBe(original);
+  });
+
+  it("preserves content appended after the managed block and its newline", () => {
+    initGitRepo(root);
+    const original = "#!/bin/sh\necho user-check\n";
+    writeFileSync(hookPath(root), original);
+    installGitHook(root, "static");
+    const append = "echo after-check\n";
+    writeFileSync(hookPath(root), readFileSync(hookPath(root), "utf-8") + append);
+
+    const removed = uninstallGitHook(root);
+    expect(removed.removed).toBe(true);
+    if (!removed.removed) return;
+    expect(removed.deleted).toBe(false);
+    expect(readFileSync(hookPath(root), "utf-8")).toBe(original + append);
+  });
+
   it("deletes a tool-only hook file on uninstall", () => {
     initGitRepo(root);
     installGitHook(root, "static");
@@ -390,7 +419,7 @@ describe("init --git-hook integration", () => {
     await runInit({ tools: "none", gitHook: true });
     expect(logs.join("\n")).toContain("Git pre-push hook (static)");
     expect(readFileSync(hookPath(root), "utf-8")).toContain(
-      "openspec-pw gate --hook --only validate,lint,typecheck,test,removal </dev/null || exit $?",
+      "OPENSPEC_PW_GIT_HOOK=1 openspec-pw gate --hook --only validate,lint,typecheck,test,removal </dev/null || exit $?",
     );
 
     await runInit({ tools: "none", gitHook: "full" });
