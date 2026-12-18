@@ -316,6 +316,56 @@ describe("pipeline template", () => {
     expect(gateBlock).toContain("set -o pipefail");
   });
 
+  it("writes a PR gate summary on failure without changing checks or permissions", () => {
+    const prJob = template.slice(
+      template.indexOf("  gate:"),
+      template.indexOf("\n  agent:"),
+    );
+    expect(prJob).toContain(
+      "openspec-pw gate --only lint,typecheck,test,flake --keep-going --json | tee gate.json",
+    );
+    expect(prJob).toContain("set -o pipefail");
+    const summaryAt = prJob.indexOf("- name: Write job summary");
+    expect(summaryAt).toBeGreaterThan(prJob.indexOf("- name: Gate\n"));
+    const summary = prJob.slice(summaryAt);
+    expect(summary).toContain("if: always()");
+    expect(summary).toContain("continue-on-error: true");
+    expect(summary).toContain("--gate gate.json");
+    expect(summary).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    expect(summary).toContain("actions/runs/${{ github.run_id }}#artifacts");
+    expect(summary).not.toContain("secrets.");
+    expect(summary).not.toContain("--ledger");
+
+    const permissions = template
+      .slice(template.indexOf("permissions:"), template.indexOf("concurrency:"))
+      .trim()
+      .split("\n")
+      .map((line) => line.trim());
+    expect(permissions).toEqual([
+      "permissions:",
+      "contents: write",
+      "pull-requests: write",
+    ]);
+    expect(template).not.toContain("gh pr comment");
+  });
+
+  it("writes the agent summary after Gate and includes an existing ledger", () => {
+    const gateAt = template.lastIndexOf("- name: Gate\n");
+    const summaryAt = template.indexOf("- name: Write job summary", gateAt);
+    expect(summaryAt).toBeGreaterThan(gateAt);
+    const nextStep = template.indexOf("\n      - name: ", summaryAt + 1);
+    const summary = template.slice(summaryAt, nextStep === -1 ? undefined : nextStep);
+    expect(summary).toContain("if: always()");
+    expect(summary).toContain("continue-on-error: true");
+    expect(summary).toContain("ARGS=(--gate gate.json");
+    expect(summary).toContain('if [ -f "$RUNNER_TEMP/ledger.json" ]; then');
+    expect(summary).toContain('ARGS+=(--ledger "$RUNNER_TEMP/ledger.json")');
+    expect(summary).toContain(
+      'openspec-pw summary "${ARGS[@]}" >> "$GITHUB_STEP_SUMMARY"',
+    );
+    expect(summary).not.toContain("secrets.");
+  });
+
   it("skips the e2e check when E2E generation is switched off", () => {
     const gateBlock = template.slice(template.lastIndexOf("- name: Gate\n"));
     expect(gateBlock).toContain('"$E2E" = "false"');

@@ -1,5 +1,33 @@
 import { lstatSync, realpathSync } from "node:fs";
-import { dirname, resolve, sep } from "node:path";
+import { basename, dirname, resolve, sep } from "node:path";
+
+/**
+ * Resolve `target` through symlinks, appending any missing path tail to its
+ * nearest existing ancestor. Returns null for a dangling symlink or an
+ * uninspectable path.
+ */
+export function resolvePathRealPath(target: string): string | null {
+  let probe = resolve(target);
+  const tail: string[] = [];
+  while (true) {
+    try {
+      lstatSync(probe);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") return null;
+      const parent = dirname(probe);
+      if (parent === probe) return null;
+      tail.push(basename(probe));
+      probe = parent;
+      continue;
+    }
+    try {
+      const real = realpathSync(probe);
+      return tail.length > 0 ? resolve(real, ...tail.reverse()) : real;
+    } catch {
+      return null;
+    }
+  }
+}
 
 /**
  * True when `target` resolves inside `root` after symlinks. Missing tails are
@@ -14,26 +42,11 @@ export function isPathInsideProjectRoot(root: string, target: string): boolean {
   try {
     const realRoot = realpathSync(root);
     const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
-    let probe = resolve(target);
-    while (true) {
-      try {
-        // lstat (not existsSync) so a dangling symlink counts as present and
-        // reaches realpath below instead of being skipped as "missing".
-        lstatSync(probe);
-      } catch {
-        const parent = dirname(probe);
-        if (parent === probe) return false;
-        probe = parent;
-        continue;
-      }
-      try {
-        const real = realpathSync(probe);
-        return real === realRoot || real.startsWith(prefix);
-      } catch {
-        // Dangling symlink — resolving it would write outside the project.
-        return false;
-      }
-    }
+    const realTarget = resolvePathRealPath(target);
+    return (
+      realTarget !== null &&
+      (realTarget === realRoot || realTarget.startsWith(prefix))
+    );
   } catch {
     return false;
   }

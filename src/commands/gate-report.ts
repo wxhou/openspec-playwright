@@ -186,7 +186,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * a TypeError escaping the gate (design: 不崩溃也不放行).
  */
 function malformedReportPart(suites: unknown[]): string | null {
-  for (const suite of suites) {
+  const pending: unknown[] = [];
+  for (let i = suites.length - 1; i >= 0; i--) pending.push(suites[i]);
+  while (pending.length > 0) {
+    const suite = pending.pop();
     if (!isRecord(suite)) return "a malformed suite entry";
     for (const key of ["title", "file"] as const) {
       if (suite[key] !== undefined && typeof suite[key] !== "string") {
@@ -240,8 +243,8 @@ function malformedReportPart(suites: unknown[]): string | null {
         }
       }
     }
-    const nested = malformedReportPart((suite.suites ?? []) as unknown[]);
-    if (nested !== null) return nested;
+    const nested = (suite.suites ?? []) as unknown[];
+    for (let i = nested.length - 1; i >= 0; i--) pending.push(nested[i]);
   }
   return null;
 }
@@ -305,7 +308,12 @@ export function parsePlaywrightReport(
   let total = 0;
   let skippedTests = 0;
 
-  const walk = (suite: PlaywrightSuite, path: string[]): void => {
+  const pending: Array<{ suite: PlaywrightSuite; path: string[] }> = [];
+  for (let i = report.suites.length - 1; i >= 0; i--) {
+    pending.push({ suite: report.suites[i], path: [] });
+  }
+  while (pending.length > 0) {
+    const { suite, path } = pending.pop()!;
     // The top-level suite is named after the spec file; it is not a describe.
     const suiteTitle = suite.title ?? "";
     const isFileSuite =
@@ -412,9 +420,11 @@ export function parsePlaywrightReport(
         }
       }
     }
-    for (const child of suite.suites ?? []) walk(child, suitePath);
-  };
-  for (const suite of report.suites) walk(suite, []);
+    const children = suite.suites ?? [];
+    for (let i = children.length - 1; i >= 0; i--) {
+      pending.push({ suite: children[i], path: suitePath });
+    }
+  }
 
   const config = isRecord(report.config) ? report.config : undefined;
   const rootDir =

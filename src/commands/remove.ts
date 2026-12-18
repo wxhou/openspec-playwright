@@ -4,6 +4,7 @@ import { join, dirname, relative } from "path";
 import { fileURLToPath } from "url";
 import chalk from "chalk";
 import { uninstallStopHook, isStopHookInstalled, isStopHookRemovable } from "./hooks.js";
+import { uninstallGitHook } from "./git-hooks.js";
 import {
   buildCommandMeta,
   cleanProjectRules,
@@ -587,6 +588,26 @@ export async function removeInProject(
         console.log(chalk.green(`  ✓ Removed openspec-pw Stop hook from ${hookRel}`));
       } else {
         console.log(chalk.gray("  - No openspec-pw Stop hook found, skipping"));
+      }
+    }
+
+    if (!options.all) {
+      console.log(chalk.blue("\n─── Removing Git Hook ───"));
+      const gitHookResult = uninstallGitHook(projectRoot);
+      if (gitHookResult.removed) {
+        const hookRel = relative(projectRoot, gitHookResult.path);
+        track(hookRel);
+        console.log(
+          chalk.green(
+            gitHookResult.deleted
+              ? `  ✓ Removed git pre-push hook ${hookRel}`
+              : `  ✓ Removed openspec-pw block from ${hookRel}`,
+          ),
+        );
+      } else if (gitHookResult.skipped) {
+        console.log(chalk.yellow(`  ⚠ Git hook skipped: ${gitHookResult.skipped}`));
+      } else {
+        console.log(chalk.gray("  - No openspec-pw git hook found, skipping"));
       }
     }
 

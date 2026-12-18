@@ -88,6 +88,11 @@ program
   )
   .option("--no-hook", "remove the openspec-pw Stop hook")
   .option(
+    "--git-hook [tier]",
+    'install a git pre-push hook that runs the gate (tier: "static" (default) or "full")',
+  )
+  .option("--no-git-hook", "remove the openspec-pw git pre-push hook")
+  .option(
     "--auto-pipeline",
     "generate .github/workflows/openspec-auto.yml (gate on PRs, headless agent on label/dispatch)",
   )
@@ -435,6 +440,22 @@ program
     // No checkForUpdate: the gate runs in CI and in the Stop hook, where a
     // 0–10s npm view latency costs more than the hint is worth.
     process.exitCode = await gate(changeName, opts);
+  });
+
+program
+  .command("summary")
+  .description("Render a compact Markdown summary from gate, Playwright report and ledger JSON")
+  .option("--gate <path>", "Read a JSON report produced by `gate --json`")
+  .option(
+    "--report <path>",
+    "Read a Playwright JSON report (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+  )
+  .option("--ledger <path>", "Read a scenario ledger JSON file")
+  .option("--artifacts-url <url>", "Link to CI run artifacts")
+  .action(async (opts) => {
+    const { summary } = await import("./commands/summary.js");
+    process.exitCode = summary(opts);
   });
 
 program

@@ -17,6 +17,11 @@ import {
 } from "../shared/openspec-version.js";
 import { installStopHook, isHookTier, uninstallStopHook } from "./hooks.js";
 import {
+  installGitHook,
+  resolveGitHookLocation,
+  uninstallGitHook,
+} from "./git-hooks.js";
+import {
   groupGitignoreCandidates,
   promptSelectGitignorePaths,
 } from "./init-gitignore-prompt.js";
@@ -155,6 +160,11 @@ export interface InitOptions {
    * the default static tier, a string names the tier, false removes it.
    */
   hook?: boolean | string;
+  /**
+   * Git pre-push hook (`--git-hook[=static|full]`, `--no-git-hook`), independent
+   * of the Claude Stop hook: true = static tier, string = tier, false = remove.
+   */
+  gitHook?: boolean | string;
   /** Generate `.github/workflows/openspec-auto.yml` (`--auto-pipeline`). */
   autoPipeline?: boolean;
   /** Employee standards language (`--lang zh|en`); invalid values are rejected by the CLI. */
@@ -352,6 +362,18 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
   console.log(chalk.blue("\n🔧 OpenSpec + Playwright E2E Setup\n"));
 
   const projectRoot = process.cwd();
+
+  // Validate the git hook target before the first write: a non-git directory
+  // or unsafe hooks path must fail without leaving a half-initialized tree.
+  if (options.gitHook !== undefined && options.gitHook !== false) {
+    const tier = typeof options.gitHook === "string" ? options.gitHook : "static";
+    if (isHookTier(tier)) {
+      const location = resolveGitHookLocation(projectRoot);
+      if (!location.ok) {
+        throw new Error(`Git hook not installed: ${location.error}`);
+      }
+    }
+  }
 
   // 1. Check prerequisites
   console.log(chalk.blue("─── Prerequisites ───"));
@@ -1010,6 +1032,42 @@ export async function init(options: InitOptions, deps: InitDeps = {}) {
       } else {
         console.log(
           chalk.green(`  ✓ Stop hook (${installed.tier}) → ${installed.path}`),
+        );
+      }
+    }
+  }
+
+  // 8c. Git pre-push hook (explicit opt-in; independent of the Stop hook)
+  if (options.gitHook === false) {
+    const removed = uninstallGitHook(projectRoot);
+    if (removed.removed) {
+      const hookRel = relative(projectRoot, removed.path);
+      console.log(
+        chalk.green(
+          removed.deleted
+            ? `  ✓ Removed git pre-push hook from ${hookRel}`
+            : `  ✓ Removed openspec-pw block from ${hookRel}`,
+        ),
+      );
+    } else if ("skipped" in removed && removed.skipped) {
+      console.log(chalk.yellow(`  ⚠ Git hook skipped: ${removed.skipped}`));
+    } else {
+      console.log(chalk.gray("  - No openspec-pw git hook found, skipping"));
+    }
+  } else if (options.gitHook !== undefined) {
+    const tier = typeof options.gitHook === "string" ? options.gitHook : "static";
+    if (!isHookTier(tier)) {
+      console.log(
+        chalk.yellow(`  ⚠ Unknown git hook tier "${tier}" — use static or full; skipped.`),
+      );
+    } else {
+      const installed = installGitHook(projectRoot, tier);
+      if ("error" in installed) {
+        console.log(chalk.yellow(`  ⚠ Git hook not installed: ${installed.error}`));
+        process.exitCode = 1;
+      } else {
+        console.log(
+          chalk.green(`  ✓ Git pre-push hook (${installed.tier}) → ${installed.path}`),
         );
       }
     }
