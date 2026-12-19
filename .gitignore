@@ -40,6 +40,7 @@ npm-debug.log*
 /AGENTS.md
 /.mcp.json
 .omo/
+.codex/
 .playwright-mcp/
 .dsh/
 .omp/
