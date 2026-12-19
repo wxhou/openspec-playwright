@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init --git-hook[=static|full]` 在仓库生效的 hooks 目录安装受管 git `pre-push` 钩子，复用 `gate --hook` 档位并保留用户已有钩子；超时按阻断推送处理（Stop hook 保持非阻塞），`--no-git-hook` 与单项目 `remove` 移除受管块或仅工具文件并保留用户内容，拒绝符号链接、损坏标记与项目外 `core.hooksPath`
 
 ### Changed
-- 员工规范删除注释密度偏好与重复的 OpenAPI 对接条款，压缩竞态防护门槛，并保留状态建模中的关键协议形式化模型提示
+- 员工规范删除注释密度偏好，压缩竞态防护门槛，并保留 OpenAPI 来源要求、基线安全例外与状态建模指引
 
 ## [0.3.136] - 2026-12-16
 
