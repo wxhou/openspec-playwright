@@ -223,14 +223,15 @@ const distExists = existsSync(distDir);
     }
   });
 
-  it("gate --help documents --ledger", () => {
+  it("gate --help documents --ledger and --require-verified", () => {
     const { stdout } = runCli("gate --help");
     expect(stdout).toContain("--ledger <path>");
+    expect(stdout).toContain("--require-verified");
   });
 
   it("init --help works", () => {
     const { stdout } = runCli("init --help");
-    expect(stdout).toContain("--no-mcp");
+    expect(stdout).not.toContain("--no-mcp");
     expect(stdout).not.toMatch(/--mcp\b/);
     expect(stdout).toContain("--ci");
     expect(stdout).toContain("--miniprogram");
@@ -265,24 +266,40 @@ const distExists = existsSync(distDir);
     }
   });
 
-  it("init and update --help document only the --no-mcp compatibility alias", () => {
+  it("init and update --help omit removed MCP flags", () => {
     for (const cmd of ["init", "update"]) {
       const { stdout } = runCli(`${cmd} --help`);
-      expect(stdout).toContain("--no-mcp");
+      expect(stdout).not.toContain("--no-mcp");
       expect(stdout).not.toMatch(/--mcp\b/);
       expect(stdout).not.toContain("deprecated");
     }
   });
 
-  it("init and update reject --mcp as an unknown option without writing", () => {
+  it("init and update reject --mcp and --no-mcp as unknown options without writing", () => {
     const dir = mkdtempSync(join(tmpdir(), "openspec-pw-mcp-flag-"));
     try {
-      for (const args of ["init --mcp --tools none", "update --mcp"]) {
+      for (const args of [
+        "init --mcp --tools none",
+        "init --no-mcp --tools none",
+        "update --mcp",
+        "update --no-mcp",
+      ]) {
         const { stderr, status } = runCli(args, dir);
         expect(status).toBe(1);
-        expect(stderr).toContain("unknown option '--mcp'");
+        expect(stderr).toMatch(/unknown option '--(no-)?mcp'/);
         expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("explore rejects --parallel as an unknown option", () => {
+    const dir = mkdtempSync(join(tmpdir(), "openspec-pw-parallel-flag-"));
+    try {
+      const { stderr, status } = runCli("explore --parallel 2", dir);
+      expect(status).toBe(1);
+      expect(stderr).toContain("unknown option '--parallel'");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -295,18 +312,6 @@ const distExists = existsSync(distDir);
       expect(status).toBe(1);
       expect(stderr).toContain("unknown option '--agents'");
       expect(existsSync(join(dir, ".claude", "agents"))).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("init --no-mcp is a silent compatibility no-op", () => {
-    const dir = mkdtempSync(join(tmpdir(), "openspec-pw-no-mcp-"));
-    try {
-      const { stdout, status } = runCli("init --no-mcp --tools none", dir);
-      expect(status).toBe(0);
-      expect(stdout).not.toMatch(/\bMCP\b/);
-      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

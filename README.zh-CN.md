@@ -149,9 +149,9 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw mini-dev [project]` | 启动小程序开发服务器，用于在浏览器里探索页面；`--path <page>` 直接打开页面，`--open` 打开浏览器。 |
 | `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。含 `## REMOVED Requirements` 的 change 在 validate 之后另跑 `removal`。 |
 | `openspec-pw add api` | 为已有 Web 项目追加零浏览器 API 套件。 |
-| `openspec-pw coverage <change>` | 报告 spec 与测试的覆盖情况。`--fail-under <pct>` 设阈值；`--plan <file>` 校验测试计划；`--require-mapped` 作为确定性门禁。 |
-| `openspec-pw summary` | 从 `--gate`、可重复的 `--report` 与 `--ledger` JSON 生成紧凑 Markdown 摘要；`--artifacts-url` 添加运行链接。缺失、损坏或超大输入标为 unavailable；至少提供一个输入时退出 0。 |
-| `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供证据；`--force` 覆盖已有输出。 |
+| `openspec-pw coverage <change>` | 使用确定性场景映射（共享 `@tag` 或规范化后标题相同）报告 spec 与测试的覆盖情况；关键词/子串重叠只作为 advisory 显示。`--fail-under <pct>` 设阈值（缺少套件或 change 时退出 `2`）；`--plan <file>` 校验测试计划；`--require-mapped` 在存在未映射场景时失败。 |
+| `openspec-pw summary` | 从 `--gate`、可重复的 `--report` 与 `--ledger` JSON 生成紧凑 Markdown 摘要（含已验证计数与未验证场景）；`--artifacts-url` 添加运行链接。缺失、损坏或超大输入标为 unavailable；至少提供一个输入时退出 0。 |
+| `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供证据（含账本中的 `not-run` 测试引用）；`--force` 覆盖已有输出。 |
 | `openspec-pw audit` | 列出 spec 锚已失效的测试；`--gate` 有发现时退出 1。 |
 | `openspec-pw flake` | 检测不稳定模式；`--gate <severity>`（HIGH、MEDIUM 或 ALL）有发现时退出非零。 |
 | `openspec-pw migrate` | 迁移旧测试文件到当前目录结构。 |
@@ -159,13 +159,13 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw remove` | 删除工具自有文件；`--all` 扫描 home 目录，`--yes` 跳过确认。单项目移除还会清理受管 git `pre-push` 钩子块。 |
 | `openspec-pw install --claude` | 打印或执行官方 Claude Code 安装器；`--run` 执行安装，`--verify` 检查已有安装。 |
 
-`gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。`removal` 在被删需求的锚定测试仍为 live（或停用但无理由）时失败；用 `spec-retire` / `spec-keep` 退休或保留。
+`gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。`--require-verified` 要求每个 delta-spec 场景都有通过的已执行测试（需要 e2e，不要求同时传 `--ledger`）。账本会列出 `mapped-not-run` 场景，并包含 `evidence`（命令、git 提交与工作区状态、spec SHA-256、保留的报告路径与 gate 结果）。`removal` 在被删需求的锚定测试仍为 live（或停用但无理由）时失败；用 `spec-retire` / `spec-keep` 退休或保留。
 
-常用 `init` 参数：`--tools`（编辑器）、`--lang zh|en`、`--standards general|ml`（`ml` 为 ML-first 规范）、`--hook[=static|full]`、`--git-hook[=static|full]`、`--no-git-hook`、`--ci`、`--auto-pipeline`。`--no-mcp` 作为静默兼容别名保留（MCP 由用户管理）。
+常用 `init` 参数：`--tools`（编辑器）、`--lang zh|en`、`--standards general|ml`（`ml` 为 ML-first 规范）、`--hook[=static|full]`、`--git-hook[=static|full]`、`--no-git-hook`、`--ci`、`--auto-pipeline`。
 
 目标参数：`--api`、`--miniprogram`、`--with-api`、`--frontend` / `--no-frontend`（见[目标](#目标)）。完整参数用 `openspec-pw <command> --help`。
 
-**CI。** `init --ci` 生成的 GitHub Actions 工作流运行 Playwright，在支持 `--add-reporter` 时把各套件 JSON 报告写入 runner 临时目录，并追加紧凑的 job summary（包含用例统计、失败项与运行 artifact 链接）。项目配置中已有的 JSON reporter 保持原样（复用其输出文件；只输出到 stdout 时跳过采集）。旧版 Playwright 回退原测试命令并把报告标为 unavailable；摘要步骤不改变测试结论，也不接收 secrets。`--auto-pipeline` 追加无头 agent 工作流（由 `openspec:auto` 标签或手动触发启动），需要 `ANTHROPIC_API_KEY` secret（需要认证的应用还要 `E2E_*` 认证 secrets）。其 `gate` 与 agent `Gate` 步骤还会把裁决、检查结果与场景账本写入 PR 检查页可见的 job summary。
+**CI。** `init --ci` 生成的 GitHub Actions 工作流运行 Playwright，在支持 `--add-reporter` 时把各套件 JSON 报告写入 runner 临时目录，并追加紧凑的 job summary（包含用例统计、失败项与运行 artifact 链接）。项目配置中已有的 JSON reporter 保持原样（复用其输出文件；只输出到 stdout 时跳过采集）。旧版 Playwright 回退原测试命令并把报告标为 unavailable；摘要步骤不改变测试结论，也不接收 secrets。`--auto-pipeline` 追加无头 agent 工作流（由 `openspec:auto` 标签或手动触发启动），需要 `ANTHROPIC_API_KEY` secret（需要认证的应用还要 `E2E_*` 认证 secrets）。其 `gate` 与 agent `Gate` 步骤还会把裁决、检查结果与场景账本写入 PR 检查页可见的 job summary。Playwright 支持 JSON reporter 时，agent `Gate` 步骤还会传入 `--require-verified`。
 
 **钩子与 lint。** `--hook[=static|full]` 安装 Claude Code Stop hook，在 gate 失败时阻止 agent 收尾。没有 active change 或同时存在多个时，依赖 change 的检查（`validate`、`removal`、`e2e`、`coverage`）记为 skipped，不阻断回合；`openspec` 缺失等解析失败仍会阻断。升级后重跑 `init --hook` 以带上新增检查（如 `removal`）。`--git-hook[=static|full]` 独立安装 git `pre-push` 钩子到仓库当前生效的 hooks 目录（尊重 `core.hooksPath` 与关联 worktree），复用同一档位与 `gate --hook` 语义，并用 `/dev/null` 作为 stdin 以免消费 push 的 ref 行。钩子设置 `OPENSPEC_PW_GIT_HOOK=1`，因此达到 gate deadline 时以非零退出阻断推送；Claude Stop hook 的超时保持非阻塞。已有用户钩子保留在受管块之外（包括仅含 shebang 的文件与块后追加内容）；符号链接路径、损坏的标记、非 git 目录，以及位于项目根与 git common dir 之外的 hooks 目录（如全局 `core.hooksPath`）都会被拒绝。`--no-git-hook` 或单项目 `remove` 会移除受管块并删除仅工具文件，保留用户内容；`remove --all` 不扫描 `.git/hooks`。升级后重跑 `init --git-hook` 刷新档位与检查列表。`--lint-config` 为吞错清单生成 ESLint/ruff 配置。安装的 `lint-guidelines.md` 同时覆盖 JavaScript/TypeScript、Python、Rust、Go、Java 规则；`doctor` 检测到这些项目时会给出可选提示，具体配置仍由项目维护。
 

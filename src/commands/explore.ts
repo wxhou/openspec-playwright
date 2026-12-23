@@ -5,7 +5,6 @@ import { join, isAbsolute } from "path";
 import { detectAppServer } from "../shared/index.js";
 
 export interface ExploreOptions {
-  parallel?: number;
   dryRun?: boolean;
   /** Path to app-exploration.md; relative paths resolve against the cwd. */
   file?: string;
@@ -321,9 +320,6 @@ export function resolveExplorationPath(projectRoot: string, file?: string): stri
 export async function explore(options: ExploreOptions) {
   const projectRoot = process.cwd();
   const startTime = Date.now();
-  // Note: `options.parallel` is accepted for backward compat but ignored —
-  // routes run sequentially in a single browser for predictability.
-  void options.parallel;
 
   // ── Signal handling: clean up on Ctrl+C / SIGTERM ──
   let interrupted = false;

@@ -146,8 +146,7 @@ jobs:
           SCOPE=
           case "$HELP" in *--scope*) SCOPE="--scope project" ;; esac
           openspec init --tools claude --profile custom $SCOPE --no-animation >/dev/null
-          # --no-mcp is a silent compatibility alias (MCP is never installed).
-          openspec-pw init --tools claude --no-mcp --no-hook >/dev/null
+          openspec-pw init --tools claude --no-hook >/dev/null
 
           # Resolve the workflow surface at runtime: 2.x installs skills under
           # `.agents/skills/`, 1.x command files under `.claude/commands/`.
@@ -276,12 +275,13 @@ jobs:
           if [ "$E2E" = "false" ]; then
             ARGS+=(--skip e2e)
           else
-            # The ledger needs Playwright to append a JSON reporter. Probe the
-            # installed CLI instead of assuming a version: an older project
-            # keeps its E2E gate instead of failing on an unknown flag.
+            # The ledger and strict verification need Playwright to append a
+            # JSON reporter. Probe the installed CLI instead of assuming a
+            # version: an older project keeps its E2E gate instead of failing
+            # on an unknown flag.
             PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)
             case "$PW_HELP" in
-              *--add-reporter*) ARGS+=(--ledger "$RUNNER_TEMP/ledger") ;;
+              *--add-reporter*) ARGS+=(--ledger "$RUNNER_TEMP/ledger" --require-verified) ;;
               *) echo "::warning::Playwright with --add-reporter unavailable: scenario ledger disabled" ;;
             esac
           fi

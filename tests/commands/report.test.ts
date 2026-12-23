@@ -171,6 +171,36 @@ describe("report data", () => {
     expect(data.rows[1].lastStatus).toBe("unavailable");
   });
 
+  it("accepts not-run scenario test evidence from a ledger", () => {
+    const { cwd, specsDir, testRoots } = fixture();
+    const ledger = join(cwd, "ledger.json");
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        scenarios: [
+          {
+            scenario: "Login fails",
+            spec: "specs/web/spec.md",
+            status: "mapped-not-run",
+            tests: [
+              {
+                title: "Login fails",
+                file: "tests/playwright/changes/demo/demo.spec.ts",
+                suite: "web",
+                status: "not-run",
+              },
+            ],
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({ change: "demo", specsDir, testRoots, cwd, ledger });
+    expect(data.rows[0].lastStatus).toBe("not-run");
+    expect(data.rows[0].evidence).toBe("ledger.json");
+    expect(data.rows[1].lastStatus).toBe("unavailable");
+  });
+
   it("reads describe-path evidence without colliding on the leaf title", () => {
     const { cwd, specsDir, testRoot, testRoots } = fixture();
     writeFileSync(

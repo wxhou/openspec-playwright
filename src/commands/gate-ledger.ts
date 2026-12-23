@@ -12,6 +12,7 @@ import {
   parseTestCases,
 } from "./coverage.js";
 import type { FailureCause } from "./gate-attribution.js";
+import type { LedgerEvidence } from "./gate-evidence.js";
 import type {
   FailureCauseEntry,
   LedgerTestStatus,
@@ -62,17 +63,20 @@ export interface LedgerTestEntry {
   advice?: string;
 }
 
+export type LedgerScenarioTestStatus = LedgerTestStatus | "not-run";
+export type LedgerScenarioStatus = LedgerScenarioTestStatus | "unmapped" | "mapped-not-run";
+
 export interface LedgerScenarioEntry {
   scenario: string;
   spec: string;
-  status: LedgerTestStatus | "unmapped";
+  status: LedgerScenarioStatus;
   tests: Array<{
     title: string;
     titlePath?: string;
     file: string;
     suite: LedgerSuite;
     project?: string;
-    status: LedgerTestStatus;
+    status: LedgerScenarioTestStatus;
   }>;
 }
 
@@ -84,6 +88,7 @@ export interface Ledger {
   summary: {
     scenarios: number;
     mapped: number;
+    verified: number;
     tests: number;
     passed: number;
     failed: number;
@@ -93,6 +98,7 @@ export interface Ledger {
   };
   scenarios: LedgerScenarioEntry[];
   tests: LedgerTestEntry[];
+  evidence?: LedgerEvidence;
   unmappedScenarios: Array<{ scenario: string; reason: string }>;
   unmappedTests: Array<{
     title: string;
@@ -105,6 +111,7 @@ export interface Ledger {
 
 interface StaticTest {
   name: string;
+  titlePath?: string;
   tags: string[];
   relFile: string;
   suite: LedgerSuite;
@@ -112,6 +119,17 @@ interface StaticTest {
 
 interface BuiltTest extends LedgerTestEntry {
   tags: string[];
+}
+
+interface MappedTest {
+  title: string;
+  titlePath?: string;
+  file: string;
+  suite: LedgerSuite;
+  project?: string;
+  status: LedgerScenarioTestStatus;
+  tags: string[];
+  executed: boolean;
 }
 
 function posix(path: string): string {
@@ -173,7 +191,13 @@ function collectStaticTests(
       const relFile = relPosix(cwd, file);
       if (!relFile) continue;
       for (const test of parseTestCases(file)) {
-        tests.push({ name: test.name, tags: test.tags, relFile, suite: root.suite });
+        tests.push({
+          name: test.name,
+          ...(test.titlePath ? { titlePath: test.titlePath } : {}),
+          tags: test.tags,
+          relFile,
+          suite: root.suite,
+        });
       }
     }
   }
@@ -314,12 +338,43 @@ function mergeTests(
   return [...byKey.values()];
 }
 
-function aggregateStatus(tests: BuiltTest[]): LedgerTestStatus {
+function aggregateStatus(tests: Array<{ status: LedgerTestStatus }>): LedgerTestStatus {
   if (tests.some((t) => t.status === "failed")) return "failed";
   if (tests.some((t) => t.status === "flaky")) return "flaky";
   if (tests.some((t) => t.status === "expected")) return "expected";
   if (tests.length > 0 && tests.every((t) => t.status === "skipped")) return "skipped";
   return "passed";
+}
+
+function mappingCandidates(built: BuiltTest[], statics: StaticTest[]): MappedTest[] {
+  const executedIndex = new Map<string, BuiltTest[]>();
+  for (const test of built) {
+    const key = `${test.suite}|${normalizeTitle(stripTags(test.title))}`;
+    const bucket = executedIndex.get(key);
+    if (bucket) bucket.push(test);
+    else executedIndex.set(key, [test]);
+  }
+  const candidates: MappedTest[] = built.map((test) => ({
+    ...test,
+    executed: true,
+  }));
+  for (const staticTest of statics) {
+    const key = `${staticTest.suite}|${normalizeTitle(stripTags(staticTest.name))}`;
+    const represented = (executedIndex.get(key) ?? []).some((test) =>
+      fileMatches(staticTest.relFile, test.file),
+    );
+    if (represented) continue;
+    candidates.push({
+      title: staticTest.name,
+      ...(staticTest.titlePath ? { titlePath: staticTest.titlePath } : {}),
+      file: staticTest.relFile,
+      suite: staticTest.suite,
+      status: "not-run",
+      tags: staticTest.tags,
+      executed: false,
+    });
+  }
+  return sortTests(candidates);
 }
 
 function sortTests<
@@ -342,7 +397,7 @@ function toOutputTest(test: BuiltTest): LedgerTestEntry {
 
 function matchesBuilt(
   scenario: { name: string; tags: string[] },
-  test: BuiltTest,
+  test: MappedTest,
 ): boolean {
   return matchesScenario(scenario, { name: test.title, tags: test.tags });
 }
@@ -352,19 +407,30 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
   const scenarios = collectScenarios(input.cwd, input.change);
   const statics = collectStaticTests(input.cwd, input.change, input.companion);
   const built = sortTests(mergeTests(input.cwd, input.runs, statics));
+  const candidates = mappingCandidates(built, statics);
 
-  const mappable = built.map((test) => ({ name: test.title, tags: test.tags }));
+  const mappable = candidates.map((test) => ({ name: test.title, tags: test.tags }));
   const mapped = scenarios.map((scenario) =>
-    built.filter((test) => matchesBuilt(scenario, test)),
+    candidates.filter((test) => matchesBuilt(scenario, test)),
   );
 
   const scenarioEntries: LedgerScenarioEntry[] = scenarios.map(
     (scenario, index) => {
       const matches = mapped[index];
+      const executed = matches.filter(
+        (test): test is MappedTest & { status: LedgerTestStatus } =>
+          test.status !== "not-run",
+      );
+      const status: LedgerScenarioStatus =
+        matches.length === 0
+          ? "unmapped"
+          : executed.length === 0
+            ? "mapped-not-run"
+            : aggregateStatus(executed);
       return {
         scenario: scenario.name,
         spec: scenario.spec,
-        status: matches.length === 0 ? "unmapped" : aggregateStatus(matches),
+        status,
         tests: matches.map((test) => ({
           title: test.title,
           ...(test.titlePath ? { titlePath: test.titlePath } : {}),
@@ -392,6 +458,7 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
   const matchedKeys = new Set<string>();
   for (const tests of mapped) {
     for (const test of tests) {
+      if (!test.executed) continue;
       matchedKeys.add(
         reportKey(test.suite, test.file, test.project, test.title, test.titlePath),
       );
@@ -428,6 +495,7 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
     summary: {
       scenarios: scenarios.length,
       mapped: scenarioEntries.filter((entry) => entry.status !== "unmapped").length,
+      verified: scenarioEntries.filter((entry) => entry.status === "passed").length,
       tests: built.length,
       ...counts,
     },
@@ -448,7 +516,7 @@ function renderMarkdown(ledger: Ledger): string {
     "",
     `Status: ${ledger.status}${ledger.reason ? ` (${ledger.reason})` : ""}`,
     `Suites: ${ledger.suites.length > 0 ? ledger.suites.join(", ") : "none"}`,
-    `Scenarios: ${ledger.summary.scenarios} (${ledger.summary.mapped} mapped) · Tests: ${ledger.summary.tests} (${ledger.summary.passed} passed, ${ledger.summary.failed} failed, ${ledger.summary.flaky} flaky, ${ledger.summary.expected} expected, ${ledger.summary.skipped} skipped)`,
+    `Scenarios: ${ledger.summary.scenarios} (${ledger.summary.mapped} mapped, ${ledger.summary.verified} verified) · Tests: ${ledger.summary.tests} (${ledger.summary.passed} passed, ${ledger.summary.failed} failed, ${ledger.summary.flaky} flaky, ${ledger.summary.expected} expected, ${ledger.summary.skipped} skipped)`,
     "",
   ];
   if (ledger.scenarios.length > 0) {
@@ -479,6 +547,46 @@ function renderMarkdown(ledger: Ledger): string {
         test.titlePath ?? test.title,
       )} (${test.status})`,
     );
+  }
+  lines.push("", "## Evidence", "");
+  const evidence = ledger.evidence;
+  if (!evidence) {
+    lines.push("—");
+  } else {
+    lines.push(`- Generated: ${escapeCell(evidence.generatedAt)}`);
+    lines.push(`- Tool version: ${escapeCell(evidence.toolVersion)}`);
+    lines.push(`- Command: \`${escapeCell(evidence.command).replaceAll("`", "'")}\``);
+    if (evidence.git) {
+      const parts = [
+        evidence.git.commit ? `commit ${evidence.git.commit}` : "",
+        evidence.git.dirty === undefined
+          ? ""
+          : `dirty ${evidence.git.dirty ? "yes" : "no"}`,
+      ].filter(Boolean);
+      lines.push(`- Git: ${parts.join(", ") || "—"}`);
+    }
+    if (evidence.specs.length === 0) {
+      lines.push("- Specs: —");
+    } else {
+      lines.push("- Specs:");
+      for (const spec of evidence.specs) {
+        lines.push(
+          `  - \`${escapeCell(spec.path)}\` — \`${spec.sha256 ?? "unavailable"}\``,
+        );
+      }
+    }
+    lines.push(
+      `- Reports: ${evidence.reports.length > 0 ? evidence.reports.map((p) => `\`${escapeCell(p)}\``).join(", ") : "—"}`,
+    );
+    lines.push(
+      `- Artifacts: ${evidence.artifacts.length > 0 ? evidence.artifacts.map((p) => `\`${escapeCell(p)}\``).join(", ") : "—"}`,
+    );
+    lines.push(`- Gate verdict: ${evidence.gate.verdict}`);
+    for (const check of evidence.gate.checks) {
+      lines.push(
+        `  - ${check.name}: ${check.status}${check.reason ? ` — ${escapeCell(check.reason)}` : ""}`,
+      );
+    }
   }
   lines.push("");
   return lines.join("\n");
@@ -533,21 +641,23 @@ function availability(
   return { status: "ok" };
 }
 
-export interface LedgerRunRequest {
+export interface LedgerRunContext {
   cwd: string;
   change: string;
   companion: boolean;
-  target: string;
   runs: LedgerRunInput[];
   e2e?: { status: string; reason?: string };
 }
 
-/** Build and write one run's ledger pair; the caller maps `error` to exit 2. */
-export function writeRunLedger(
-  request: LedgerRunRequest,
-): { jsonPath: string; mdPath: string } | { error: string } {
+export interface LedgerRunRequest extends LedgerRunContext {
+  target: string;
+  evidence?: LedgerEvidence;
+}
+
+/** Build one run's ledger in memory, including `unavailable` classification. */
+export function prepareRunLedger(request: LedgerRunContext): Ledger {
   const { status, reason } = availability(request.runs, request.e2e);
-  const ledger = buildLedger({
+  return buildLedger({
     cwd: request.cwd,
     change: request.change,
     companion: request.companion,
@@ -555,7 +665,18 @@ export function writeRunLedger(
     status,
     ...(reason ? { reason } : {}),
   });
-  return writeLedger(request.cwd, request.target, ledger);
+}
+
+/** Build and write one run's ledger pair; the caller maps `error` to exit 2. */
+export function writeRunLedger(
+  request: LedgerRunRequest,
+): { jsonPath: string; mdPath: string } | { error: string } {
+  const ledger = prepareRunLedger(request);
+  return writeLedger(
+    request.cwd,
+    request.target,
+    request.evidence ? { ...ledger, evidence: request.evidence } : ledger,
+  );
 }
 
 function replaceFile(tmp: string, target: string): void {

@@ -132,6 +132,141 @@ describe("ledger option validation", () => {
   });
 });
 
+describe("static-only scenario mapping", () => {
+  it("separates mapped-not-run, not-run refs, and verified scenarios", () => {
+    const change = "static";
+    const spec = "openspec/changes/static/specs/web/spec.md";
+    const testFile = "tests/playwright/changes/static/static.spec.ts";
+    write(
+      spec,
+      [
+        "# Spec",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: multi @multi",
+        "- **WHEN** a",
+        "",
+        "#### Scenario: orphan scenario",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      testFile,
+      [
+        "test('multi first', { tag: ['@multi'] }, async () => {});",
+        "test('multi second', { tag: ['@multi'] }, async () => {});",
+        "test.describe('group', () => {",
+        "  test('orphan scenario', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const ledger = buildLedger({
+      cwd: root,
+      change,
+      companion: false,
+      runs: [
+        {
+          suite: "web",
+          first: summary([
+            entry("multi first", { file: testFile, tags: ["@multi"] }),
+            entry("unrelated executed", { file: testFile }),
+          ]),
+        },
+      ],
+      status: "ok",
+    });
+
+    expect(ledger.summary).toMatchObject({
+      scenarios: 2,
+      mapped: 2,
+      verified: 1,
+      tests: 2,
+      passed: 2,
+    });
+    const byName = new Map(ledger.scenarios.map((s) => [s.scenario, s]));
+    const multi = byName.get("multi");
+    expect(multi?.status).toBe("passed");
+    expect(multi?.tests).toHaveLength(2);
+    expect(multi?.tests.filter((t) => t.status === "not-run")).toEqual([
+      expect.objectContaining({ title: "multi second", status: "not-run" }),
+    ]);
+    const orphan = byName.get("orphan scenario");
+    expect(orphan?.status).toBe("mapped-not-run");
+    expect(orphan?.tests).toEqual([
+      expect.objectContaining({
+        title: "orphan scenario",
+        titlePath: "group › orphan scenario",
+        status: "not-run",
+      }),
+    ]);
+    expect(ledger.unmappedScenarios).toEqual([]);
+    expect(ledger.tests.map((t) => t.title)).toEqual([
+      "multi first",
+      "unrelated executed",
+    ]);
+    expect(ledger.unmappedTests.map((t) => t.title)).toEqual(["unrelated executed"]);
+  });
+
+  it("does not count skipped-only scenarios as verified", () => {
+    const change = "skipped";
+    const testFile = "tests/playwright/changes/skipped/skipped.spec.ts";
+    write(
+      "openspec/changes/skipped/specs/web/spec.md",
+      "# Spec\n\n### Requirement: r\n\n#### Scenario: later\n- **WHEN** a\n",
+    );
+    const ledger = buildLedger({
+      cwd: root,
+      change,
+      companion: false,
+      runs: [
+        {
+          suite: "web",
+          first: summary([
+            entry("later", { file: testFile, status: "skipped" }),
+          ]),
+        },
+      ],
+      status: "ok",
+    });
+    expect(ledger.scenarios[0].status).toBe("skipped");
+    expect(ledger.summary).toMatchObject({ mapped: 1, verified: 0 });
+  });
+
+  it("still reports a scenario with no matching test as unmapped", () => {
+    const change = "unmapped";
+    write(
+      "openspec/changes/unmapped/specs/web/spec.md",
+      [
+        "# Spec",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: absent scenario",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    const ledger = buildLedger({
+      cwd: root,
+      change,
+      companion: false,
+      runs: [
+        {
+          suite: "web",
+          first: summary([entry("something else", { file: "tests/x.spec.ts" })]),
+        },
+      ],
+      status: "ok",
+    });
+    expect(ledger.scenarios[0].status).toBe("unmapped");
+    expect(ledger.summary.verified).toBe(0);
+    expect(ledger.unmappedScenarios[0].scenario).toBe("absent scenario");
+  });
+});
+
 describe("buildLedger", () => {
   it("maps scenarios by tags, options tags and exact titles", () => {
     const ledger = build([
@@ -156,6 +291,7 @@ describe("buildLedger", () => {
     expect(ledger.summary).toEqual({
       scenarios: 5,
       mapped: 3,
+      verified: 1,
       tests: 6,
       passed: 4,
       failed: 0,

@@ -31,7 +31,14 @@ interface GateSummaryInput {
   ledgerPath?: string;
 }
 
-type ScenarioStatus = "passed" | "failed" | "flaky" | "expected" | "skipped" | "unmapped";
+type ScenarioStatus =
+  | "passed"
+  | "failed"
+  | "flaky"
+  | "expected"
+  | "skipped"
+  | "unmapped"
+  | "mapped-not-run";
 
 interface LedgerSummaryInput {
   change: string;
@@ -40,6 +47,7 @@ interface LedgerSummaryInput {
   summary: {
     scenarios: number;
     mapped: number;
+    verified: number;
     tests: number;
     passed: number;
     failed: number;
@@ -85,6 +93,7 @@ const SCENARIO_STATUSES = new Set([
   "expected",
   "skipped",
   "unmapped",
+  "mapped-not-run",
 ]);
 
 function isFailureCause(value: unknown): value is FailureCauseEntry {
@@ -204,7 +213,17 @@ function parseLedger(raw: string): LedgerSummaryInput | { error: string } {
   }
   const summary = parsed.summary;
   if (!isRecord(summary)) return { error: "missing summary" };
-  const numeric = ["scenarios", "mapped", "tests", "passed", "failed", "flaky", "expected", "skipped"] as const;
+  const numeric = [
+    "scenarios",
+    "mapped",
+    "verified",
+    "tests",
+    "passed",
+    "failed",
+    "flaky",
+    "expected",
+    "skipped",
+  ] as const;
   for (const key of numeric) {
     if (!isNumber(summary[key]) || summary[key] < 0) return { error: `invalid summary.${key}` };
   }
@@ -391,29 +410,27 @@ function renderLedger(result: ReadSource): string[] {
     "",
     `- **Change:** ${code(parsed.change)}`,
     `- **Status:** ${status}`,
-    `- **Scenarios:** ${parsed.summary.scenarios} total, ${parsed.summary.mapped} mapped`,
+    `- **Scenarios:** ${parsed.summary.scenarios} total, ${parsed.summary.mapped} mapped, ${parsed.summary.verified} verified`,
     `- **Tests:** ${parsed.summary.tests} total (${parsed.summary.passed} passed, ${parsed.summary.failed} failed, ${parsed.summary.flaky} flaky, ${parsed.summary.expected} expected, ${parsed.summary.skipped} skipped)`,
   ];
 
   const reasons = new Map(
     parsed.unmappedScenarios.map((entry) => [entry.scenario, entry.reason]),
   );
-  const affected = parsed.scenarios
-    .filter((scenario) => scenario.status === "failed" || scenario.status === "unmapped")
-    .map((scenario) => {
-      const reason = reasons.get(scenario.scenario);
-      const suffix =
-        scenario.status === "unmapped" && reason ? ` — ${escapeText(reason)}` : "";
-      return `- ${escapeText(scenario.scenario)} — ${scenario.status}${suffix} (${code(scenario.spec)})`;
-    });
+  const unverified = parsed.scenarios.filter(
+    (scenario) => scenario.status !== "passed",
+  );
+  const affected = unverified.map((scenario) => {
+    const reason = reasons.get(scenario.scenario);
+    const suffix =
+      scenario.status === "unmapped" && reason ? ` — ${escapeText(reason)}` : "";
+    return `- ${escapeText(scenario.scenario)} — ${scenario.status}${suffix} (${code(scenario.spec)})`;
+  });
   if (affected.length > 0) {
-    const overflow = parsed.scenarios.filter(
-      (scenario) => scenario.status === "failed" || scenario.status === "unmapped",
-    );
-    lines.push("", `**Failed or unmapped scenarios (${overflow.length}):**`);
+    lines.push("", `**Unverified scenarios (${unverified.length}):**`);
     for (const line of affected.slice(0, SUMMARY_LIST_LIMIT)) lines.push(line);
-    if (overflow.length > SUMMARY_LIST_LIMIT) {
-      lines.push(`- … and ${overflow.length - SUMMARY_LIST_LIMIT} more`);
+    if (unverified.length > SUMMARY_LIST_LIMIT) {
+      lines.push(`- … and ${unverified.length - SUMMARY_LIST_LIMIT} more`);
     }
   } else if (parsed.unmappedScenarios.length > 0) {
     lines.push("", `**Unmapped scenarios (${parsed.unmappedScenarios.length}):**`);

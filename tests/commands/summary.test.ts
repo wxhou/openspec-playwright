@@ -82,6 +82,7 @@ function ledgerReport(overrides: Record<string, unknown> = {}) {
     summary: {
       scenarios: 3,
       mapped: 2,
+      verified: 1,
       tests: 4,
       passed: 3,
       failed: 1,
@@ -192,12 +193,45 @@ describe("summary command", () => {
     expect(out).toContain("### Scenario ledger");
     expect(out).toContain("**Change:** `demo`");
     expect(out).toContain("**Status:** ok");
-    expect(out).toContain("**Scenarios:** 3 total, 2 mapped");
+    expect(out).toContain("**Scenarios:** 3 total, 2 mapped, 1 verified");
     expect(out).toContain("**Tests:** 4 total (3 passed, 1 failed, 0 flaky, 0 expected, 0 skipped)");
-    expect(out).toContain("**Failed or unmapped scenarios (2):**");
+    expect(out).toContain("**Unverified scenarios (2):**");
     expect(out).toContain("login works — failed");
     expect(out).toContain("logout works — unmapped — no-match");
     expect(out).not.toContain("profile works");
+  });
+
+  it("lists mapped-not-run scenarios as unverified", () => {
+    const ledger = write(
+      "ledger.json",
+      JSON.stringify(
+        ledgerReport({
+          summary: {
+            scenarios: 4,
+            mapped: 3,
+            verified: 1,
+            tests: 4,
+            passed: 3,
+            failed: 1,
+            flaky: 0,
+            expected: 0,
+            skipped: 0,
+          },
+          scenarios: [
+            { scenario: "login works", spec: "specs/web/spec.md", status: "failed", tests: [] },
+            { scenario: "logout works", spec: "specs/web/spec.md", status: "unmapped", tests: [] },
+            { scenario: "profile works", spec: "specs/web/spec.md", status: "passed", tests: [] },
+            { scenario: "pending flow", spec: "specs/web/spec.md", status: "mapped-not-run", tests: [] },
+          ],
+        }),
+      ),
+    );
+    const { code, out } = run({ ledger });
+    expect(code).toBe(0);
+    expect(out).toContain("**Scenarios:** 4 total, 3 mapped, 1 verified");
+    expect(out).toContain("**Unverified scenarios (3):**");
+    expect(out).toContain("pending flow — mapped-not-run");
+    expect(out).not.toContain("profile works —");
   });
 
   it("escapes unmapped scenario reasons in the affected list", () => {

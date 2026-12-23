@@ -7,6 +7,9 @@ vi.mock("../../src/shared/exec.js", () => ({ execFileSync: vi.fn() }));
 
 import { execFileSync } from "../../src/shared/exec.js";
 import { coverage } from "../../src/commands/coverage.js";
+import { buildReport } from "../../src/commands/report.js";
+import { buildLedger } from "../../src/commands/gate-ledger.js";
+import type { PlaywrightReportSummary } from "../../src/commands/gate-report.js";
 
 const MARKER = "openspec-pw:api-suite";
 
@@ -62,6 +65,11 @@ interface SuiteReport {
   overallMatchedCount: number;
   overallCoveragePct: number;
   changes: Array<{
+    matchedScenarioCount: number;
+    coveragePct: number;
+    uncoveredScenarios: string[];
+    unmapped: Array<{ scenario: string; reason: string }>;
+    advisory: Array<{ scenario: string; reason: string }>;
     layers?: Array<{
       layer: string;
       testCount: number;
@@ -175,5 +183,254 @@ describe("coverage across Web and API suites", () => {
 
     write(root, "plan.md", "1. Something else\n");
     expect(await coverage("demo", { plan: "plan.md" })).toBe(1);
+  });
+
+  it("counts only deterministic matches and reports advisory near-misses", async () => {
+    addSpec(root, ["User can log in", "Login success redirects home", "A-B"]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    write(
+      root,
+      "tests/playwright/changes/demo/web.spec.ts",
+      [
+        "test('User can log in', async () => {});",
+        "test('Login failure shows error', async () => {});",
+        "test('A-B-C', async () => {});",
+      ].join("\n"),
+    );
+    const { lines } = capture();
+
+    expect(await coverage("demo", { json: true })).toBe(0);
+    const change = parseJsonReport(lines).changes[0];
+    expect(change.matchedScenarioCount).toBe(1);
+    expect(change.coveragePct).toBe(33);
+    expect(change.uncoveredScenarios).toEqual([
+      "Login success redirects home",
+      "A-B",
+    ]);
+    expect(change.unmapped).toEqual([
+      { scenario: "Login success redirects home", reason: "keyword-only" },
+      { scenario: "A-B", reason: "substring-only" },
+    ]);
+    expect(change.advisory).toEqual(change.unmapped);
+  });
+
+  it("counts shared tags and normalized titles as covered", async () => {
+    addSpec(root, ["Login fails @auth-fail", "User can log in"]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    write(
+      root,
+      "tests/playwright/changes/demo/web.spec.ts",
+      [
+        "test('shows an error', { tag: '@auth-fail' }, async () => {});",
+        "test('user can log in', async () => {});",
+      ].join("\n"),
+    );
+    const { lines } = capture();
+
+    expect(await coverage("demo", { json: true })).toBe(0);
+    const change = parseJsonReport(lines).changes[0];
+    expect(change.matchedScenarioCount).toBe(2);
+    expect(change.coveragePct).toBe(100);
+    expect(change.unmapped).toEqual([]);
+    expect(change.advisory).toEqual([]);
+  });
+
+  it("strips trailing tags when comparing normalized titles", async () => {
+    addSpec(root, ["User can log in"]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    write(
+      root,
+      "tests/playwright/changes/demo/web.spec.ts",
+      "test('User can log in @smoke', async () => {});\n",
+    );
+    const { lines } = capture();
+
+    expect(await coverage("demo", { json: true })).toBe(0);
+    const change = parseJsonReport(lines).changes[0];
+    expect(change.matchedScenarioCount).toBe(1);
+    expect(change.coveragePct).toBe(100);
+  });
+
+  it("uses deterministic mapping for per-layer counts", async () => {
+    addSpec(root, ["Lists users"]);
+    addWebSuite(root);
+    addApiCompanion(root);
+    const { lines } = capture();
+
+    expect(await coverage(undefined, { json: true })).toBe(0);
+    const report = parseJsonReport(lines);
+    expect(report.overallMatchedCount).toBe(1);
+    expect(report.overallCoveragePct).toBe(100);
+    expect(report.changes[0].layers).toEqual([
+      { layer: "web", testCount: 1, matchedScenarioCount: 0, coveragePct: 0 },
+      { layer: "api", testCount: 1, matchedScenarioCount: 1, coveragePct: 100 },
+    ]);
+  });
+
+  it("maps a dual-suite scenario by a shared tag", async () => {
+    addSpec(root, ["Login fails @auth-fail"]);
+    addWebSuite(root);
+    addApiCompanion(root);
+    write(
+      root,
+      "tests/api/changes/demo/api.spec.ts",
+      "test('shows an error', { tag: '@auth-fail' }, async () => {});\n",
+    );
+    const { lines } = capture();
+
+    expect(await coverage(undefined, { json: true })).toBe(0);
+    const report = parseJsonReport(lines);
+    expect(report.changes[0].layers).toEqual([
+      { layer: "web", testCount: 1, matchedScenarioCount: 0, coveragePct: 0 },
+      { layer: "api", testCount: 1, matchedScenarioCount: 1, coveragePct: 100 },
+    ]);
+  });
+
+  it("keeps Web-only coverage deterministic without layer data", async () => {
+    addSpec(root, ["User can log in", "Deletes a user"]);
+    addWebSuite(root);
+    const { lines } = capture();
+
+    expect(await coverage(undefined, { json: true })).toBe(0);
+    const report = parseJsonReport(lines);
+    expect(report.overallMatchedCount).toBe(1);
+    expect(report.overallCoveragePct).toBe(50);
+    expect(report.changes[0].layers).toBeUndefined();
+    expect(report.changes[0].unmapped).toEqual([
+      { scenario: "Deletes a user", reason: "no-match" },
+    ]);
+  });
+
+  it("applies --fail-under to deterministic coverage", async () => {
+    addSpec(root, ["Login success redirects home"]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    write(
+      root,
+      "tests/playwright/changes/demo/web.spec.ts",
+      "test('Login failure shows error', async () => {});\n",
+    );
+    capture();
+
+    expect(await coverage("demo", { json: true })).toBe(0);
+    expect(await coverage("demo", { json: true, failUnder: "1" })).toBe(1);
+  });
+
+  it("returns 2 when --fail-under has no suite root", async () => {
+    const { lines } = capture();
+
+    expect(await coverage("demo", { json: true, failUnder: "80" })).toBe(2);
+    const line = lines.find((entry) => entry.trim().startsWith("{"));
+    expect(JSON.parse(line as string)).toEqual({
+      error: "tests/playwright/ (or the API companion) not found. Run `openspec-pw init` first.",
+    });
+  });
+
+  it("returns 2 when --fail-under names an unknown change", async () => {
+    addWebSuite(root);
+    const { lines } = capture();
+
+    expect(await coverage("typo", { json: true, failUnder: "80" })).toBe(2);
+    const line = lines.find((entry) => entry.trim().startsWith("{"));
+    expect(JSON.parse(line as string)).toEqual({
+      error: 'Change "typo" not found.',
+    });
+  });
+
+  it("prints unmapped reasons and advisory matches", async () => {
+    addSpec(root, ["Login success redirects home"]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    write(
+      root,
+      "tests/playwright/changes/demo/web.spec.ts",
+      "test('Login failure shows error', async () => {});\n",
+    );
+    const { lines } = capture();
+
+    expect(await coverage("demo")).toBe(0);
+    const output = lines.join("\n");
+    expect(output).toContain("Login success redirects home — keyword-only");
+    expect(output).toContain("Advisory matches");
+  });
+
+  it("keeps coverage, report, and ledger mapping consistent", async () => {
+    const parsedNames = [
+      "User can log in",
+      "Login fails",
+      "Login success redirects home",
+      "A-B",
+    ];
+    addSpec(root, [
+      "User can log in",
+      "Login fails @auth-fail",
+      "Login success redirects home",
+      "A-B",
+    ]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    const testFile = "tests/playwright/changes/demo/web.spec.ts";
+    write(
+      root,
+      testFile,
+      [
+        "test('User can log in', async () => {});",
+        "test('shows an error', { tag: '@auth-fail' }, async () => {});",
+        "test('Login failure shows error', async () => {});",
+        "test('A-B-C', async () => {});",
+      ].join("\n"),
+    );
+    const { lines } = capture();
+
+    expect(await coverage("demo", { json: true })).toBe(0);
+    const coverageChange = parseJsonReport(lines).changes[0];
+
+    const report = buildReport({
+      change: "demo",
+      cwd: root,
+      specsDir: join(root, "openspec", "changes", "demo", "specs"),
+      testRoots: [{ suite: "web", dir: join(root, "tests", "playwright") }],
+    });
+    const reportMapped = report.rows
+      .filter((row) => row.mapping === "mapped")
+      .map((row) => row.scenario);
+    const reportUnmapped = report.rows
+      .filter((row) => row.mapping === "unmapped")
+      .map((row) => row.scenario);
+
+    const summary: PlaywrightReportSummary = {
+      flaky: [],
+      realFailures: [],
+      failureCauses: [],
+      tests: [
+        { title: "User can log in", file: testFile, status: "passed", attempts: 1, durationMs: 1, tags: [] },
+        { title: "shows an error", file: testFile, status: "passed", attempts: 1, durationMs: 1, tags: [] },
+        { title: "Login failure shows error", file: testFile, status: "passed", attempts: 1, durationMs: 1, tags: [] },
+        { title: "A-B-C", file: testFile, status: "passed", attempts: 1, durationMs: 1, tags: [] },
+      ],
+      total: 4,
+      skipped: 0,
+      fatalErrors: 0,
+    };
+    const ledger = buildLedger({
+      cwd: root,
+      change: "demo",
+      companion: false,
+      runs: [{ suite: "web", first: summary }],
+      status: "ok",
+    });
+    const ledgerMapped = ledger.scenarios
+      .filter((entry) => entry.status !== "unmapped")
+      .map((entry) => entry.scenario);
+    const ledgerUnmapped = ledger.scenarios
+      .filter((entry) => entry.status === "unmapped")
+      .map((entry) => entry.scenario);
+
+    const coverageUnmapped = coverageChange.unmapped.map((entry) => entry.scenario);
+    const coverageMapped = parsedNames.filter((name) => !coverageUnmapped.includes(name));
+    expect(coverageChange.matchedScenarioCount).toBe(coverageMapped.length);
+    expect(reportMapped).toEqual(coverageMapped);
+    expect(reportUnmapped).toEqual(coverageUnmapped);
+    expect(ledgerMapped).toEqual(coverageMapped);
+    expect(ledgerUnmapped).toEqual(coverageUnmapped);
+    expect(reportUnmapped).toContain("Login success redirects home");
+    expect(reportUnmapped).toContain("A-B");
   });
 });

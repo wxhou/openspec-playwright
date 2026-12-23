@@ -1139,7 +1139,7 @@ describe("update: MCP is user-owned", () => {
     }
   });
 
-  it("keeps --no-mcp silent for generated CI pipelines", async () => {
+  it("update emits no MCP phases", async () => {
     const projectDir = mkdtempSync(join(tmpdir(), "ospw-update-mcp-off-"));
     mkdirSync(join(projectDir, "openspec"), { recursive: true });
     writeFileSync(
@@ -1162,8 +1162,6 @@ describe("update: MCP is user-owned", () => {
     });
     try {
       const { update } = await import("../../src/commands/update.js");
-      // The flag is accepted by the CLI layer as a no-op; call the command
-      // directly here to prove the phase itself never speaks.
       await update({ cli: false, skill: false });
     } finally {
       logSpy.mockRestore();

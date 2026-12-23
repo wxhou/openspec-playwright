@@ -80,6 +80,17 @@ describe("coverage --require-mapped", () => {
     expect(io.stdout()).toContain("Login succeeds");
   });
 
+  it("fails on keyword-only matches and prints advisory", async () => {
+    const root = makeProject();
+    const io = setup(root);
+    writeScenarios(root, "login", ["Login success redirects home"]);
+    writeTest(root, "login", "Login failure shows error");
+
+    await expect(coverage("login", { requireMapped: true })).resolves.toBe(1);
+    expect(io.stdout()).toContain("keyword-only");
+    expect(io.stdout()).toContain("Advisory matches");
+  });
+
   it("treats a missing suite root as all-unmapped, not a pass", async () => {
     const root = makeProject();
     const io = setup(root);
@@ -116,6 +127,24 @@ describe("coverage --require-mapped", () => {
     await expect(coverage("docs", { requireMapped: true })).resolves.toBe(0);
   });
 
+  it("keeps the JSON shape complete for a delta spec with no scenarios", async () => {
+    const root = makeProject();
+    const io = setup(root);
+    const dir = join(root, "openspec", "changes", "docs", "specs");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "spec.md"), "# Spec Delta\n\nNo scenarios here.\n");
+
+    await expect(coverage("docs", { requireMapped: true, json: true })).resolves.toBe(0);
+    expect(JSON.parse(io.stdout())).toEqual({
+      change: "docs",
+      scenarioCount: 0,
+      mappedCount: 0,
+      unmapped: [],
+      advisory: [],
+      coveragePct: 0,
+    });
+  });
+
   it("returns 2 without a change name or with --plan", async () => {
     const root = makeProject();
     setup(root);
@@ -147,6 +176,17 @@ describe("coverage --require-mapped", () => {
     await expect(
       coverage("login", { requireMapped: true, failUnder: "0" }),
     ).resolves.toBe(0);
+  });
+
+  it("returns 1 for unmapped scenarios even with --fail-under 0", async () => {
+    const root = makeProject();
+    setup(root);
+    writeScenarios(root, "login", ["Login fails @auth-fail"]);
+    writeTest(root, "login", "shows an error");
+
+    await expect(
+      coverage("login", { requireMapped: true, failUnder: "0" }),
+    ).resolves.toBe(1);
   });
 
   it("measures --fail-under against the strict mapping", async () => {

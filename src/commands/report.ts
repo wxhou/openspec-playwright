@@ -37,13 +37,15 @@ export interface ReportOptions {
   force?: boolean;
 }
 
+type EvidenceStatus = LedgerTestStatus | "not-run";
+
 export interface ReportRow {
   requirement: string;
   scenario: string;
   test: string;
   mapping: "mapped" | "unmapped";
   reason: UnmappedReason | "none";
-  lastStatus: LedgerTestStatus | "unavailable";
+  lastStatus: EvidenceStatus | "unavailable";
   evidence: string;
 }
 
@@ -85,7 +87,7 @@ interface EvidenceEntry {
   file: string;
   suite: LedgerSuite;
   project?: string;
-  status: LedgerTestStatus;
+  status: EvidenceStatus;
   evidence: string;
 }
 
@@ -152,10 +154,15 @@ function ledgerSuite(value: unknown, file: string): LedgerSuite {
   return posix(file).includes("tests/api/") ? "api" : "web";
 }
 
-function ledgerStatus(value: unknown, file: string): LedgerTestStatus {
+function ledgerStatus(
+  value: unknown,
+  file: string,
+  allowNotRun = false,
+): EvidenceStatus {
   if (typeof value === "string" && STATUSES.has(value as LedgerTestStatus)) {
     return value as LedgerTestStatus;
   }
+  if (allowNotRun && value === "not-run") return "not-run";
   throw new ReportInputError(`--ledger ${file}: unsupported status ${String(value)}`);
 }
 
@@ -166,7 +173,7 @@ function collectLedgerEvidence(
   label: string,
 ): EvidenceEntry[] {
   const entries: EvidenceEntry[] = [];
-  const add = (raw: unknown): void => {
+  const add = (raw: unknown, allowNotRun: boolean): void => {
     if (!isRecord(raw)) {
       throw new ReportInputError(`--ledger ${label}: malformed test entry`);
     }
@@ -186,7 +193,7 @@ function collectLedgerEvidence(
       file,
       suite: ledgerSuite(raw.suite, file),
       ...(typeof raw.project === "string" ? { project: raw.project } : {}),
-      status: ledgerStatus(raw.status, label),
+      status: ledgerStatus(raw.status, label, allowNotRun),
       evidence,
     });
   };
@@ -200,7 +207,7 @@ function collectLedgerEvidence(
     throw new ReportInputError(`--ledger ${label}: no tests or scenarios`);
   }
   if (Array.isArray(tests)) {
-    for (const test of tests) add(test);
+    for (const test of tests) add(test, false);
   }
   if (Array.isArray(scenarios)) {
     for (const scenario of scenarios) {
@@ -209,7 +216,7 @@ function collectLedgerEvidence(
       }
       const scenarioTests = scenario.tests;
       if (!Array.isArray(scenarioTests)) continue;
-      for (const test of scenarioTests) add(test);
+      for (const test of scenarioTests) add(test, true);
     }
   }
   return entries;

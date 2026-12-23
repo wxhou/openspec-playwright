@@ -37,10 +37,6 @@ program
     "Initialize OpenSpec + Playwright E2E integration in the current project",
   )
   .option("-c, --change <name>", "default change name", "default")
-  .option(
-    "--no-mcp",
-    "accepted for compatibility only (no-op; MCP is user-managed in the editor)",
-  )
   .option("--ci", "generate GitHub Actions CI workflow")
   .option(
     "--tools <tools>",
@@ -267,10 +263,6 @@ program
   .option("--no-cli", "skip CLI update")
   .option("--no-skill", "skip command update")
   .option(
-    "--no-mcp",
-    "accepted for compatibility only (no-op; MCP is user-managed in the editor)",
-  )
-  .option(
     "--lang <lang>",
     'employee standards language: "zh" or "en" (default: keep installed, else system language)',
   )
@@ -357,11 +349,13 @@ program
 
 program
   .command("coverage [change-name]")
-  .description("Analyze spec–test coverage for OpenSpec changes")
+  .description(
+    "Analyze spec–test coverage with deterministic scenario mapping (shared @tag or equal normalized title; keyword/substring overlaps are advisory)",
+  )
   .option("--json", "Output results as JSON")
   .option(
     "--fail-under <pct>",
-    "Exit non-zero when coverage is below this percentage",
+    "Exit non-zero when coverage is below this percentage or cannot be determined",
   )
   .option(
     "--plan <path>",
@@ -369,7 +363,7 @@ program
   )
   .option(
     "--require-mapped",
-    "Exit non-zero unless every delta-spec scenario has a tag or exact-title test (requires a change name)",
+    "Exit non-zero when any delta-spec scenario is unmapped (requires a change name)",
   )
   .action(async (changeName, opts) => {
     const { coverage } = await import("./commands/coverage.js");
@@ -435,6 +429,10 @@ program
     "--ledger <path>",
     "Write a scenario ledger (JSON + Markdown) for the E2E run (requires the e2e check)",
   )
+  .option(
+    "--require-verified",
+    "Fail unless every delta-spec scenario has a passing executed test (requires e2e, no --ledger needed)",
+  )
   .action(async (changeName, opts) => {
     const { gate } = await import("./commands/gate.js");
     // No checkForUpdate: the gate runs in CI and in the Stop hook, where a
@@ -474,12 +472,6 @@ program
 program
   .command("explore")
   .description("Explore app routes with Playwright")
-  .option(
-    "-p, --parallel <n>",
-    "Accepted for backward compatibility; routes run sequentially",
-    (v) => parseInt(v, 10),
-    4,
-  )
   .option(
     "-f, --file <path>",
     "Path to app-exploration.md (default: ./app-exploration.md)",

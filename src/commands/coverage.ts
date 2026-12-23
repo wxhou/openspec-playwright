@@ -9,7 +9,6 @@ import {
 } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
 import {
-  extractKeywords,
   extractTags,
   mapScenarios,
   normalizeTitle,
@@ -26,10 +25,12 @@ interface CoverageChange {
   matchedScenarioCount: number;
   coveragePct: number;
   uncoveredScenarios: string[];
+  /** Deterministic misses with reasons. */
+  unmapped: UnmappedScenario[];
+  /** Keyword/substring near-misses; advisory only, never counted as covered. */
+  advisory: UnmappedScenario[];
   coveredRoutes: string[];
   uncoveredRoutes: string[];
-  /** Present only under `--require-mapped`; deterministic misses with reasons. */
-  unmapped?: UnmappedScenario[];
   /** Present when more than one suite root was scanned. */
   layers?: CoverageLayer[];
 }
@@ -60,6 +61,7 @@ interface Scenario {
 
 interface TestCase {
   name: string;
+  titlePath?: string;
   tags: string[];
   routes: string[];
   file: string;
@@ -100,6 +102,15 @@ export async function coverage(
     return 2;
   }
   const { shape } = shapeReport;
+  const noInput = (message: string): number => {
+    if (opts?.failUnder !== undefined) {
+      if (opts.json) console.log(JSON.stringify({ error: message }));
+      else console.error(chalk.red(`\n  ✗ ${message}\n`));
+      return 2;
+    }
+    console.log(chalk.yellow(`  ${message}\n`));
+    return 0;
+  };
 
   const changesDir = join(projectRoot, "openspec", "changes");
   const roots: Array<{ layer: "web" | "api"; dir: string }> = [];
@@ -111,22 +122,18 @@ export async function coverage(
   }
 
   if (roots.length === 0) {
-    console.log(
-      chalk.yellow(
-        "  tests/playwright/ (or the API companion) not found. Run `openspec-pw init` first.\n",
-      ),
+    return noInput(
+      "tests/playwright/ (or the API companion) not found. Run `openspec-pw init` first.",
     );
-    return 0;
   }
 
-  console.log(chalk.blue("\n📊 OpenSpec Playwright: Coverage Analysis\n"));
+  if (!opts?.json) console.log(chalk.blue("\n📊 OpenSpec Playwright: Coverage Analysis\n"));
 
   // 1. Get all OpenSpec change names
   const changeNames = await getChangeNames(projectRoot);
 
   if (changeNames.length === 0) {
-    console.log(chalk.yellow("  No OpenSpec changes found. Run `openspec init` first.\n"));
-    return 0;
+    return noInput("No OpenSpec changes found. Run `openspec init` first.");
   }
 
   // Filter to single change if requested
@@ -135,8 +142,7 @@ export async function coverage(
     : changeNames;
 
   if (changeName && targetChanges.length === 0) {
-    console.log(chalk.yellow(`  Change "${changeName}" not found.\n`));
-    return 0;
+    return noInput(`Change "${changeName}" not found.`);
   }
 
   // 2. Collect test files from every suite root
@@ -247,13 +253,18 @@ function strictCoverage(
   if (scenarios.length === 0) {
     if (opts.json) {
       console.log(
-        JSON.stringify({
-          change: changeName,
-          scenarioCount: 0,
-          mappedCount: 0,
-          unmapped: [],
-          advisory: [],
-        }),
+        JSON.stringify(
+          {
+            change: changeName,
+            scenarioCount: 0,
+            mappedCount: 0,
+            unmapped: [],
+            advisory: [],
+            coveragePct: 0,
+          },
+          null,
+          2,
+        ),
       );
     } else {
       console.log(`  ${changeName}: no scenarios to check.\n`);
@@ -307,6 +318,12 @@ function renderStrictReport(
     console.log("  Add a shared @tag, or make the test title exactly match the scenario title.");
     if (!hasSuite) {
       console.log("  No suite root contains tests for this change yet.");
+    }
+  }
+  if (mapping.advisory.length > 0) {
+    console.log(chalk.yellow(`\n  Advisory matches (${mapping.advisory.length}) — not counted as covered:`));
+    for (const entry of mapping.advisory) {
+      console.log(chalk.gray(`    ~ ${entry.scenario} — ${entry.reason}`));
     }
   }
   console.log();
@@ -415,7 +432,6 @@ export function analyzeChange(
   testsDir: string,
   changesDir: string,
   _allTestFiles: string[],
-  opts?: { strict?: boolean },
 ): CoverageChange {
   // Spec dir: openspec/changes/<name>/specs/
   const specDir = join(changesDir, name, "specs");
@@ -452,7 +468,8 @@ export function analyzeChange(
     (r) => !coveredRoutes.includes(r),
   );
 
-  const { matchedCount, uncoveredScenarios } = matchScenarios(scenarios, tests);
+  const mapping = mapScenarios(scenarios, tests);
+  const matchedCount = mapping.mapped.length;
 
   const totalScenarios = scenarios.length || 1; // avoid div-by-zero
   const pct = Math.round((matchedCount / totalScenarios) * 100);
@@ -463,10 +480,11 @@ export function analyzeChange(
     specScenarioCount: scenarios.length,
     matchedScenarioCount: matchedCount,
     coveragePct: pct,
-    uncoveredScenarios,
+    uncoveredScenarios: mapping.unmapped.map((entry) => entry.scenario),
+    unmapped: mapping.unmapped,
+    advisory: mapping.advisory,
     coveredRoutes,
     uncoveredRoutes,
-    ...(opts?.strict ? { unmapped: mapScenarios(scenarios, tests).unmapped } : {}),
   };
 }
 
@@ -479,7 +497,6 @@ export function analyzeChangeAcrossSuites(
   name: string,
   roots: Array<{ layer: "web" | "api"; dir: string }>,
   changesDir: string,
-  opts?: { strict?: boolean },
 ): CoverageChange {
   const specDir = join(changesDir, name, "specs");
   const scenarios: Scenario[] = [];
@@ -500,14 +517,14 @@ export function analyzeChangeAcrossSuites(
       }
     }
     allTests.push(...tests);
-    const layerMatch = matchScenarios(scenarios, tests);
+    const layerMatch = mapScenarios(scenarios, tests);
     layers.push({
       layer: root.layer,
       testCount: tests.length,
-      matchedScenarioCount: layerMatch.matchedCount,
+      matchedScenarioCount: layerMatch.mapped.length,
       coveragePct:
         scenarios.length > 0
-          ? Math.round((layerMatch.matchedCount / scenarios.length) * 100)
+          ? Math.round((layerMatch.mapped.length / scenarios.length) * 100)
           : 0,
     });
   }
@@ -519,7 +536,8 @@ export function analyzeChangeAcrossSuites(
   );
   const uncoveredRoutes = specRoutes.filter((r) => !coveredRoutes.includes(r));
 
-  const { matchedCount, uncoveredScenarios } = matchScenarios(scenarios, allTests);
+  const mapping = mapScenarios(scenarios, allTests);
+  const matchedCount = mapping.mapped.length;
   const totalScenarios = scenarios.length || 1;
 
   return {
@@ -528,44 +546,13 @@ export function analyzeChangeAcrossSuites(
     specScenarioCount: scenarios.length,
     matchedScenarioCount: matchedCount,
     coveragePct: Math.round((matchedCount / totalScenarios) * 100),
-    uncoveredScenarios,
+    uncoveredScenarios: mapping.unmapped.map((entry) => entry.scenario),
+    unmapped: mapping.unmapped,
+    advisory: mapping.advisory,
     coveredRoutes,
     uncoveredRoutes,
-    ...(opts?.strict ? { unmapped: mapScenarios(scenarios, allTests).unmapped } : {}),
     layers,
   };
-}
-
-function matchScenarios(
-  scenarios: Scenario[],
-  tests: TestCase[],
-): { matchedCount: number; uncoveredScenarios: string[] } {
-  const testTags = new Set(tests.flatMap((t) => t.tags));
-  let matchedCount = 0;
-  const uncoveredScenarios: string[] = [];
-
-  for (const sc of scenarios) {
-    // L3: tag match
-    const tagMatched = sc.tags.length > 0 && sc.tags.some((t) => testTags.has(t));
-    // L4: keyword match — extract key terms from scenario name
-    const scKeywords = extractKeywords(sc.name);
-    const keywordMatched = tests.some((t) =>
-      scKeywords.some((kw) => t.name.toLowerCase().includes(kw)),
-    );
-    // L5: name contains (or similar by overlap)
-    const nameMatched = tests.some(
-      (t) =>
-        t.name.toLowerCase().includes(sc.name.toLowerCase()) ||
-        sc.name.toLowerCase().includes(t.name.toLowerCase()),
-    );
-
-    if (tagMatched || keywordMatched || nameMatched) {
-      matchedCount++;
-    } else {
-      uncoveredScenarios.push(sc.name);
-    }
-  }
-  return { matchedCount, uncoveredScenarios };
 }
 
 export function computeOverall(
@@ -974,6 +961,50 @@ function skippedDescribeRanges(masked: string): Array<[number, number]> {
   return ranges;
 }
 
+interface DescribeBlock {
+  start: number;
+  end: number;
+  title: string;
+}
+
+function describeBlocks(content: string, masked: string): DescribeBlock[] {
+  const blocks: DescribeBlock[] = [];
+  const pattern = /(?:^|[^\w$.])test\.describe(?:\.(?:only|serial|parallel))*\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(masked)) !== null) {
+    const open = masked.indexOf("(", match.index);
+    if (open < 0) break;
+    const title = titleStringArgument(callArguments(content, open)[0]) ?? "";
+    const callEnd = matchingClose(masked, open);
+    if (!title) continue;
+    let close = callEnd - 1;
+    while (close > open && masked[close] !== "}") close--;
+    if (masked[close] !== "}") continue;
+    const stack: number[] = [];
+    let braceOpen: number | undefined;
+    for (let i = open; i <= close; i++) {
+      if (masked[i] === "{") stack.push(i);
+      else if (masked[i] === "}") {
+        const start = stack.pop();
+        if (i === close) braceOpen = start;
+      }
+    }
+    if (braceOpen !== undefined) {
+      blocks.push({ start: braceOpen, end: close + 1, title });
+    }
+  }
+  return blocks;
+}
+
+function describePathAt(blocks: DescribeBlock[], offset: number, name: string): string | undefined {
+  const titles = blocks
+    .filter((block) => block.start <= offset && offset < block.end)
+    .sort((a, b) => a.start - b.start)
+    .map((block) => block.title);
+  if (titles.length === 0) return undefined;
+  return [...titles, name].join(" › ");
+}
+
 export function parseTestCases(filePath: string): TestCase[] {
   const stripped = stripComments(readFileSync(filePath, "utf-8"));
   // Both views share offsets: the code view locates statements, the literal
@@ -983,6 +1014,7 @@ export function parseTestCases(filePath: string): TestCase[] {
   const skipped = skippedDescribeRanges(maskedSource);
   const content = blankRanges(stripped, skipped);
   const masked = blankRanges(maskedSource, skipped);
+  const describes = describeBlocks(content, masked);
   const contentLines = content.split("\n");
   const maskedLines = masked.split("\n");
   const tests: TestCase[] = [];
@@ -1005,8 +1037,10 @@ export function parseTestCases(filePath: string): TestCase[] {
       const args = callArguments(content, open);
       const name = titleStringArgument(args[0]) ?? "";
       if (name) {
+        const titlePath = describePathAt(describes, lineOffset + at, name);
         current = {
           name,
+          ...(titlePath ? { titlePath } : {}),
           tags: collectTags(name, args[1]),
           routes: [
             ...extractRoutesFromText(name),
@@ -1229,12 +1263,23 @@ function renderReport(report: CoverageReport) {
 
   // Uncovered scenarios
   const uncovered = changes.flatMap((c) =>
-    c.uncoveredScenarios.map((s) => ({ change: c.name, scenario: s })),
+    c.unmapped.map((entry) => ({ change: c.name, ...entry })),
   );
   if (uncovered.length > 0) {
     console.log(chalk.yellow(`  📋 Uncovered scenarios (${uncovered.length}):`));
     for (const u of uncovered) {
-      console.log(chalk.gray(`    ${u.change} → ${u.scenario}`));
+      console.log(chalk.gray(`    ${u.change} → ${u.scenario} — ${u.reason}`));
+    }
+    console.log();
+  }
+
+  const advisory = changes.flatMap((c) =>
+    c.advisory.map((entry) => ({ change: c.name, ...entry })),
+  );
+  if (advisory.length > 0) {
+    console.log(chalk.yellow(`  🔎 Advisory matches (${advisory.length}) — not counted as covered:`));
+    for (const a of advisory) {
+      console.log(chalk.gray(`    ${a.change} → ${a.scenario} — ${a.reason}`));
     }
     console.log();
   }

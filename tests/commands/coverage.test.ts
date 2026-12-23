@@ -838,8 +838,8 @@ describe("computeOverall", () => {
   it("aggregates multiple changes correctly", async () => {
     const { computeOverall } = await importCoverage();
     const changes = [
-      { name: "change-a", testCount: 3, specScenarioCount: 4, matchedScenarioCount: 3, coveragePct: 75, uncoveredScenarios: [], coveredRoutes: [], uncoveredRoutes: [] },
-      { name: "change-b", testCount: 5, specScenarioCount: 6, matchedScenarioCount: 6, coveragePct: 100, uncoveredScenarios: [], coveredRoutes: [], uncoveredRoutes: [] },
+      { name: "change-a", testCount: 3, specScenarioCount: 4, matchedScenarioCount: 3, coveragePct: 75, uncoveredScenarios: [], unmapped: [], advisory: [], coveredRoutes: [], uncoveredRoutes: [] },
+      { name: "change-b", testCount: 5, specScenarioCount: 6, matchedScenarioCount: 6, coveragePct: 100, uncoveredScenarios: [], unmapped: [], advisory: [], coveredRoutes: [], uncoveredRoutes: [] },
     ];
     const report = computeOverall(changes, [], []);
     expect(report.overallTestCount).toBe(8);

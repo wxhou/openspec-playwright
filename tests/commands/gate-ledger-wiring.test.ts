@@ -255,6 +255,7 @@ describe("gate --ledger wiring", () => {
     const a = JSON.parse(withLedger.lines.join("\n"));
     const b = JSON.parse(without.lines.join("\n"));
     delete a.ledgerPath;
+    expect(b).not.toHaveProperty("verification");
     // Wall-clock duration is the only expected difference.
     for (const report of [a, b]) {
       for (const check of report.checks) check.durationMs = 0;
@@ -300,6 +301,58 @@ describe("gate --ledger wiring", () => {
     });
     const output = JSON.parse(lines.lines.join("\n"));
     expect(output.flaky).toHaveLength(1);
+  });
+
+  it("records kept report paths for a default single-run ledger", async () => {
+    write(".gitignore", "tmp/\n");
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    const ledger = readLedger();
+    expect(ledger.evidence?.reports).toEqual([
+      expect.stringMatching(/^tmp\/gate-flake-.*\/first\/report\.json$/),
+    ]);
+    expect(ledger.evidence?.artifacts).toEqual([
+      expect.stringMatching(/^tmp\/gate-flake-.*$/),
+    ]);
+    for (const path of [
+      ...(ledger.evidence?.reports ?? []),
+      ...(ledger.evidence?.artifacts ?? []),
+    ]) {
+      expect(existsSync(join(root, path))).toBe(true);
+    }
+  });
+
+  it("records retained report and artifact paths inside the project", async () => {
+    write(".gitignore", "tmp/\n");
+    const exec = ledgerExec({
+      first: { exitCode: 1, stdout: "", stderr: "boom" },
+      firstReport: report([failedTest(100)]),
+      retryReport: report([passedTest(200)]),
+    });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", repeat: "2", json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    const ledger = readLedger();
+    expect(ledger.evidence?.reports.length).toBeGreaterThan(0);
+    expect(ledger.evidence?.artifacts.length).toBeGreaterThan(0);
+    for (const report of ledger.evidence?.reports ?? []) {
+      expect(report).toMatch(/^tmp\/gate-flake-/);
+      expect(existsSync(join(root, report))).toBe(true);
+    }
+    for (const artifact of ledger.evidence?.artifacts ?? []) {
+      expect(artifact).toMatch(/^tmp\/gate-flake-/);
+      expect(existsSync(join(root, artifact))).toBe(true);
+    }
   });
 
   it("keeps both suites' results in a web + api ledger", async () => {
@@ -353,5 +406,176 @@ describe("gate --ledger wiring", () => {
     );
     expect(code).toBe(2);
     expect(errs.join("\n")).toContain("ledger write failed");
+  });
+});
+
+describe("gate --require-verified", () => {
+  it("passes when every scenario has a passing executed test without writing a ledger", async () => {
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    expect(existsSync(join(root, "out/ledger.json"))).toBe(false);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.verification).toEqual({
+      scenarios: 1,
+      verified: 1,
+      status: "pass",
+    });
+    expect(output).not.toHaveProperty("ledgerPath");
+  });
+
+  it("fails when a static-only scenario is mapped-not-run and records it in the ledger", async () => {
+    write(
+      "openspec/changes/demo/specs/demo/spec.md",
+      [
+        "# Demo",
+        "",
+        "### Requirement: x",
+        "",
+        "#### Scenario: one",
+        "- **WHEN** a",
+        "",
+        "#### Scenario: two",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "tests/playwright/changes/demo/demo.spec.ts",
+      "test('one', async () => {});\ntest('two', async () => {});\n",
+    );
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", ledger: "out/ledger", requireVerified: true, json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(1);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.verdict).toBe("fail");
+    expect(output.verification).toEqual({
+      scenarios: 2,
+      verified: 1,
+      status: "fail",
+    });
+    const e2e = output.checks.find((check: { name: string }) => check.name === "e2e");
+    expect(e2e.status).toBe("fail");
+    expect(e2e.exitCode).toBe(1);
+    expect(e2e.reason).toContain("verified scenarios 1/2");
+
+    const ledger = readLedger();
+    expect(ledger.scenarios[1]).toMatchObject({
+      scenario: "two",
+      status: "mapped-not-run",
+      tests: [expect.objectContaining({ status: "not-run" })],
+    });
+    expect(ledger.evidence?.command).toContain("--require-verified");
+    expect(ledger.evidence?.gate.verdict).toBe("fail");
+    expect(
+      ledger.evidence?.gate.checks.find(
+        (check: { name: string; reason?: string }) => check.name === "e2e",
+      )?.reason,
+    ).toContain("verified scenarios 1/2");
+  });
+
+  it("exits 2 and marks e2e error when the first report is unavailable", async () => {
+    const exec = ledgerExec({ writeFirstReport: false });
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(2);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.verification).toEqual({
+      scenarios: 1,
+      verified: 0,
+      status: "unavailable",
+    });
+    const e2e = output.checks.find((check: { name: string }) => check.name === "e2e");
+    expect(e2e.status).toBe("error");
+    expect(e2e.exitCode).toBeNull();
+    expect(e2e.reason).toContain("scenario verification unavailable");
+  });
+
+  it("exits 2 when an earlier failure stops e2e before verification", async () => {
+    write("package.json", JSON.stringify({ scripts: { lint: "eslint ." } }));
+    const exec: Executor = (cmd, args, opts) => {
+      if (cmd === "openspec" && args[0] === "list") return CHANGES(["demo"]);
+      if (cmd === "npm" && args[0] === "run" && args[1] === "lint") {
+        return { exitCode: 1, stdout: "", stderr: "lint failed" };
+      }
+      return ledgerExec()(cmd, args, opts);
+    };
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "lint,e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(2);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.verdict).toBe("inconclusive");
+    expect(output.verification).toEqual({
+      scenarios: 1,
+      verified: 0,
+      status: "unavailable",
+    });
+    const e2e = output.checks.find((check: { name: string }) => check.name === "e2e");
+    expect(e2e).toMatchObject({
+      name: "e2e",
+      status: "error",
+      exitCode: null,
+    });
+    expect(e2e.reason).toContain("scenario verification unavailable");
+  });
+
+  it("does not change the verdict when the change has zero scenarios", async () => {
+    write(
+      "openspec/changes/empty/specs/demo/spec.md",
+      "# Empty\n\n### Requirement: x\n\nNo scenarios yet.\n",
+    );
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "empty",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(0);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.verification).toEqual({
+      scenarios: 0,
+      verified: 0,
+      status: "pass",
+    });
+    expect(output.checks[0].status).toBe("skipped");
+  });
+
+  it("rejects --hook and missing e2e before running checks", async () => {
+    const hookExec = ledgerExec();
+    const hookCode = await gate(
+      "demo",
+      { only: "e2e", hook: true, requireVerified: true },
+      { cwd: root, exec: hookExec, err: () => {}, hookPayload: {} },
+    );
+    expect(hookCode).toBe(2);
+    expect(callsOf(hookExec)).toHaveLength(0);
+
+    const lintExec = ledgerExec();
+    const lintCode = await gate(
+      "demo",
+      { only: "lint", requireVerified: true },
+      { cwd: root, exec: lintExec, err: () => {} },
+    );
+    expect(lintCode).toBe(2);
+    expect(callsOf(lintExec)).toHaveLength(0);
   });
 });

@@ -119,7 +119,8 @@ describe("pipeline template", () => {
       "github.event_name != 'workflow_dispatch' || inputs.e2e != false",
     );
     // `.claude/` is gitignored; a fresh runner must regenerate the command.
-    expect(template).toContain("openspec-pw init --tools claude --no-mcp --no-hook");
+    expect(template).toContain("openspec-pw init --tools claude --no-hook");
+    expect(template).not.toContain("--no-mcp");
     expect(template).toContain(".agents/skills/openspec-e2e/SKILL.md");
     expect(template).toContain(".claude/skills/openspec-e2e");
   });
@@ -154,7 +155,7 @@ describe("pipeline template", () => {
       "PW_HELP=$(npx --no-install playwright test --help 2>/dev/null || true)",
     );
     expect(gate).toMatch(
-      /--add-reporter\*\) ARGS\+=\(--ledger "\$RUNNER_TEMP\/ledger"\)/,
+      /--add-reporter\*\) ARGS\+=\(--ledger "\$RUNNER_TEMP\/ledger" --require-verified\)/,
     );
     expect(gate).toContain(
       "::warning::Playwright with --add-reporter unavailable",
@@ -162,14 +163,17 @@ describe("pipeline template", () => {
     // The skip and ledger flags live in mutually exclusive branches: the only
     // --ledger occurrence sits on the --add-reporter branch.
     expect(gate.match(/--ledger/g)).toHaveLength(1);
+    expect(gate.match(/--require-verified/g)).toHaveLength(1);
     const ledgerLine = gate
       .split("\n")
       .find((line) => line.includes("--ledger"));
     expect(ledgerLine).toContain("*--add-reporter*");
+    expect(ledgerLine).toContain("--require-verified");
     const skipLine = gate
       .split("\n")
       .find((line) => line.includes("--skip e2e"));
     expect(skipLine).not.toContain("--ledger");
+    expect(skipLine).not.toContain("--require-verified");
 
     const prGate = template.slice(
       template.indexOf("- name: Gate\n"),

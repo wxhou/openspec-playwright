@@ -36,11 +36,23 @@ import {
   type PlaywrightReportSummary,
 } from "./gate-report.js";
 import {
+  prepareRunLedger,
   validateLedgerOption,
-  writeRunLedger,
+  writeLedger,
+  type Ledger,
   type LedgerRunInput,
   type LedgerSuite,
 } from "./gate-ledger.js";
+import {
+  collectLedgerEvidence,
+  formatGateCommand,
+} from "./gate-evidence.js";
+import {
+  applyRequireVerified,
+  validateRequireVerifiedOption,
+  type GateVerification,
+} from "./gate-verify.js";
+import { renderHuman } from "./gate-render.js";
 import {
   readHookCache,
   worktreeFingerprint,
@@ -117,6 +129,8 @@ export interface GateReport {
   flakeRunDir?: string;
   /** Written ledger JSON path, only when `--ledger` succeeded. */
   ledgerPath?: string;
+  /** Present only when `--require-verified` ran. */
+  verification?: GateVerification;
 }
 
 export interface GateOptions {
@@ -132,6 +146,8 @@ export interface GateOptions {
   strictFlake?: boolean;
   /** Write a scenario ledger (JSON + Markdown) for the E2E run. */
   ledger?: string;
+  /** Fail unless every delta-spec scenario has a passing executed test. */
+  requireVerified?: boolean;
   /**
    * Stop-hook mode: read the Claude Code payload from stdin, block with exit
    * 2 instead of 1, cache by working-tree fingerprint and never trap the turn.
@@ -866,6 +882,7 @@ function runE2eSuites(
   deps: Required<Pick<GateDeps, "cwd" | "exec">>,
   deadlineAt: number | null = null,
   ledger = false,
+  keepRunDir = false,
 ): {
   result: CheckResult;
   flaky?: FlakyEntry[];
@@ -949,8 +966,8 @@ function runE2eSuites(
         suiteRunDir,
         ledger,
       );
-      // A ledger-only run has no repeat artifacts to keep; the report is in memory.
-      if (ledger && repeatCount === 0 && repeated.runDir) {
+      // Ledger evidence keeps the run directory; other single runs clean up.
+      if (ledger && repeatCount === 0 && !keepRunDir && repeated.runDir) {
         rmSync(repeated.runDir, { recursive: true, force: true });
       }
       parts.push({
@@ -959,7 +976,7 @@ function runE2eSuites(
         result: { ...repeated.result, name: "e2e" },
         flaky: repeated.flaky,
         failureCauses: repeated.failureCauses,
-        runDir: repeatCount === 0 ? undefined : repeated.runDir,
+        runDir: repeatCount === 0 && !keepRunDir ? undefined : repeated.runDir,
         firstReport: repeated.firstReport,
         firstReportError: repeated.firstReportError,
         retryReport: repeated.retryReport,
@@ -1055,65 +1072,6 @@ function resolvedChangeKey(
   return `change:${change}`;
 }
 
-function renderHuman(report: GateReport, out: (line: string) => void): void {
-  out("");
-  out(`  OpenSpec Playwright gate — ${report.change ?? "(no change)"}`);
-  out("");
-  for (const c of report.checks) {
-    const glyph =
-      c.status === "pass"
-        ? "✓"
-        : c.status === "fail"
-          ? "✗"
-          : c.status === "skipped"
-            ? "–"
-            : "!";
-    const ms = c.durationMs > 0 ? ` (${(c.durationMs / 1000).toFixed(1)}s)` : "";
-    out(`  ${glyph} ${c.name.padEnd(9)} ${c.status}${ms}${c.reason ? ` — ${c.reason}` : ""}`);
-  }
-  out("");
-  if (report.flaky && report.flaky.length > 0) {
-    out("  Flaky E2E tests (failed on the first run, passed on rerun):");
-    for (const f of report.flaky) {
-      const label = f.title && f.title !== f.file ? `${f.title} — ${f.file}` : f.file;
-      // Expected failures keep their existing flaky classification but are
-      // not recoveries, so they carry neither a cause nor this label.
-      const recovered = f.failed === 0 || f.cause !== undefined;
-      const recovery = recovered ? "; recovered on rerun; cause unproven" : "";
-      out(
-        `    ${label} (${f.passed} pass / ${f.failed} fail${recovery})${f.trace ? `; trace: ${f.trace}` : ""}`,
-      );
-    }
-    out("");
-  }
-  if (report.failureCauses && report.failureCauses.length > 0) {
-    out("  Failure attribution (suspected):");
-    for (const f of report.failureCauses) {
-      const label = f.title && f.title !== f.file ? `${f.title} — ${f.file}` : f.file;
-      out(`    ${label} — ${f.cause} — ${f.evidence}`);
-      out(`      advice: ${f.advice}`);
-    }
-    out("");
-  }
-  if (report.flakeRunDir) {
-    out(`  Flake evidence: ${report.flakeRunDir}`);
-    out("");
-  }
-  if (report.flags.length > 0) {
-    out("  Review these before trusting a green gate:");
-    for (const f of report.flags) {
-      out(`    ${f.path}${f.reason ? `  — ${f.reason}` : `  +${f.added}/-${f.removed}`}`);
-    }
-    out("");
-  }
-  const t = report.totals;
-  out(
-    `  ${t.pass} passed, ${t.fail} failed, ${t.skipped} skipped, ${t.error} undecidable`,
-  );
-  out(`  Verdict: ${report.verdict.toUpperCase()}`);
-  out("");
-}
-
 // ─── Stop-hook mode ──────────────────────────────────────────────────────
 
 export { readHookPayload, type HookPayload };
@@ -1159,14 +1117,25 @@ export async function gate(
     return 2;
   }
 
+  const verifyOptionError = validateRequireVerifiedOption(
+    options.requireVerified,
+    hookMode,
+    selected.checks,
+  );
+  if (verifyOptionError) {
+    err(`  gate: ${verifyOptionError}`);
+    return 2;
+  }
+
   const ledgerTarget = options.ledger;
   const ledgerOptionError = validateLedgerOption(ledgerTarget, hookMode, selected.checks);
   if (ledgerOptionError) {
     err(`  gate: ${ledgerOptionError}`);
     return 2;
   }
+  const needsLedger = ledgerTarget !== undefined || options.requireVerified === true;
   let ledgerChange: string | null = null;
-  if (ledgerTarget !== undefined) {
+  if (needsLedger) {
     const resolved = resolveChange(exec, cwd, changeName);
     if ("error" in resolved) {
       err(`  gate: ${resolved.error}`);
@@ -1266,6 +1235,7 @@ export async function gate(
   let flakyEntries: FlakyEntry[] = [];
   let failureCauseEntries: FailureCauseEntry[] = [];
   let flakeRunDir: string | undefined;
+  let ledgerRunDir: string | undefined;
   let ledgerRuns: LedgerRunInput[] | undefined;
 
   // The hook's own timeout is a safety valve: a gate that never returns would
@@ -1307,6 +1277,7 @@ export async function gate(
         options.strictFlake === true,
         { cwd, exec },
         deadlineAt,
+        needsLedger,
         ledgerTarget !== undefined,
       );
       if (ran.deadlineReached) {
@@ -1317,6 +1288,7 @@ export async function gate(
       failureCauseEntries = ran.failureCauses ?? [];
       // Ledger-only runs must not add a flake artifact path the report never had.
       flakeRunDir = repeatCount > 0 ? ran.runDir : undefined;
+      ledgerRunDir = ledgerTarget !== undefined ? ran.runDir : undefined;
       ledgerRuns = ran.runs;
     } else if (name === "removal") {
       result = removalCheckResult(change, runRemovalCheck({ projectRoot: cwd, change }), err, asJson);
@@ -1385,6 +1357,7 @@ export async function gate(
           flakyEntries = [];
           failureCauseEntries = [];
           flakeRunDir = undefined;
+          ledgerRunDir = undefined;
           ledgerRuns = undefined;
         }
       }
@@ -1434,17 +1407,36 @@ export async function gate(
     ...timeoutFlags,
   ];
 
-  // Written after verdict adjustments so it describes the same run; never feeds back.
-  let ledgerPath: string | undefined;
-  if (ledgerTarget !== undefined) {
+  // Collected after verdict adjustments so ledger and strict gate judge the same run.
+  let preparedLedger: Ledger | undefined;
+  let verification: GateVerification | undefined;
+  if (needsLedger) {
     const e2e = results.find((result) => result.name === "e2e");
-    const written = writeRunLedger({
+    preparedLedger = prepareRunLedger({
       cwd,
       change,
       companion,
-      target: ledgerTarget,
       runs: ledgerRuns ?? [],
       ...(e2e ? { e2e: { status: e2e.status, reason: e2e.reason } } : {}),
+    });
+    if (options.requireVerified === true) {
+      verification = applyRequireVerified(results, preparedLedger);
+    }
+  }
+  const verdict = computeVerdict(results);
+  let ledgerPath: string | undefined;
+  if (ledgerTarget !== undefined && preparedLedger) {
+    const evidence = collectLedgerEvidence({
+      cwd,
+      change,
+      command: formatGateCommand(change, options),
+      verdict,
+      checks: results,
+      runDirs: ledgerRunDir ? [ledgerRunDir] : [],
+    });
+    const written = writeLedger(cwd, ledgerTarget, {
+      ...preparedLedger,
+      evidence,
     });
     if ("error" in written) {
       err(`  gate: ledger write failed: ${written.error}`);
@@ -1454,7 +1446,7 @@ export async function gate(
   }
 
   const report: GateReport = {
-    verdict: computeVerdict(results),
+    verdict,
     change: change || null,
     checks: results,
     totals: summarize(results),
@@ -1465,6 +1457,7 @@ export async function gate(
       : {}),
     ...(flakeRunDir ? { flakeRunDir } : {}),
     ...(ledgerPath ? { ledgerPath } : {}),
+    ...(verification ? { verification } : {}),
   };
 
   if (asJson) {
