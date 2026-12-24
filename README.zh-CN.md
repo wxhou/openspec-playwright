@@ -12,7 +12,7 @@
 
 `spec → plan → generate → run → heal → report`：测试来自 change spec（每条测试保留 `// spec: capability#requirement` 锚），每次运行以一份针对该 change 的报告收尾。
 
-![一次 change 的完整流程：change spec → 编辑器命令 → Playwright 用例 → 质量门禁 → 报告](https://raw.githubusercontent.com/wxhou/openspec-playwright/main/docs/assets/workflow.svg)
+![一次 change 的完整流程：change spec → 编辑器命令 → Playwright 用例 → 质量门禁 → 报告](https://raw.githubusercontent.com/wxhou/openspec-playwright/main/docs/public/assets/workflow.svg)
 
 ## 为什么需要它
 
@@ -150,7 +150,7 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。含 `## REMOVED Requirements` 的 change 在 validate 之后另跑 `removal`。 |
 | `openspec-pw add api` | 为已有 Web 项目追加零浏览器 API 套件。 |
 | `openspec-pw coverage <change>` | 使用确定性场景映射（共享 `@tag` 或规范化后标题相同）报告 spec 与测试的覆盖情况；关键词/子串重叠只作为 advisory 显示。`--fail-under <pct>` 设阈值（缺少套件或 change 时退出 `2`）；`--plan <file>` 校验测试计划；`--require-mapped` 在存在未映射场景时失败。 |
-| `openspec-pw summary` | 从 `--gate`、可重复的 `--report` 与 `--ledger` JSON 生成紧凑 Markdown 摘要（含已验证计数与未验证场景）；`--artifacts-url` 添加运行链接。缺失、损坏或超大输入标为 unavailable；至少提供一个输入时退出 0。 |
+| `openspec-pw summary` | 从 `--gate`、可重复的 `--report` 与 `--ledger` JSON 生成紧凑 Markdown 摘要（含 gate 验证状态、已验证计数与未验证场景）；`--artifacts-url` 添加运行链接。缺失、损坏或超大输入标为 unavailable；至少提供一个输入时退出 0。 |
 | `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供证据（含账本中的 `not-run` 测试引用）；`--force` 覆盖已有输出。 |
 | `openspec-pw audit` | 列出 spec 锚已失效的测试；`--gate` 有发现时退出 1。 |
 | `openspec-pw flake` | 检测不稳定模式；`--gate <severity>`（HIGH、MEDIUM 或 ALL）有发现时退出非零。 |

@@ -29,6 +29,11 @@ interface GateSummaryInput {
   flaky?: FlakyEntry[];
   failureCauses?: FailureCauseEntry[];
   ledgerPath?: string;
+  verification?: {
+    scenarios: number;
+    verified: number;
+    status: "pass" | "fail" | "unavailable";
+  };
 }
 
 type ScenarioStatus =
@@ -86,6 +91,7 @@ function readSource(path: string): ReadSource {
 const CHECK_NAMES = new Set<string>(ALL_CHECKS);
 const CHECK_STATUSES = new Set(["pass", "fail", "skipped", "error"]);
 const VERDICTS = new Set(["pass", "fail", "inconclusive"]);
+const VERIFICATION_STATUSES = new Set(["pass", "fail", "unavailable"]);
 const SCENARIO_STATUSES = new Set([
   "passed",
   "failed",
@@ -182,6 +188,20 @@ function parseGate(raw: string): GateSummaryInput | { error: string } {
   if (parsed.ledgerPath !== undefined && !isString(parsed.ledgerPath)) {
     return { error: "invalid ledgerPath" };
   }
+  if (parsed.verification !== undefined) {
+    const verification = parsed.verification;
+    if (
+      !isRecord(verification) ||
+      !isNumber(verification.scenarios) ||
+      verification.scenarios < 0 ||
+      !isNumber(verification.verified) ||
+      verification.verified < 0 ||
+      !isString(verification.status) ||
+      !VERIFICATION_STATUSES.has(verification.status)
+    ) {
+      return { error: "invalid verification" };
+    }
+  }
 
   return {
     verdict: parsed.verdict as GateReport["verdict"],
@@ -193,6 +213,9 @@ function parseGate(raw: string): GateSummaryInput | { error: string } {
       ? { failureCauses: parsed.failureCauses as FailureCauseEntry[] }
       : {}),
     ...(parsed.ledgerPath !== undefined ? { ledgerPath: parsed.ledgerPath } : {}),
+    ...(parsed.verification !== undefined
+      ? { verification: parsed.verification as GateSummaryInput["verification"] }
+      : {}),
   };
 }
 
@@ -307,6 +330,11 @@ function renderGate(gate: GateSummaryInput): string[] {
     `- **Change:** ${gate.change ? code(gate.change) : "(none)"}`,
   ];
   if (gate.ledgerPath) lines.push(`- **Ledger:** ${code(gate.ledgerPath)}`);
+  if (gate.verification) {
+    lines.push(
+      `- **Verification:** ${gate.verification.status} (${gate.verification.verified}/${gate.verification.scenarios} scenarios verified)`,
+    );
+  }
   lines.push(
     "",
     "| Check | Status | Reason |",

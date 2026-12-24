@@ -12,7 +12,7 @@ Turn an OpenSpec change — the `openspec/changes/<name>/` folder with its delta
 
 `spec → plan → generate → run → heal → report`: tests come from the change spec (each keeps a `// spec: capability#requirement` anchor), and each run ends with a per-change report.
 
-![One change through the loop: change spec → editor command → Playwright specs → quality gate → report](https://raw.githubusercontent.com/wxhou/openspec-playwright/main/docs/assets/workflow.svg)
+![One change through the loop: change spec → editor command → Playwright specs → quality gate → report](https://raw.githubusercontent.com/wxhou/openspec-playwright/main/docs/public/assets/workflow.svg)
 
 ## Why this exists
 
@@ -150,7 +150,7 @@ To explore pages in a browser without writing a spec, run `openspec-pw mini-dev 
 | `openspec-pw gate [change]` | Run every quality check: validate → lint → typecheck → test → flake → e2e. A change with `## REMOVED Requirements` also runs `removal` after validate. |
 | `openspec-pw add api` | Add a browserless API suite to an existing Web project. |
 | `openspec-pw coverage <change>` | Report spec–test coverage with deterministic scenario mapping (shared `@tag` or identical normalized title); keyword/substring overlaps are advisory only. `--fail-under <pct>` sets a threshold (exit `2` when no suite or change can be found); `--plan <file>` checks a test plan; `--require-mapped` fails on any unmapped scenario. |
-| `openspec-pw summary` | Render a compact Markdown summary from `--gate`, repeatable `--report` and `--ledger` JSON (including verified counts and unverified scenarios); `--artifacts-url` adds a run link. Missing, invalid or oversized inputs are marked unavailable; exits 0 with at least one input. |
+| `openspec-pw summary` | Render a compact Markdown summary from `--gate`, repeatable `--report` and `--ledger` JSON (including gate verification status, verified counts and unverified scenarios); `--artifacts-url` adds a run link. Missing, invalid or oversized inputs are marked unavailable; exits 0 with at least one input. |
 | `openspec-pw report [change]` | Print a read-only spec → scenario → test traceability matrix; prompts for a change when omitted. `--json` emits structured data; `--out <path>` writes inside the project; `--ledger` / `--report` supply evidence (including `not-run` ledger test refs); `--force` overwrites an existing output. |
 | `openspec-pw audit` | List tests whose spec anchors no longer match; `--gate` exits 1 on findings. |
 | `openspec-pw flake` | Detect flake patterns; `--gate <severity>` (HIGH, MEDIUM or ALL) exits non-zero on findings. |

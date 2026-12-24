@@ -57,8 +57,10 @@ function projectRelative(cwd: string, target: string): string | undefined {
   return rel;
 }
 
+// command is meant for a POSIX shell; single quotes keep $, backticks and newlines literal.
 function quoteArg(value: string): string {
-  return /^[A-Za-z0-9_./:=@-]+$/.test(value) ? value : JSON.stringify(value);
+  if (/^[A-Za-z0-9_./:=@-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 /** Rebuild the gate invocation from resolved options, without raw process args. */
@@ -67,7 +69,7 @@ export function formatGateCommand(
   options: GateCommandOptions,
 ): string {
   const parts = ["openspec-pw", "gate"];
-  if (change) parts.push(change);
+  if (change) parts.push(quoteArg(change));
   const addValue = (flag: string, value: string | undefined): void => {
     if (value !== undefined) parts.push(flag, quoteArg(value));
   };

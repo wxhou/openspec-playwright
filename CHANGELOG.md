@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 账本 JSON/Markdown 新增 `evidence`：命令、工具版本、git 提交与工作区状态、delta spec SHA-256、保留的 Playwright 报告/运行目录相对路径与同次 gate 结果
 - `gate --require-verified` 要求所有场景均为 `passed`：任一未验证场景退出 `1`，账本不可用退出 `2`，不要求同时写账本；启用时 JSON 增加 `verification`
 - `summary` 显示已验证计数并列出全部未验证场景；`report` 接受并显示账本中的 `not-run` 场景测试状态
+- `summary` 在 gate JSON 含 `verification` 时显示其状态与 `verified/scenarios` 计数，非法字段标为 unavailable
 - `openspec-pw summary` renders a compact Markdown summary from gate, Playwright report and scenario ledger JSON with explicit size limits and honest `unavailable` sections
 - `init --ci` 生成的 E2E workflow 在支持 `--add-reporter` 时按套件采集 JSON 报告并写入 job summary 与运行链接；已有 JSON reporter 配置保持原样（复用其输出文件或跳过采集），旧版 Playwright 回退原命令，摘要步骤不改变测试结论且不携带 secrets
 - auto-pipeline 的 PR `gate` 与 agent `Gate` 步骤把门禁裁决、检查结果与场景账本写入 job summary，不改变门禁退出码、权限、PR 正文或账本 artifact
@@ -23,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `coverage --fail-under` 在缺少测试套件根目录或 change 不存在时返回退出码 `2`，`--json` 输出 `error`，不再按通过处理
 - **BREAKING**: 移除 `init` / `update` 的 `--no-mcp` 空操作兼容别名与 `explore --parallel` 空操作参数；传入这些参数会按未知选项失败
 - auto-pipeline 在 Playwright 支持 `--add-reporter` 时给 agent `Gate` 同时传入 `--require-verified`，reporter 不可用或 E2E 关闭时不传
+
+### Fixed
+- README 与 README.zh-CN 的流程图链接指向 `docs/public/assets/workflow.svg`，修复 GitHub 上图片 404
+- 账本 `evidence.command` 用 POSIX 单引号转义含空格或 shell 字符的 change 名，`$`、反引号与换行保持字面值，避免复跑命令被拆词或展开
 
 ## [0.3.136] - 2026-12-16
 

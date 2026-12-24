@@ -35,6 +35,24 @@ afterEach(() => {
   rmSync(outside, { recursive: true, force: true });
 });
 
+describe("gate command formatting", () => {
+  it("quotes change names with spaces or shell characters", () => {
+    expect(
+      formatGateCommand("my change;rm -rf", { only: "e2e", ledger: "out/ledger" }),
+    ).toBe(
+      "openspec-pw gate 'my change;rm -rf' --only e2e --ledger out/ledger",
+    );
+  });
+
+  it("keeps expansions, quotes and newlines literal in quoted arguments", () => {
+    expect(
+      formatGateCommand("x$HOME `id` 'quoted'\nline", { coverageMin: "90" }),
+    ).toBe(
+      "openspec-pw gate 'x$HOME `id` '\\''quoted'\\''\nline' --coverage-min 90",
+    );
+  });
+});
+
 describe("ledger evidence", () => {
   it("records bounded, project-relative evidence and omits outside paths", () => {
     const spec = write(

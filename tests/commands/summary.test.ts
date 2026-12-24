@@ -173,6 +173,34 @@ describe("summary command", () => {
     expect(out).toContain("[Workflow run](https://example.test/run/1)");
   });
 
+  it("renders gate verification status and counts when present", () => {
+    const gate = write(
+      "gate.json",
+      JSON.stringify(
+        gateReport({
+          verification: { scenarios: 3, verified: 2, status: "fail" },
+        }),
+      ),
+    );
+    const { code, out } = run({ gate });
+    expect(code).toBe(0);
+    expect(out).toContain("- **Verification:** fail (2/3 scenarios verified)");
+  });
+
+  it("marks malformed gate verification unavailable", () => {
+    const gate = write(
+      "gate.json",
+      JSON.stringify(
+        gateReport({
+          verification: { scenarios: 3, verified: -1, status: "fail" },
+        }),
+      ),
+    );
+    const { code, out } = run({ gate });
+    expect(code).toBe(0);
+    expect(out).toContain("unavailable: invalid verification");
+  });
+
   it("renders repeatable reports as separate sections", () => {
     const report = playwrightReport([
       { title: "one", file: "a.spec.ts", tests: [{ status: "expected", results: [{ status: "passed" }] }] },
