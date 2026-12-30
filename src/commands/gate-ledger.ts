@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "fs";
 import { dirname, isAbsolute, join, relative, resolve } from "path";
 import {
+  capabilityFromSpecPath,
   collectMarkdownFiles,
   collectSpecFiles,
   parseScenarios,
@@ -19,10 +20,13 @@ import type {
   PlaywrightReportSummary,
 } from "./gate-report.js";
 import {
+  mappingRules,
   matchesScenario,
   mapScenarios,
   normalizeTitle,
   stripTags,
+  type MappingRules,
+  type ScenarioBinding,
 } from "./scenario-map.js";
 import { API_SUITE_ROOT, WEB_SUITE_ROOT } from "../shared/index.js";
 
@@ -69,6 +73,8 @@ export type LedgerScenarioStatus = LedgerScenarioTestStatus | "unmapped" | "mapp
 export interface LedgerScenarioEntry {
   scenario: string;
   spec: string;
+  capability?: string;
+  requirement?: string;
   status: LedgerScenarioStatus;
   tests: Array<{
     title: string;
@@ -113,12 +119,14 @@ interface StaticTest {
   name: string;
   titlePath?: string;
   tags: string[];
+  bindings?: ScenarioBinding[];
   relFile: string;
   suite: LedgerSuite;
 }
 
 interface BuiltTest extends LedgerTestEntry {
   tags: string[];
+  bindings?: ScenarioBinding[];
 }
 
 interface MappedTest {
@@ -129,6 +137,7 @@ interface MappedTest {
   project?: string;
   status: LedgerScenarioTestStatus;
   tags: string[];
+  bindings?: ScenarioBinding[];
   executed: boolean;
 }
 
@@ -158,6 +167,15 @@ function reportFile(
   return normalized === ".." || normalized.startsWith("../") ? undefined : normalized;
 }
 
+function fullTitleKey(title: string, titlePath?: string): string {
+  if (!titlePath) return normalizeTitle(stripTags(title));
+  const segments = titlePath
+    .split("›")
+    .map((segment) => normalizeTitle(stripTags(segment)))
+    .filter((segment) => segment.length > 0);
+  return segments.length > 0 ? segments.join("›") : normalizeTitle(stripTags(title));
+}
+
 function reportKey(
   suite: LedgerSuite,
   file: string,
@@ -165,7 +183,7 @@ function reportKey(
   title: string,
   titlePath: string | undefined,
 ): string {
-  return `${suite}|${normalizeReportFile(file)}|${project ?? ""}|${normalizeTitle(stripTags(titlePath ?? title))}`;
+  return `${suite}|${normalizeReportFile(file)}|${project ?? ""}|${fullTitleKey(title, titlePath)}`;
 }
 
 function fileMatches(staticRel: string, reportFile: string): boolean {
@@ -195,6 +213,7 @@ function collectStaticTests(
           name: test.name,
           ...(test.titlePath ? { titlePath: test.titlePath } : {}),
           tags: test.tags,
+          ...(test.bindings ? { bindings: test.bindings } : {}),
           relFile,
           suite: root.suite,
         });
@@ -207,15 +226,34 @@ function collectStaticTests(
 function collectScenarios(
   cwd: string,
   change: string,
-): Array<{ name: string; tags: string[]; spec: string }> {
+): Array<{
+  name: string;
+  tags: string[];
+  spec: string;
+  capability?: string;
+  requirement?: string;
+}> {
   const specsDir = join(cwd, "openspec", "changes", change, "specs");
   if (!existsSync(specsDir)) return [];
-  const out: Array<{ name: string; tags: string[]; spec: string }> = [];
+  const out: Array<{
+    name: string;
+    tags: string[];
+    spec: string;
+    capability?: string;
+    requirement?: string;
+  }> = [];
   for (const file of collectMarkdownFiles(specsDir).sort()) {
     const spec = relPosix(cwd, file);
     if (!spec) continue;
+    const capability = capabilityFromSpecPath(specsDir, file);
     for (const scenario of parseScenarios(file)) {
-      out.push({ name: scenario.name, tags: scenario.tags, spec });
+      out.push({
+        name: scenario.name,
+        tags: scenario.tags,
+        spec,
+        ...(capability ? { capability } : {}),
+        ...(scenario.requirement ? { requirement: scenario.requirement } : {}),
+      });
     }
   }
   return out;
@@ -240,11 +278,16 @@ function mergeTests(
     test: PlaywrightReportSummary["tests"][number],
     file: string,
   ): BuiltTest => {
-    // A leaf title can repeat across describes; the static index cannot tell
-    // those entries apart, so only an unambiguous match may contribute tags.
-    const staticMatches = (
+    // Prefer the exact full title path; fall back to a leaf match only when it
+    // is unambiguous within this file.
+    const byLeaf = (
       staticIndex.get(`${suite}|${normalizeTitle(stripTags(test.title))}`) ?? []
     ).filter((candidate) => fileMatches(candidate.relFile, file));
+    const expectedPath = fullTitleKey(test.title, test.titlePath);
+    const exactPath = byLeaf.filter(
+      (candidate) => fullTitleKey(candidate.name, candidate.titlePath) === expectedPath,
+    );
+    const staticMatches = exactPath.length > 0 ? exactPath : byLeaf;
     const staticMatch =
       staticMatches.length === 1 ? staticMatches[0] : undefined;
     const tags = staticMatch ? staticMatch.tags : test.tags;
@@ -258,6 +301,7 @@ function mergeTests(
       attempts: test.attempts,
       durationMs: test.durationMs,
       tags,
+      ...(staticMatch?.bindings ? { bindings: staticMatch.bindings } : {}),
       ...(staticMatch ? {} : { source: "report" as const }),
     };
   };
@@ -284,8 +328,9 @@ function mergeTests(
     for (const cause of run.retry.failureCauses) {
       const file = reportFile(cwd, run.retry.rootDir, cause.file);
       if (file === undefined) continue;
-      const key = `${file}|${cause.project ?? ""}|${normalizeTitle(
-        stripTags(cause.titlePath ?? cause.title),
+      const key = `${file}|${cause.project ?? ""}|${fullTitleKey(
+        cause.title,
+        cause.titlePath,
       )}`;
       // Two indistinguishable entries would stamp both tests with one cause.
       if (ambiguousCauses.has(key)) continue;
@@ -322,9 +367,7 @@ function mergeTests(
         }
       }
       const cause = causes.get(
-        `${file}|${test.project ?? ""}|${normalizeTitle(
-          stripTags(test.titlePath ?? test.title),
-        )}`,
+        `${file}|${test.project ?? ""}|${fullTitleKey(test.title, test.titlePath)}`,
       );
       if (cause) {
         merged.cause = cause.cause;
@@ -347,23 +390,29 @@ function aggregateStatus(tests: Array<{ status: LedgerTestStatus }>): LedgerTest
 }
 
 function mappingCandidates(built: BuiltTest[], statics: StaticTest[]): MappedTest[] {
-  const executedIndex = new Map<string, BuiltTest[]>();
-  for (const test of built) {
-    const key = `${test.suite}|${normalizeTitle(stripTags(test.title))}`;
-    const bucket = executedIndex.get(key);
-    if (bucket) bucket.push(test);
-    else executedIndex.set(key, [test]);
-  }
   const candidates: MappedTest[] = built.map((test) => ({
     ...test,
     executed: true,
   }));
+  const builtByKey = new Map<string, BuiltTest[]>();
+  for (const test of built) {
+    const key = `${test.suite}|${fullTitleKey(test.title, test.titlePath)}`;
+    const bucket = builtByKey.get(key);
+    if (bucket) bucket.push(test);
+    else builtByKey.set(key, [test]);
+  }
+  const staticSeen = new Map<string, number>();
   for (const staticTest of statics) {
-    const key = `${staticTest.suite}|${normalizeTitle(stripTags(staticTest.name))}`;
-    const represented = (executedIndex.get(key) ?? []).some((test) =>
-      fileMatches(staticTest.relFile, test.file),
-    );
-    if (represented) continue;
+    const staticTitle = fullTitleKey(staticTest.name, staticTest.titlePath);
+    const key = `${staticTest.suite}|${staticTest.relFile}|${staticTitle}`;
+    const index = staticSeen.get(key) ?? 0;
+    staticSeen.set(key, index + 1);
+    // Compare the full describe path, so an executed sibling in another
+    // describe cannot suppress an unexecuted static test with the same leaf.
+    const executed = (
+      builtByKey.get(`${staticTest.suite}|${staticTitle}`) ?? []
+    ).filter((test) => fileMatches(staticTest.relFile, test.file));
+    if (index < executed.length) continue;
     candidates.push({
       title: staticTest.name,
       ...(staticTest.titlePath ? { titlePath: staticTest.titlePath } : {}),
@@ -371,6 +420,7 @@ function mappingCandidates(built: BuiltTest[], statics: StaticTest[]): MappedTes
       suite: staticTest.suite,
       status: "not-run",
       tags: staticTest.tags,
+      ...(staticTest.bindings ? { bindings: staticTest.bindings } : {}),
       executed: false,
     });
   }
@@ -390,16 +440,29 @@ function sortTests<
 }
 
 function toOutputTest(test: BuiltTest): LedgerTestEntry {
-  const entry: LedgerTestEntry = { ...test };
-  delete (entry as { tags?: string[] }).tags;
+  const entry: LedgerTestEntry & {
+    tags?: string[];
+    bindings?: ScenarioBinding[];
+  } = { ...test };
+  delete entry.tags;
+  delete entry.bindings;
   return entry;
 }
 
 function matchesBuilt(
-  scenario: { name: string; tags: string[] },
+  scenario: { name: string; tags: string[]; capability?: string; requirement?: string },
   test: MappedTest,
+  rules: MappingRules,
 ): boolean {
-  return matchesScenario(scenario, { name: test.title, tags: test.tags });
+  return matchesScenario(
+    scenario,
+    {
+      name: test.title,
+      tags: test.tags,
+      ...(test.bindings ? { bindings: test.bindings } : {}),
+    },
+    rules,
+  );
 }
 
 /** Build the ledger from one gate run; pure with respect to the filesystem read. */
@@ -409,9 +472,14 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
   const built = sortTests(mergeTests(input.cwd, input.runs, statics));
   const candidates = mappingCandidates(built, statics);
 
-  const mappable = candidates.map((test) => ({ name: test.title, tags: test.tags }));
+  const rules = mappingRules(scenarios);
+  const mappable = candidates.map((test) => ({
+    name: test.title,
+    tags: test.tags,
+    ...(test.bindings ? { bindings: test.bindings } : {}),
+  }));
   const mapped = scenarios.map((scenario) =>
-    candidates.filter((test) => matchesBuilt(scenario, test)),
+    candidates.filter((test) => matchesBuilt(scenario, test, rules)),
   );
 
   const scenarioEntries: LedgerScenarioEntry[] = scenarios.map(
@@ -430,6 +498,8 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
       return {
         scenario: scenario.name,
         spec: scenario.spec,
+        ...(scenario.capability ? { capability: scenario.capability } : {}),
+        ...(scenario.requirement ? { requirement: scenario.requirement } : {}),
         status,
         tests: matches.map((test) => ({
           title: test.title,
@@ -450,7 +520,8 @@ export function buildLedger(input: BuildLedgerInput): Ledger {
       {
         scenario: scenario.name,
         reason:
-          mapScenarios([scenario], mappable).unmapped[0]?.reason ?? "no-match",
+          mapScenarios([scenario], mappable, rules).unmapped[0]?.reason ??
+          "no-match",
       },
     ];
   });

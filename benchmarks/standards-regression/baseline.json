@@ -1,0 +1,22 @@
+{
+  "schema": "standards-regression-baseline/v1",
+  "baselineDate": "2026-12-30",
+  "thresholds": {
+    "minPassRate": 1.0,
+    "minRepeatPassRate": 1.0,
+    "minMutationKillRate": 1.0,
+    "maxWeakAssertions": 0,
+    "requireDataUnique": true,
+    "requireCleanup": true,
+    "requireExistingUnchanged": true,
+    "requireHelpersUnchanged": true,
+    "maxDuplicateTestTitles": 0,
+    "maxNearDuplicateTestPairs": 0,
+    "maxTestsWithoutAnchor": 0,
+    "maxDuplicateAnchors": 0
+  },
+  "reproducibleFailureThreshold": 2,
+  "static": {
+    "strict": false
+  }
+}

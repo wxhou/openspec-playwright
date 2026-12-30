@@ -39,7 +39,7 @@ npx playwright install --with-deps
 - `openspec-pw update` — Update CLI and commands to latest version
 - `openspec-pw doctor` — Check prerequisites
 - `openspec-pw install --claude` — Install or verify Claude Code via the official native installer (print-only by default; `--run` executes; `--verify` checks; no mirrors, proxies, or region workarounds)
-- `openspec-pw audit` — Audit tests for orphaned specs and issues
+- `openspec-pw audit` — Audit tests for stale anchors (including active deltas), same-file duplicate full test titles, advisory cross-file/body/repeated-code hints, orphaned specs and scaffold issues
 - `openspec-pw migrate` — Migrate old test files to new structure
 - `openspec-pw explore` — Explore app routes with Playwright (`--file <path>` selects app-exploration.md; runs sequentially)
 - `openspec-pw remove` — Remove integration from the current project (`--all` scans your home directory, plus every drive on Windows; add `--root <dir>` to scan elsewhere; on a TTY it prints the plan and asks once before removing — `--yes` skips the question, and non-TTY runs only print the plan)

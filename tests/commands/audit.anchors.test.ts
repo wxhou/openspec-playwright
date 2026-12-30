@@ -12,6 +12,7 @@ vi.mock("../../src/shared/exec.js", () => ({
 
 import { audit } from "../../src/commands/audit.js";
 import {
+  deltaRequirementTitles,
   extractSpecAnchors,
   extractFixmeLines,
 } from "../../src/commands/audit.js";
@@ -65,6 +66,26 @@ describe("anchor pure functions", () => {
     expect(fixme.has(3)).toBe(true);
     expect(fixme.has(5)).toBe(true);
     expect(fixme.has(0)).toBe(false);
+  });
+
+  it("extracts active delta requirement titles from ADDED/MODIFIED/RENAMED", () => {
+    const titles = deltaRequirementTitles(
+      [
+        "## ADDED Requirements",
+        "### Requirement: 新需求",
+        "## MODIFIED Requirements",
+        "### Requirement: 既有需求",
+        "## RENAMED Requirements",
+        "- FROM: `### Requirement: 旧名称`",
+        "- TO: `### Requirement: 新名称`",
+        "## REMOVED Requirements",
+        "### Requirement: 已删除需求",
+      ].join("\n"),
+    );
+    expect(titles.has("新需求")).toBe(true);
+    expect(titles.has("既有需求")).toBe(true);
+    expect(titles.has("新名称")).toBe(true);
+    expect(titles.has("已删除需求")).toBe(false);
   });
 });
 
@@ -133,6 +154,66 @@ describe("audit spec-anchor check (fixture)", () => {
     await audit();
     expect(report()).toContain("Anchored to removed requirement");
     expect(report()).toContain("remove-coupon");
+  });
+
+  it("active delta ADDED requirement is not reported as removed", async () => {
+    writeMainSpec("coupon", ["优惠券七天后过期"]);
+    const deltaDir = join(
+      root,
+      "openspec",
+      "changes",
+      "add-coupon-stacking",
+      "specs",
+      "coupon",
+    );
+    mkdirSync(deltaDir, { recursive: true });
+    writeFileSync(
+      join(deltaDir, "spec.md"),
+      [
+        "## ADDED Requirements",
+        "",
+        "### Requirement: 优惠券可叠加使用",
+        "#### Scenario: Stack two coupons",
+      ].join("\n"),
+    );
+    writeTestFile("coupon", [
+      "// spec: coupon#优惠券可叠加使用",
+      "test('stacks two coupons', async ({ page }) => {",
+      "  await page.goto('/');",
+      "});",
+    ].join("\n"));
+    const code = await audit({ gate: true });
+    expect(code).toBe(0);
+    expect(report()).not.toContain("Anchored to removed requirement");
+  });
+
+  it("active delta new capability is not reported as retired", async () => {
+    writeTestFile("coupon", [
+      "// spec: reports#导出报表",
+      "test('exports a report', async ({ page }) => {",
+      "  await page.goto('/');",
+      "});",
+    ].join("\n"));
+    const deltaDir = join(
+      root,
+      "openspec",
+      "changes",
+      "add-reports",
+      "specs",
+      "reports",
+    );
+    mkdirSync(deltaDir, { recursive: true });
+    writeFileSync(
+      join(deltaDir, "spec.md"),
+      [
+        "## ADDED Requirements",
+        "",
+        "### Requirement: 导出报表",
+      ].join("\n"),
+    );
+    await audit();
+    expect(report()).not.toContain("Anchored to retired capability");
+    expect(report()).not.toContain("Anchored to removed requirement");
   });
 
   it("c. fixme'd test anchored to a deleted requirement → zero reports", async () => {

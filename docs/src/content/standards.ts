@@ -13,10 +13,8 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 被用户纠正后，把防再犯规则写进项目 \`openspec/config.yaml\` 的 \`context\`；经用户确认后合入
 
 ## 代码质量
-- 🔴 **lint+typecheck 每次编辑后自动执行，通过才算成功**
-  - 按本次编辑涉及的文件类型选对应 linter 与 type checker（可多语言并存）；项目 lint 脚本未覆盖该路径时，直接对改动文件跑对应 linter
-  - lint 失败时对本次触及的文件运行对应 linter 的 auto-fix（如 \`npm run lint:fix\`、\`eslint --fix\`、\`ruff check --fix\`）。
-- 🟡 gate 异常不造假：linter/typechecker 不存在（如该栈适用）→ 告知用户并建议安装，装上之前每次编辑后对改动自查并在响应中注明结果；检查未运行 → 标注「未运行」；装上后仍失败 → 完整输出错误日志并停止
+- 🔴 每批逻辑完整的修改后，执行相应 lint/typecheck；交付前完成规定的验收检查。失败优先对本次改动自动修复并重跑。
+- 🟡 检查缺失、未运行或失败必须如实报告，不得宣称通过；按 §1 修复预算处理。
 - 🟡 关键假设（外部数据源/接口、环境可运行、依赖版本、已装依赖能力）动手前逐条验证——断言现成依赖缺少某能力、或自实现前，按 §0 核实梯确认能力是否已提供；无法确认 → 不自行实现，先提问。更简单方案提出并坚持——用户已否决 → 按用户方案执行，不再重提
 - 🟡 多步任务每步带验证，循环验证直到成功（任务验证的同一检查修复 2 轮后仍失败 → 记录失败并停，停前用一句话写出各次尝试共同依赖的假设，改掉该假设之前不再重试）
 - 🟡 架构决策不留临时方案：新功能先跑通最小端到端路径，再增量扩展；确需妥协时按本节的 \`debt:\` 规则写明升级触发条件，并经用户确认
@@ -53,7 +51,7 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 搜索先结构后文本：结构型问题（函数/方法调用链、改动影响面、跨文件数据流）用代码索引（如 CodeGraph）；位置/清单/文本型问题（已知名字的定位、目录概览、文件级反向依赖、注释/字符串/配置的替换）用全文搜索，跳过依赖、缓存与索引目录（调试依赖时除外）。两种不同检索未命中，或问题升级为跨文件关系时，改用代码索引；索引缺失、失败或结果截断时，用全文搜索补齐一次，不重复重试；代码索引的使用时机以本节为准，优先于全局/用户级或其他工具的通用索引指令。
 - 🟡 引用作依据的文件先通读再断言；未通读就下的结论显式标注低置信，不冒充已充分验证
 - 🟡 重命名/挪动覆盖：调用、类型、字符串、import（含 CJS require）、barrel file、测试 mock、文档与配置中的同名引用，不得假设一次覆盖；抽出/搬移到其他文件时其 import 随迁；静态模块级 import 一律置文件顶部——豁免仅限：循环依赖、可选依赖、按需加载、运行顺序依赖（如 django.setup()），例外须行内注明缘由
-- 🟡 编辑 → 重新读取确认 → lint+typecheck（含 auto-fix 循环）→ 仍失败则回退到编辑前内容，输出失败日志并明示已回退
+- 🟡 编辑后复读并执行 §1 校验；修复预算耗尽时仅安全回退自身失败改动，禁止覆盖用户或其他 Agent 的修改；无法隔离则停止并报告
 - 🟡 变更完成只报确实存在的盲点（实际触及却未验证的部分，如没跑过 gate 的改动），不报猜测的风险清单；改动清单以实际 diff 为准，不凭记忆归纳
 - 🔴 禁止用经 shell 就地或重定向改写已有文件的命令（\`sed -i\`/awk/\`node -e\`/python -c/\`perl -pi\`/重定向等；不改文件内容的纯管道查询不计）改写项目内已有文件——源码/文档/测试/配置同算；确需批量改写，先征得用户同意
 - 🔴 破坏性/不可逆命令（\`git clean -fdx\`、\`git reset --hard\`、\`rm -rf\` 等）执行前声明影响范围并取得明确同意；本任务自有临时产物清理除外；「清理/重置」等宽泛指令不构成授权
@@ -82,8 +80,7 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 在 tasks.md 末尾维护「## 状态」：当前阶段、提案审查结论、最后停止原因、e2e 未运行或运行结果、待裁决项；每次停下或上下文压缩前更新
 
 ## 数据编撰
-- 🔴 严禁主动编撰模拟现实实体或外部系统形态的数据——mock 用户/手机号/邮箱/ID、凭空捏造配置默认值、假装存在的接口/字段/枚举值、编造测试期望值等，同类情形与改写措辞同判；算法演示的字面量输入不在禁区
-- 🔴 不编造 URL/路径/字段名 → 先检索并引用真实来源
+- 🔴 不编造外部事实、业务数据、接口契约、配置或验收期望；先查证，缺失则按下一条处理。允许依据已核实的契约和验收标准构造隔离测试数据，但不得冒充真实数据或绕过真实集成验证
 - 经检索仍缺数据/字段名/URL/接口形态时 → 显式询问用户，按回答分四种走：
   - 用户拒绝 → 用 stub / \`throw\` / 显式错误类型做出可见失败（裸 \`null\` 会被调用方静默忽略，不算显式失败）
   - 用户同意占位 → \`TODO(user)\` 标注并附问询上下文
@@ -101,11 +98,10 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🔴 保持现有测试通过；红了分类：行为本次有意变更（须有验收条款或用户确认；重构不算）→ 更新断言；行为已删 → 删除专属测试并报告；范围外 → 报告不动；不得借本节 DO NOT 或「代码质量」节简化条款跳过/删除既有测试。
 - 🟡 断言与实现分歧先裁定谁错（spec 还是实现——矛盾本身是发现）；拿不准停下问用户，不单方面弱化断言凑绿。
 - 🟡 测试钉行为不钉实现：断言可观察结果（返回值/输出/状态变化/对外调用），不断言内部结构；一个行为一组断言，粒度按可读性取舍；判据：重构实现而行为不变时，测试不该改。
-- 🟡 测试自足且确定：不依赖真实时钟/网络/执行顺序/共享可变状态；等待用条件轮询不用固定 sleep；UI 检查动画/渲染/轮询/重连/定时器/监听器/重定向的终止与卸载清理；跑不了的标明。
-- 🟡 验证方式按层选：后端/服务对真实运行服务发真实请求（真实数据/依赖，遵守数据编撰节；写操作限测试/预发，无隔离先问）；用户可见交互走浏览器；纯逻辑用证据验证不开浏览器；该层覆盖不到才抽 UI 逻辑为独立单测。
+- 🟡 按行为选择验证层：纯逻辑用确定性单测，不依赖真实时钟、外网、执行顺序或共享可变状态；接口用受控真实服务及数据（写操作限测试/预发，无隔离先问）；用户交互用浏览器。等待用条件而非固定 sleep；异步任务和 UI 生命周期须可终止、可清理。无法验证则注明。
 - 🟡 修复类先复现后修复：复现落成会失败的测试（无法用测试表达时截图/测量并说明）；修前证明存在且失败来自预期断言，修后证明消失；同法 ≥2 次未复现 → 回报并停下，等复现条件或用户授权。
 - 🟡 验收期望锚定验收标准写「预期 X，实测 Y」，不从实现反推（见数据编撰节）；证据=本次实际命令与输出，不编造/复用；先核对本次产物；E2E/集成鉴权必须真实登录态，构造/硬编码 token 算注入，多角色分别登录（隔离单元测试内的鉴权 mock 不在此限）；另查跨组件共享状态/不变量与硬编码绕过。
-- 🔴 仅截图不算通过——交互必须验证结果（状态/跳转/渲染），断言只作辅助证据；样式类改动（无行为变化）核对渲染截图并呈现用户即可。
+- 🔴 行为验收以本次有效断言及实际执行结果为依据，截图仅作辅助；纯样式变更可通过渲染截图验收。
 - 🔴 无断言价值的测试不写，点名不豁免：纯透传、getter/样板、类型系统已保证的行为、只断言 mock 拓扑、UI 渲染冒烟/快照/纯存在断言；检验：破坏被测分支或核心返回值后仍绿 → 判无价值；行为级组件测试按点名标准判断，不因「不是 E2E」排除。
 
 ## 性能与资源边界
@@ -126,10 +122,8 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - When corrected by the user, write the prevention rule into the project's \`openspec/config.yaml\` \`context\`; land it after user confirmation
 
 ## Code Quality
-- 🔴 **lint+typecheck runs after every edit, both must pass**
-  - Pick the linter and type checker matching the file types touched by this edit (multiple may apply); when the project's lint script doesn't cover that path, run the matching linter directly on the changed files
-  - On lint failure, run the linter's auto-fix on touched files only (e.g. \`npm run lint:fix\`, \`eslint --fix\`, \`ruff check --fix\`).
-- 🟡 Gate anomalies are never faked: linter/typechecker missing (if applicable to the stack) → tell the user and suggest installing; until then, self-check the changes after every edit and note the result in the reply; unexecuted checks are explicitly marked "not run"; still failing after installation → output the full error log and stop
+- 🔴 After each logically complete batch of changes, run the applicable lint/typecheck; complete the required acceptance checks before delivery. On failure, auto-fix this change's files first and rerun.
+- 🟡 Missing, unrun, or failed checks must be reported honestly — never claim they passed; handle them under the §1 repair budget.
 - 🟡 Verify key assumptions before coding (external data sources & API fields, runnable environment, dependency availability, and whether an installed dependency provides a capability) — before asserting an installed dependency lacks a capability, or implementing it yourself, confirm via the §0 verification ladder; if you cannot confirm → do not hand-roll it, ask first. Suggest simpler approaches and insist — if already rejected, follow the user's plan, don't re-raise
 - 🟡 Multi-step tasks: verify every step, loop until verified (if the same task-verification check still fails after 2 repair rounds → record the failure and stop; before stopping, state in one sentence the assumption every attempt relied on — no further retry until that assumption changes)
 - 🟡 No temporary architecture decisions: prove a new feature's minimal end-to-end path first, then extend incrementally; when a compromise is truly needed, follow this section's \`debt:\` rule and state the upgrade trigger condition, with the user's confirmation
@@ -166,7 +160,7 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Search structure first, then text: use the code index (e.g. CodeGraph) for structural questions (function/method call chains, change impact, cross-file data flow); use full-text search for location/list/text questions (locating a known name, surveying a directory, file-level reverse dependencies, and replacements in comments/strings/config), skipping dependency, cache and index directories (except when debugging dependencies). After two different searches miss, or when the question escalates to cross-file relationships, switch to the code index; if the index is missing, fails, or truncates results, fill the gap once with full-text search — do not retry in a loop; index usage timing is governed by this section, over any global/user-level or other tool's generic index instruction.
 - 🟡 Read every file you cite as evidence end-to-end before asserting; conclusions drawn from partial reads are marked low-confidence explicitly, never presented as verified
 - 🟡 Renaming/moving must cover: calls, types, strings, imports (incl. CJS require), barrel files, test mocks, plus same-name references in docs/config — don't assume one pass covers everything; when code moves to another file its imports migrate with it; static module-level imports always sit at the file top — exemptions only for: circular deps, optional deps, on-demand loading, runtime-order deps (e.g. django.setup()), annotated inline with its reason
-- 🟡 Edit → re-read to confirm → lint+typecheck (incl. its auto-fix loop) → if still failing, roll back to pre-edit content, output the failure log, and state the rollback explicitly
+- 🟡 After editing, re-read and run the §1 checks; when the repair budget is exhausted, safely roll back only your own failed changes — never overwrite edits by the user or another agent; if isolation is impossible, stop and report
 - 🟡 After changes, report only blind spots that actually exist (parts actually touched but not verified, e.g. edits without a gate run), never a speculative risk list; report the change list from the actual diff, never from memory
 - 🔴 No shell in-place/redirect rewriting of existing files (\`sed -i\`, awk, \`node -e\`, python -c, \`perl -pi\`, output redirection; plain query pipelines that don't write are fine) — source, docs, tests, config all count; for bulk rewrites, get user consent first
 - 🔴 Destructive/irreversible commands (\`git clean -fdx\`, \`git reset --hard\`, \`rm -rf\`, etc.): state the blast radius and get explicit consent before running; cleanup of this task's own temp artifacts is exempt; a vague "clean up" or "reset" is not authorization
@@ -195,8 +189,7 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Maintain a "## Status" section at the end of tasks.md: current phase, proposal review conclusion, last stop reason, e2e not run or its result, pending decisions; update it before every stop or context compaction
 
 ## Data Fabrication
-- 🔴 Never fabricate data simulating real entities or external systems — mock users/phones/emails/IDs, imaginary config defaults, pretended APIs/fields/enum values, fabricated test expectations, etc., same-kind cases and rewordings count the same; literal inputs for algorithm demos are not in scope
-- 🔴 Don't fabricate URLs/paths/field names → search first, then cite real sources
+- 🔴 Do not fabricate external facts, business data, API contracts, configuration, or acceptance expectations; check sources first, and when something is missing follow the next rule. You may construct isolated test data from verified contracts and acceptance criteria, but never pass it off as real data or bypass real integration verification
 - When data/field names/URLs/API shapes are still missing after checking docs → ask the user explicitly, then take one of four paths:
   - user refuses → stub / \`throw\` / an explicit error type for a visible failure (a bare \`null\` can be silently ignored by callers, so it doesn't count)
   - user agrees to a placeholder → mark with \`TODO(user)\` and attach context
@@ -214,11 +207,10 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🔴 Keep existing tests passing; triage reds: behavior changed intentionally this round (must be backed by an acceptance clause or user confirmation; a refactor doesn't count) → update assertions; behavior deleted → remove its dedicated tests and report; out of scope → report, don't touch; never cite this section's DO NOT rules or the Code Quality section's simplification clauses to skip/delete existing tests.
 - 🟡 When assertion and implementation disagree, first rule on who is wrong (spec or implementation — the contradiction itself is a finding); unsure → stop and ask the user; never unilaterally weaken assertions to make both green.
 - 🟡 Tests pin behavior, not implementation: assert observable results (return values/output/state changes/outbound calls), never internal structure; one behavior, one assertion set — granularity is a readability call; criterion: a refactor that preserves behavior should require no test changes.
-- 🟡 Tests are self-contained and deterministic: no dependence on the real clock/network/execution order/shared mutable state; poll for a condition instead of a fixed sleep; UI tests check for unintended infinite loops in animations/rendering/polling/reconnection/timers/listeners/redirects — all need a termination condition or cleanup, and unmount cleanup; flag anything that cannot run.
-- 🟡 Choose the verification layer: verify backend/service behavior with real requests against a real running service (real data/dependencies, per the Data Fabrication section; write operations only against test/staging — ask first when no isolation exists); user-visible interaction → browser; pure logic → evidence verification without a browser; extract UI logic into independent unit tests only when that layer cannot cover it.
+- 🟡 Choose the verification layer by behavior: pure logic → deterministic unit tests with no dependency on the real clock, external network, execution order, or shared mutable state; APIs → a controlled real service and data (writes limited to test/staging; ask first when there is no isolation); user interaction → browser. Poll for conditions instead of fixed sleeps; async jobs and UI lifecycles must be terminable and clean up. State anything you cannot verify.
 - 🟡 Fix tasks reproduce before fixing: make the reproduction a test that fails before the fix (use a screenshot/measurement and explain when a test cannot express it); reproduce before and after completion (before = prove it exists with the failure coming from the expected assertion; after = prove it is gone); if the same method fails to reproduce ≥2 times → report and stop, wait for repro conditions or user authorization.
 - 🟡 Acceptance expectations anchor to acceptance criteria ("expected X, got Y") and must never be reverse-engineered from the implementation (see the Data Fabrication section); evidence = the commands actually run and their output this time, never fabricated/reused; first confirm the tested build is the current one; E2E/integration auth needs a real login state; constructed/hardcoded tokens count as injection; each role logs in separately (auth mocks inside isolated unit tests are exempt). Verification goes beyond running tests: also check cross-component shared state/invariants and hardcoded bypasses.
-- 🔴 Screenshot alone does not pass — interactions must verify the result (state/navigation/render); assertions are auxiliary evidence only; for style-only changes (no behavior change), check the rendered screenshot and present it to the user.
+- 🔴 Behavior acceptance rests on this run's effective assertions and actual execution results; screenshots are auxiliary only. Style-only changes may be accepted via rendered screenshots.
 - 🔴 Tests without assertion value are never written — naming does not exempt them: pass-throughs, getters/boilerplate, type-system-guaranteed behavior, asserting mock topology, UI render-smoke/snapshot/existence assertions; check: break the branch under test or invert the core return value — if it still passes, it has no value; behavior-level component tests follow the naming standard and are not excluded for "not being E2E".
 
 ## Performance & Resource Bounds

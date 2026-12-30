@@ -13,8 +13,10 @@ import {
   mapScenarios,
   normalizeTitle,
   stripTags,
+  type ScenarioBinding,
   type UnmappedScenario,
 } from "./scenario-map.js";
+import { extractTestBindings } from "./spec-directives.js";
 
 // ─── Types ────────────────────────────────────────────────────────────
 
@@ -57,12 +59,15 @@ interface Scenario {
   tags: string[];
   routes: string[];
   file: string;
+  requirement?: string;
+  capability?: string;
 }
 
 interface TestCase {
   name: string;
   titlePath?: string;
   tags: string[];
+  bindings?: ScenarioBinding[];
   routes: string[];
   file: string;
 }
@@ -234,7 +239,17 @@ function strictCoverage(
     );
   }
 
-  const scenarios = collectMarkdownFiles(specsDir).flatMap((file) => parseScenarios(file));
+  let specFiles: string[];
+  let scenarios: Scenario[];
+  try {
+    specFiles = collectMarkdownFiles(specsDir);
+    scenarios = specFiles.length > 0 ? readSpecScenarios(specsDir) : [];
+  } catch (error) {
+    return fail(`failed to read delta specs for "${changeName}": ${errorMessage(error)}`);
+  }
+  if (specFiles.length === 0) {
+    return fail(`change "${changeName}" has no delta specs — write them first or drop --require-mapped`);
+  }
 
   const roots: Array<{ layer: "web" | "api"; dir: string }> = [];
   const webRoot = join(projectRoot, WEB_SUITE_ROOT);
@@ -315,7 +330,7 @@ function renderStrictReport(
     for (const entry of mapping.unmapped) {
       console.log(chalk.red(`    ✗ ${entry.scenario} — ${entry.reason}`));
     }
-    console.log("  Add a shared @tag, or make the test title exactly match the scenario title.");
+    console.log("  Add a tag unique to this scenario, make the title unique and exact, or bind duplicate titles with `// spec: capability#requirement`.");
     if (!hasSuite) {
       console.log("  No suite root contains tests for this change yet.");
     }
@@ -331,44 +346,141 @@ function renderStrictReport(
 
 // ─── Plan coverage (the deterministic gate behind `e2e --auto`) ────────
 
+/** Markdown lines after removing HTML comments and fenced code blocks. */
+function visibleMarkdownLines(text: string): string[] {
+  const lines: string[] = [];
+  let current = "";
+  let i = 0;
+  let inComment = false;
+  let inlineCode = 0;
+  let fence: { char: string; length: number } | null = null;
+
+  const flush = () => {
+    if (current.trim()) lines.push(current);
+    current = "";
+    inlineCode = 0;
+  };
+
+  while (i < text.length) {
+    if (fence) {
+      const lineEnd = text.indexOf("\n", i);
+      const end = lineEnd === -1 ? text.length : lineEnd;
+      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(text.slice(i, end));
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
+        fence = null;
+      }
+      i = lineEnd === -1 ? text.length : lineEnd + 1;
+      continue;
+    }
+    const atLineStart = i === 0 || text[i - 1] === "\n";
+    if (atLineStart) {
+      const lineEnd = text.indexOf("\n", i);
+      const end = lineEnd === -1 ? text.length : lineEnd;
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text.slice(i, end));
+      if (open && (open[1][0] === "~" || !open[2].includes("`"))) {
+        flush();
+        fence = { char: open[1][0], length: open[1].length };
+        i = lineEnd === -1 ? text.length : lineEnd + 1;
+        continue;
+      }
+    }
+    if (inComment) {
+      const close = text.indexOf("-->", i);
+      if (close === -1) {
+        i = text.length;
+        break;
+      }
+      inComment = false;
+      i = close + 3;
+      continue;
+    }
+    if (text[i] === "`") {
+      let end = i;
+      while (end < text.length && text[end] === "`") end++;
+      const ticks = end - i;
+      if (inlineCode === 0) inlineCode = ticks;
+      else if (inlineCode === ticks) inlineCode = 0;
+      current += text.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (inlineCode === 0 && text.startsWith("<!--", i)) {
+      inComment = true;
+      i += 4;
+      continue;
+    }
+    if (text[i] === "\n") flush();
+    else current += text[i];
+    i++;
+  }
+  flush();
+  return lines;
+}
+
 export function planCoverage(
   scenarios: string[],
   planText: string,
 ): { covered: string[]; missing: string[] } {
-  const haystack = normalizeTitle(planText);
+  const lines = visibleMarkdownLines(planText)
+    .map((line) => normalizeTitle(line))
+    .filter((line) => line.length > 0);
   const covered: string[] = [];
   const missing: string[] = [];
   for (const scenario of scenarios) {
-    if (haystack.includes(normalizeTitle(scenario))) covered.push(scenario);
-    else missing.push(scenario);
+    const title = normalizeTitle(scenario);
+    if (title.length > 0 && lines.some((line) => line.includes(title))) {
+      covered.push(scenario);
+    } else {
+      missing.push(scenario);
+    }
   }
   return { covered, missing };
 }
 
+interface ScenarioTitleRead {
+  titles: string[];
+  error?: string;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function readScenarioTitles(specsDir: string): ScenarioTitleRead {
+  const titles: string[] = [];
+  let files: string[];
+  try {
+    files = collectMarkdownFiles(specsDir);
+  } catch (error) {
+    return { titles: [], error: errorMessage(error) };
+  }
+  if (files.length === 0) {
+    return { titles: [], error: "no delta specs found" };
+  }
+  for (const file of files.sort()) {
+    let content: string;
+    try {
+      content = readFileSync(file, "utf-8");
+    } catch (error) {
+      return { titles: [], error: `${file}: ${errorMessage(error)}` };
+    }
+    for (const line of content.split("\n")) {
+      const match = /^####\s+Scenario:\s*(.+?)\s*$/.exec(line);
+      if (match) titles.push(match[1]);
+    }
+  }
+  return { titles };
+}
+
 /** Every `#### Scenario: <title>` across a change's delta spec files. */
 export function extractScenarioTitles(specsDir: string): string[] {
-  const titles: string[] = [];
-  const walk = (dir: string) => {
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith(".md")) {
-        for (const line of readFileSync(full, "utf-8").split("\n")) {
-          const match = /^####\s+Scenario:\s*(.+?)\s*$/.exec(line);
-          if (match) titles.push(match[1]);
-        }
-      }
-    }
-  };
-  walk(specsDir);
-  return titles;
+  return readScenarioTitles(specsDir).titles;
 }
 
 /**
  * `coverage --plan <file>`: the autonomous e2e mode replaces the human plan
- * approval with this. Missing plan or missing scenario both fail — a plan the
- * agent never wrote must not pass silently.
+ * approval with this. Missing inputs cannot decide (2); only an explicit
+ * zero-scenario delta spec passes without a plan.
  */
 function planGate(
   changeName: string | undefined,
@@ -376,14 +488,65 @@ function planGate(
   projectRoot: string,
   json?: boolean,
 ): number {
-  if (!changeName) {
-    console.error("  coverage --plan requires a change name\n");
+  const fail = (payload: Record<string, unknown>, message: string): number => {
+    if (json) console.log(JSON.stringify(payload));
+    else console.error(`  ${message}`);
     return 2;
+  };
+  if (!changeName) {
+    return fail(
+      { error: "coverage --plan requires a change name" },
+      "coverage --plan requires a change name",
+    );
   }
-  const scenarios = extractScenarioTitles(
-    join(projectRoot, "openspec", "changes", changeName, "specs"),
-  );
+  const changeDir = join(projectRoot, "openspec", "changes", changeName);
+  if (!existsSync(changeDir)) {
+    return fail(
+      { change: changeName, error: `change "${changeName}" not found` },
+      `change "${changeName}" not found`,
+    );
+  }
+  const specsDir = join(changeDir, "specs");
+  if (!existsSync(specsDir)) {
+    return fail(
+      { change: changeName, error: `change "${changeName}" has no delta specs` },
+      `change "${changeName}" has no delta specs`,
+    );
+  }
+  const { titles: scenarios, error: specError } = readScenarioTitles(specsDir);
+  if (specError) {
+    return fail(
+      {
+        change: changeName,
+        error: `failed to read delta specs for "${changeName}": ${specError}`,
+      },
+      `failed to read delta specs for "${changeName}": ${specError}`,
+    );
+  }
   const resolved = isAbsolute(planPath) ? planPath : join(projectRoot, planPath);
+  if (!existsSync(resolved)) {
+    return fail(
+      {
+        change: changeName,
+        plan: planPath,
+        error: `test plan not found: ${planPath}`,
+      },
+      `test plan not found: ${planPath}`,
+    );
+  }
+  let planText: string;
+  try {
+    planText = readFileSync(resolved, "utf-8");
+  } catch (error) {
+    return fail(
+      {
+        change: changeName,
+        plan: planPath,
+        error: `cannot read test plan ${planPath}: ${errorMessage(error)}`,
+      },
+      `cannot read test plan ${planPath}: ${errorMessage(error)}`,
+    );
+  }
 
   if (scenarios.length === 0) {
     if (json) console.log(JSON.stringify({ change: changeName, scenarios: 0, missing: [] }));
@@ -391,23 +554,7 @@ function planGate(
     return 0;
   }
 
-  if (!existsSync(resolved)) {
-    if (json) {
-      console.log(JSON.stringify({ change: changeName, plan: planPath, missing: scenarios }));
-    } else {
-      console.error(chalk.red(`  Test plan not found: ${planPath}`));
-      console.log("  Every scenario must appear in that file:");
-      for (const s of scenarios) console.log(`    - ${s}`);
-      console.log();
-    }
-    return 1;
-  }
-
-  const { covered, missing } = planCoverage(
-    scenarios,
-    readFileSync(resolved, "utf-8"),
-  );
-
+  const { covered, missing } = planCoverage(scenarios, planText);
   if (json) {
     console.log(JSON.stringify({ change: changeName, total: scenarios.length, covered: covered.length, missing }));
   } else {
@@ -439,13 +586,7 @@ export function analyzeChange(
   const changeTestDir = join(testsDir, "changes", name);
 
   // Parse spec scenarios
-  const scenarios: Scenario[] = [];
-  if (existsSync(specDir)) {
-    const specFiles = collectMarkdownFiles(specDir);
-    for (const sf of specFiles) {
-      scenarios.push(...parseScenarios(sf));
-    }
-  }
+  const scenarios = readSpecScenarios(specDir);
 
   // Parse test cases
   const tests: TestCase[] = [];
@@ -499,12 +640,7 @@ export function analyzeChangeAcrossSuites(
   changesDir: string,
 ): CoverageChange {
   const specDir = join(changesDir, name, "specs");
-  const scenarios: Scenario[] = [];
-  if (existsSync(specDir)) {
-    for (const sf of collectMarkdownFiles(specDir)) {
-      scenarios.push(...parseScenarios(sf));
-    }
-  }
+  const scenarios = readSpecScenarios(specDir);
 
   const allTests: TestCase[] = [];
   const layers: CoverageLayer[] = [];
@@ -579,15 +715,35 @@ export function computeOverall(
 
 // ─── Parsing Helpers ──────────────────────────────────────────────────
 
+export function capabilityFromSpecPath(specsDir: string, filePath: string): string {
+  const rel = relative(specsDir, filePath).split(sep).join("/");
+  return rel === "spec.md" ? "" : rel.replace(/\/spec\.md$/, "");
+}
+
+function readSpecScenarios(specsDir: string): Scenario[] {
+  if (!existsSync(specsDir)) return [];
+  const scenarios: Scenario[] = [];
+  for (const file of collectMarkdownFiles(specsDir)) {
+    const capability = capabilityFromSpecPath(specsDir, file);
+    for (const scenario of parseScenarios(file)) {
+      scenarios.push({ ...scenario, ...(capability ? { capability } : {}) });
+    }
+  }
+  return scenarios;
+}
+
 export function parseScenarios(filePath: string): Scenario[] {
   const content = readFileSync(filePath, "utf-8");
   const scenarios: Scenario[] = [];
   const lines = content.split("\n");
+  let currentRequirement = "";
 
   let currentScenario: Partial<Scenario> | null = null;
   let descriptionLines: string[] = [];
 
   for (const line of lines) {
+    const requirementMatch = /^###\s+Requirement:\s*(.+?)\s*$/.exec(line);
+    if (requirementMatch) currentRequirement = requirementMatch[1].trim();
     const scenarioMatch = line.match(/^#### Scenario:\s*(.+)/);
     if (scenarioMatch) {
       if (currentScenario) {
@@ -599,6 +755,7 @@ export function parseScenarios(filePath: string): Scenario[] {
       currentScenario = {
         name: stripTags(rawName) || rawName,
         tags: extractTags(rawName),
+        requirement: currentRequirement,
         routes: [],
       };
       descriptionLines = [];
@@ -651,6 +808,7 @@ function buildScenario(sc: Partial<Scenario>, descLines: string[]): Scenario {
 
   return {
     name: sc.name ?? "",
+    ...(sc.requirement ? { requirement: sc.requirement } : {}),
     tags,
     routes,
     file: "",
@@ -1006,7 +1164,9 @@ function describePathAt(blocks: DescribeBlock[], offset: number, name: string): 
 }
 
 export function parseTestCases(filePath: string): TestCase[] {
-  const stripped = stripComments(readFileSync(filePath, "utf-8"));
+  const raw = readFileSync(filePath, "utf-8");
+  const stripped = stripComments(raw);
+  const bindingsByLine = extractTestBindings(raw);
   // Both views share offsets: the code view locates statements, the literal
   // view parses arguments. Ghost text inside strings/regexes is blanked in
   // masked, and whole skipped blocks are blanked in both.
@@ -1038,10 +1198,12 @@ export function parseTestCases(filePath: string): TestCase[] {
       const name = titleStringArgument(args[0]) ?? "";
       if (name) {
         const titlePath = describePathAt(describes, lineOffset + at, name);
+        const bindings = bindingsByLine.get(lineIndex);
         current = {
           name,
           ...(titlePath ? { titlePath } : {}),
           tags: collectTags(name, args[1]),
+          ...(bindings ? { bindings } : {}),
           routes: [
             ...extractRoutesFromText(name),
             ...extractRequestRoutesFromText(args.join("\n")),

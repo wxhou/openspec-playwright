@@ -63,7 +63,8 @@ skills-lock.json
 .codegraph/
 
 # OpenSpec (project-specific config, changes, specs)
-openspec/
+openspec/*
+!openspec/config.yaml
 opencode.jsonc
 playwright.config.ts
 tests/playwright/
@@ -108,3 +109,9 @@ playwright/.auth/
 # Docs site build output
 docs/dist/
 docs/dist-ssr/
+
+# Standards regression benchmark fixture (overrides generic ignores)
+!benchmarks/standards-regression/fixture-project/playwright.config.ts
+!benchmarks/standards-regression/fixture-project/openspec/changes/project-api/specs/playwright/app-exploration.md
+!benchmarks/standards-regression/fixture-maintenance/playwright.config.ts
+!benchmarks/standards-regression/fixture-maintenance/openspec/changes/project-api/specs/playwright/app-exploration.md

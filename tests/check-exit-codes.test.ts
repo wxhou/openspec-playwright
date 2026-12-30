@@ -87,6 +87,49 @@ describe("coverage --plan (plan gate)", () => {
     expect(normalizeTitle("搜索 返回、匹配项")).toBe("搜索返回匹配项");
   });
 
+  it("ignores scenario titles inside HTML comments", () => {
+    const plan = "1. Search finds matches\n<!-- Empty query shows all: not planned, TODO -->\n";
+    expect(planCoverage(scenarios, plan)).toEqual({
+      covered: ["Search finds matches"],
+      missing: ["Empty query shows all"],
+    });
+  });
+
+  it("ignores multi-line HTML comments", () => {
+    const plan = "1. Search finds matches\n<!--\nEmpty query shows all\n-->\n";
+    expect(planCoverage(scenarios, plan).missing).toEqual(["Empty query shows all"]);
+  });
+
+  it("ignores scenario titles inside fenced code blocks", () => {
+    const plan = [
+      "1. Search finds matches",
+      "```markdown",
+      "2. Empty query shows all",
+      "```",
+      "~~~",
+      "Empty query shows all",
+      "~~~",
+    ].join("\n");
+    expect(planCoverage(scenarios, plan)).toEqual({
+      covered: ["Search finds matches"],
+      missing: ["Empty query shows all"],
+    });
+  });
+
+  it("keeps visible text outside comments and inline code", () => {
+    const plan = "<!-- hidden --> 1. Search finds matches\n2. `Empty query shows all` — ok\n";
+    expect(planCoverage(scenarios, plan).missing).toEqual([]);
+  });
+
+  it("does not treat a comment marker inside inline code as a comment", () => {
+    const plan = [
+      "Use `<!--` to annotate a note",
+      "1. Search finds matches",
+      "2. Empty query shows all",
+    ].join("\n");
+    expect(planCoverage(scenarios, plan).missing).toEqual([]);
+  });
+
   it("extracts scenario titles from nested delta specs", () => {
     const root = mkdtempSync(join(tmpdir(), "plan-test-"));
     try {

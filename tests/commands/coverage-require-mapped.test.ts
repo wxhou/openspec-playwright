@@ -41,6 +41,21 @@ function writeTest(root: string, change: string, name: string, tag?: string): vo
   );
 }
 
+function writeCapabilityScenario(
+  root: string,
+  change: string,
+  capability: string,
+  requirement: string,
+  scenario: string,
+): void {
+  const dir = join(root, "openspec", "changes", change, "specs", capability);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "spec.md"),
+    `# ${requirement}\n\n### Requirement: ${requirement}\n\n#### Scenario: ${scenario}\n- **WHEN** a\n- **THEN** b\n`,
+  );
+}
+
 function setup(root: string) {
   vi.spyOn(process, "cwd").mockReturnValue(root);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -64,6 +79,77 @@ describe("coverage --require-mapped", () => {
     writeTest(root, "login", "shows an error", "@auth-fail");
 
     await expect(coverage("login", { requireMapped: true })).resolves.toBe(0);
+  });
+
+  it("does not treat a tag shared by two scenarios as deterministic mapping", async () => {
+    const root = makeProject();
+    const io = setup(root);
+    writeScenarios(root, "login", ["First smoke @smoke", "Second smoke @smoke"]);
+    writeTest(root, "login", "shared marker", "@smoke");
+
+    await expect(coverage("login", { requireMapped: true, json: true })).resolves.toBe(1);
+    const parsed = JSON.parse(io.stdout()) as {
+      scenarioCount: number;
+      mappedCount: number;
+    };
+    expect(parsed.scenarioCount).toBe(2);
+    expect(parsed.mappedCount).toBe(0);
+  });
+
+  it("does not map same-titled scenarios across capabilities without a binding", async () => {
+    const root = makeProject();
+    const io = setup(root);
+    writeCapabilityScenario(root, "tickets", "board", "Board", "Reopen a closed ticket");
+    writeCapabilityScenario(root, "tickets", "detail", "Detail", "Reopen a closed ticket");
+    const dir = join(root, "tests", "playwright", "changes", "tickets");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "flow.spec.ts"),
+      "test('Reopen a closed ticket', async () => {});\n",
+    );
+
+    await expect(
+      coverage("tickets", { requireMapped: true, json: true }),
+    ).resolves.toBe(1);
+    const parsed = JSON.parse(io.stdout()) as {
+      scenarioCount: number;
+      mappedCount: number;
+      unmapped: Array<{ scenario: string; reason: string }>;
+    };
+    expect(parsed.scenarioCount).toBe(2);
+    expect(parsed.mappedCount).toBe(0);
+    expect(parsed.unmapped.every((entry) => entry.reason === "duplicate-title")).toBe(true);
+  });
+
+  it("binds duplicate scenario titles through a spec anchor", async () => {
+    const root = makeProject();
+    const io = setup(root);
+    writeCapabilityScenario(root, "tickets", "board", "Board", "Reopen a closed ticket");
+    writeCapabilityScenario(root, "tickets", "detail", "Detail", "Reopen a closed ticket");
+    const dir = join(root, "tests", "playwright", "changes", "tickets");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "flow.spec.ts"),
+      [
+        "// spec: board#Board",
+        "test('Reopen a closed ticket', async () => {});",
+        "",
+      ].join("\n"),
+    );
+
+    await expect(
+      coverage("tickets", { requireMapped: true, json: true }),
+    ).resolves.toBe(1);
+    const parsed = JSON.parse(io.stdout()) as {
+      scenarioCount: number;
+      mappedCount: number;
+      unmapped: Array<{ scenario: string; reason: string }>;
+    };
+    expect(parsed.scenarioCount).toBe(2);
+    expect(parsed.mappedCount).toBe(1);
+    expect(parsed.unmapped).toEqual([
+      { scenario: "Reopen a closed ticket", reason: "duplicate-title" },
+    ]);
   });
 
   it("fails and lists the unmapped scenario", async () => {
@@ -112,6 +198,17 @@ describe("coverage --require-mapped", () => {
     const root = makeProject();
     const io = setup(root);
     mkdirSync(join(root, "openspec", "changes", "login"), { recursive: true });
+
+    await expect(coverage("login", { requireMapped: true })).resolves.toBe(2);
+    expect(io.stderr()).toContain("no delta specs");
+  });
+
+  it("returns 2 when the change has an empty specs directory", async () => {
+    const root = makeProject();
+    const io = setup(root);
+    mkdirSync(join(root, "openspec", "changes", "login", "specs"), {
+      recursive: true,
+    });
 
     await expect(coverage("login", { requireMapped: true })).resolves.toBe(2);
     expect(io.stderr()).toContain("no delta specs");

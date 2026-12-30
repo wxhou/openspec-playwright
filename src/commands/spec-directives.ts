@@ -46,7 +46,7 @@ export type DirectiveSet =
 
 const ANCHOR_RE = /^\/\/\s*spec:\s*([^#\n]+)#(.+)$/;
 const DIRECTIVE_RE = /\/\/\s*spec-(retire|keep):\s*(.*)$/;
-const TEST_DECL_RE = /^\s*(?:await\s+)?test(?:\.(fixme|skip|only))?\s*\(/;
+const TEST_DECL_RE = /^\s*(?:await\s+)?test(?:\.(fixme|skip|only|fail|concurrent))?\s*\(/;
 const OWNER_RE = /(?:^|[;,])\s*owner=([^;,\s]+)/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -196,6 +196,38 @@ export function findAnchoredTest(
     }
   }
   return enclosing;
+}
+
+export interface TestSpecBinding {
+  capability: string;
+  requirement: string;
+}
+
+/** `// spec:` anchors grouped by the 0-based line of the test they bind. */
+export function extractTestBindings(
+  rawContent: string,
+): Map<number, TestSpecBinding[]> {
+  const byLine = new Map<number, TestSpecBinding[]>();
+  for (const anchor of extractSpecAnchors(rawContent)) {
+    const test = findAnchoredTest(rawContent, anchor);
+    if (!test) continue;
+    const list = byLine.get(test.line) ?? [];
+    const binding = {
+      capability: anchor.capability,
+      requirement: anchor.requirementTitle,
+    };
+    if (
+      !list.some(
+        (entry) =>
+          entry.capability === binding.capability &&
+          entry.requirement === binding.requirement,
+      )
+    ) {
+      list.push(binding);
+    }
+    byLine.set(test.line, list);
+  }
+  return byLine;
 }
 
 /** Parse one directive comment line, or `null` when the line is not one. */

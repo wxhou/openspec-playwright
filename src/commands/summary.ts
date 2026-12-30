@@ -193,11 +193,16 @@ function parseGate(raw: string): GateSummaryInput | { error: string } {
     if (
       !isRecord(verification) ||
       !isNumber(verification.scenarios) ||
+      !Number.isInteger(verification.scenarios) ||
       verification.scenarios < 0 ||
       !isNumber(verification.verified) ||
+      !Number.isInteger(verification.verified) ||
       verification.verified < 0 ||
+      verification.verified > verification.scenarios ||
       !isString(verification.status) ||
-      !VERIFICATION_STATUSES.has(verification.status)
+      !VERIFICATION_STATUSES.has(verification.status) ||
+      (verification.status === "pass" && verification.verified !== verification.scenarios) ||
+      (verification.status === "fail" && verification.verified === verification.scenarios)
     ) {
       return { error: "invalid verification" };
     }

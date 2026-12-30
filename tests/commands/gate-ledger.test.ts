@@ -400,7 +400,7 @@ describe("buildLedger", () => {
     expect(ledger.tests[0]).not.toHaveProperty("advice");
   });
 
-  it("uses report tags when a leaf title repeats across describes", () => {
+  it("matches same-leaf tests across describes and keeps their tags", () => {
     write(
       SPEC_FILE,
       [
@@ -447,8 +447,8 @@ describe("buildLedger", () => {
     ]);
 
     const byPath = new Map(ledger.tests.map((t) => [t.titlePath, t]));
-    expect(byPath.get("create › saves")?.source).toBe("report");
-    expect(byPath.get("update › saves")?.source).toBe("report");
+    expect(byPath.get("create › saves")?.source).toBeUndefined();
+    expect(byPath.get("update › saves")?.source).toBeUndefined();
     const byScenario = new Map(
       ledger.scenarios.map((s) => [s.scenario, s.status]),
     );
@@ -605,6 +605,46 @@ describe("buildLedger", () => {
     ]);
   });
 
+  it("keeps an unexecuted static sibling with the same leaf title as mapped-not-run", () => {
+    write(
+      SPEC_FILE,
+      [
+        "# Spec",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: saves",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      TEST_FILE,
+      [
+        "test.describe('create', () => {",
+        "  test('saves', async () => {});",
+        "});",
+        "test.describe('update', () => {",
+        "  test('saves', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([
+          entry("saves", { titlePath: "create › saves", status: "passed" }),
+        ]),
+      },
+    ]);
+    expect(ledger.scenarios[0].status).toBe("passed");
+    expect(ledger.scenarios[0].tests.map((t) => [t.titlePath, t.status])).toEqual([
+      ["create › saves", "passed"],
+      ["update › saves", "not-run"],
+    ]);
+  });
+
   it("resolves report files against the report rootDir", () => {
     const rootDir = join(root, "tests/playwright");
     const ledger = build([
@@ -631,6 +671,160 @@ describe("buildLedger", () => {
       },
     ]);
     expect(ledger.tests).toEqual([]);
+  });
+
+  it("disambiguates duplicate titles through capability, requirement, and anchor", () => {
+    write(
+      SPEC_FILE,
+      [
+        "# Spec",
+        "",
+        "### Requirement: Board",
+        "",
+        "#### Scenario: Reopen a closed ticket",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "openspec/changes/demo/specs/detail/spec.md",
+      [
+        "# Detail",
+        "",
+        "### Requirement: Detail",
+        "",
+        "#### Scenario: Reopen a closed ticket",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      TEST_FILE,
+      [
+        "// spec: web#Board",
+        "test('Reopen a closed ticket', async () => {});",
+        "",
+      ].join("\n"),
+    );
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("Reopen a closed ticket")]),
+      },
+    ]);
+    const byCapability = new Map(
+      ledger.scenarios.map((scenario) => [scenario.capability, scenario.status]),
+    );
+    expect(byCapability.get("web")).toBe("passed");
+    expect(byCapability.get("detail")).toBe("unmapped");
+  });
+
+  it("keeps anchor bindings for same-leaf tests across describes", () => {
+    write(
+      SPEC_FILE,
+      [
+        "# Spec",
+        "",
+        "### Requirement: Board",
+        "",
+        "#### Scenario: Reopen ticket",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "openspec/changes/demo/specs/detail/spec.md",
+      [
+        "# Detail",
+        "",
+        "### Requirement: Detail",
+        "",
+        "#### Scenario: Reopen ticket",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(
+      TEST_FILE,
+      [
+        "test.describe('Board view', () => {",
+        "  // spec: web#Board",
+        "  test('Reopen ticket', async () => {});",
+        "});",
+        "test.describe('Detail view', () => {",
+        "  // spec: detail#Detail",
+        "  test('Reopen ticket', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([
+          entry("Reopen ticket", {
+            titlePath: "Board view › Reopen ticket",
+            status: "passed",
+          }),
+          entry("Reopen ticket", {
+            titlePath: "Detail view › Reopen ticket",
+            status: "passed",
+          }),
+        ]),
+      },
+    ]);
+    const byCapability = new Map(
+      ledger.scenarios.map((scenario) => [scenario.capability, scenario.status]),
+    );
+    expect(byCapability.get("web")).toBe("passed");
+    expect(byCapability.get("detail")).toBe("passed");
+    expect(ledger.summary).toMatchObject({ scenarios: 2, mapped: 2, verified: 2 });
+  });
+
+  it("keeps title paths with different segment boundaries separate", () => {
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([
+          entry("b c", { titlePath: "a › b c", status: "passed" }),
+          entry("c", { titlePath: "a b › c", status: "failed" }),
+        ]),
+      },
+    ]);
+    const byPath = new Map(ledger.tests.map((t) => [t.titlePath, t.status]));
+    expect(byPath.get("a › b c")).toBe("passed");
+    expect(byPath.get("a b › c")).toBe("failed");
+    expect(ledger.tests).toHaveLength(2);
+  });
+
+  it("does not map scenarios from a tag shared by more than one scenario", () => {
+    write(
+      SPEC_FILE,
+      [
+        "# Spec",
+        "",
+        "### Requirement: r",
+        "",
+        "#### Scenario: First smoke @smoke",
+        "- **WHEN** a",
+        "",
+        "#### Scenario: Second smoke @smoke",
+        "- **WHEN** a",
+        "",
+      ].join("\n"),
+    );
+    write(TEST_FILE, "test('shared marker', { tag: ['@smoke'] }, async () => {});\n");
+    const ledger = build([
+      {
+        suite: "web",
+        first: summary([entry("shared marker", { tags: ["@smoke"] })]),
+      },
+    ]);
+    expect(ledger.scenarios.map((scenario) => scenario.status)).toEqual([
+      "unmapped",
+      "unmapped",
+    ]);
+    expect(ledger.summary.mapped).toBe(0);
   });
 
   it("keeps same-named scenarios in different specs apart", () => {

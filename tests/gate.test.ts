@@ -9,6 +9,7 @@ import {
   countScenarios,
   defaultExecutor,
   exitCodeForVerdict,
+  findPlaywrightConfig,
   gate,
   isCheckConfigFile,
   selectChecks,
@@ -400,6 +401,13 @@ describe("false-green guards", () => {
     const report = JSON.parse(lines.lines[0]);
     expect(report.checks[0].status).toBe("skipped");
     expect(report.checks[0].reason).toContain("no scenarios");
+  });
+
+  it("recognizes playwright.config.mjs", () => {
+    rmSync(join(root, "playwright.config.ts"), { force: true });
+    const config = join(root, "playwright.config.mjs");
+    writeFileSync(config, "export default {};\n");
+    expect(findPlaywrightConfig(root)).toBe(config);
   });
 
   it("does not fail when the project has no Playwright config at all", async () => {

@@ -166,6 +166,30 @@ describe("ledger evidence", () => {
     ]);
   });
 
+  it("marks truncated spec enumeration on the recorded command", () => {
+    write("openspec/changes/demo/specs/a.md", "# A\n");
+    write("openspec/changes/demo/specs/b.md", "# B\n");
+    write("openspec/changes/demo/specs/c.md", "# C\n");
+    const evidence = collectLedgerEvidence({
+      cwd: root,
+      change: "demo",
+      command: "openspec-pw gate demo --ledger out/ledger",
+      verdict: "pass",
+      checks: [],
+      now: () => new Date("2026-12-22T12:00:00.000Z"),
+      toolVersion: "1.2.3",
+      readGit: () => ({}),
+      maxSpecEntries: 2,
+    });
+    expect(evidence.specs).toEqual([
+      { path: "openspec/changes/demo/specs/a.md", sha256: expect.any(String) },
+      { path: "openspec/changes/demo/specs/b.md", sha256: expect.any(String) },
+    ]);
+    expect(evidence.command).toBe(
+      "openspec-pw gate demo --ledger out/ledger # spec list truncated",
+    );
+  });
+
   it("writes evidence to JSON and Markdown", () => {
     const evidence = collectLedgerEvidence({
       cwd: root,

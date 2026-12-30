@@ -47,6 +47,82 @@ describe("mapScenarios", () => {
     expect(result.unmapped).toEqual([]);
   });
 
+  it("does not map on a tag shared by more than one scenario", () => {
+    const result = mapScenarios(
+      [
+        scenario("First smoke", ["@smoke"]),
+        scenario("Second smoke", ["@smoke"]),
+      ],
+      [test("shared marker", ["@smoke"])],
+    );
+    expect(result.mapped).toEqual([]);
+    expect(result.unmapped.map((entry) => entry.scenario)).toEqual([
+      "First smoke",
+      "Second smoke",
+    ]);
+  });
+
+  it("keeps unique tags alongside repeated tags deterministic", () => {
+    const result = mapScenarios(
+      [
+        scenario("First smoke", ["@smoke"]),
+        scenario("Second smoke", ["@smoke", "@auth-fail"]),
+      ],
+      [test("shared marker", ["@smoke"]), test("shows an error", ["@auth-fail"])],
+    );
+    expect(result.mapped).toEqual(["Second smoke"]);
+    expect(result.unmapped.map((entry) => entry.scenario)).toEqual(["First smoke"]);
+  });
+
+  it("does not map a duplicate title without an explicit binding", () => {
+    const result = mapScenarios(
+      [
+        { name: "Reopen ticket", tags: [], capability: "board", requirement: "Board" },
+        { name: "Reopen ticket", tags: [], capability: "detail", requirement: "Detail" },
+      ],
+      [test("Reopen ticket")],
+    );
+    expect(result.mapped).toEqual([]);
+    expect(result.unmapped).toEqual([
+      { scenario: "Reopen ticket", reason: "duplicate-title" },
+      { scenario: "Reopen ticket", reason: "duplicate-title" },
+    ]);
+  });
+
+  it("allows a duplicate title bound by a spec anchor", () => {
+    const result = mapScenarios(
+      [
+        { name: "Reopen ticket", tags: [], capability: "board", requirement: "Board" },
+        { name: "Reopen ticket", tags: [], capability: "detail", requirement: "Detail" },
+      ],
+      [
+        {
+          name: "Reopen ticket",
+          tags: [],
+          bindings: [{ capability: "board", requirement: "Board" }],
+        },
+      ],
+    );
+    expect(result.mapped).toEqual(["Reopen ticket"]);
+    expect(result.unmapped).toEqual([
+      { scenario: "Reopen ticket", reason: "duplicate-title" },
+    ]);
+  });
+
+  it("still maps duplicate titles through unique scenario tags", () => {
+    const result = mapScenarios(
+      [
+        { name: "Reopen ticket", tags: ["@board"] },
+        { name: "Reopen ticket", tags: ["@detail"] },
+      ],
+      [test("shows the form", ["@board"])],
+    );
+    expect(result.mapped).toEqual(["Reopen ticket"]);
+    expect(result.unmapped).toEqual([
+      { scenario: "Reopen ticket", reason: "no-match" },
+    ]);
+  });
+
   it("does not map when only the hyphenated prefix is shared", () => {
     const result = mapScenarios(
       [scenario("Login fails", ["@auth-fail"])],

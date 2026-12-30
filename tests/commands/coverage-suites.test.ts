@@ -185,6 +185,102 @@ describe("coverage across Web and API suites", () => {
     expect(await coverage("demo", { plan: "plan.md" })).toBe(1);
   });
 
+  it("returns 2 when coverage --plan names a missing change", async () => {
+    write(root, "plan.md", "1. User can log in\n");
+    const { lines } = capture();
+
+    expect(await coverage("missing", { plan: "plan.md", json: true })).toBe(2);
+    expect(lines).toHaveLength(1);
+    const parsed = JSON.parse(lines[0]) as { change: string; error: string };
+    expect(parsed).toMatchObject({ change: "missing" });
+    expect(parsed.error).toContain("not found");
+  });
+
+  it("returns 2 and reports stderr when coverage --plan names a missing change", async () => {
+    write(root, "plan.md", "1. User can log in\n");
+    const { errors } = capture();
+
+    expect(await coverage("missing", { plan: "plan.md" })).toBe(2);
+    expect(errors.join("\n")).toContain("not found");
+  });
+
+  it("returns 2 when coverage --plan names a missing plan file", async () => {
+    addSpec(root, ["User can log in"]);
+    const { lines } = capture();
+
+    expect(await coverage("demo", { plan: "missing.md", json: true })).toBe(2);
+    expect(lines).toHaveLength(1);
+    const parsed = JSON.parse(lines[0]) as { change: string; plan: string; error: string };
+    expect(parsed).toMatchObject({ change: "demo", plan: "missing.md" });
+    expect(parsed.error).toContain("not found");
+  });
+
+  it("returns 2 when coverage --plan cannot read the plan file", async () => {
+    addSpec(root, ["User can log in"]);
+    mkdirSync(join(root, "plan-dir"), { recursive: true });
+    const { lines } = capture();
+
+    expect(await coverage("demo", { plan: "plan-dir", json: true })).toBe(2);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]).error).toContain("cannot read test plan");
+  });
+
+  it("returns 2 when coverage --plan has no delta specs", async () => {
+    mkdirSync(join(root, "openspec", "changes", "demo"), { recursive: true });
+    write(root, "plan.md", "1. User can log in\n");
+    const { lines } = capture();
+
+    expect(await coverage("demo", { plan: "plan.md", json: true })).toBe(2);
+    expect(JSON.parse(lines[0]).error).toContain("no delta specs");
+  });
+
+  it("returns 2 when coverage --plan has an empty specs directory", async () => {
+    mkdirSync(join(root, "openspec", "changes", "demo", "specs"), {
+      recursive: true,
+    });
+    write(root, "plan.md", "1. User can log in\n");
+    const { lines } = capture();
+
+    expect(await coverage("demo", { plan: "plan.md", json: true })).toBe(2);
+    expect(JSON.parse(lines[0]).error).toContain("no delta specs");
+  });
+
+  it("returns 2 when coverage --plan cannot read delta specs", async () => {
+    mkdirSync(join(root, "openspec", "changes", "demo"), { recursive: true });
+    writeFileSync(join(root, "openspec", "changes", "demo", "specs"), "not a directory");
+    write(root, "plan.md", "1. User can log in\n");
+    const { lines } = capture();
+
+    expect(await coverage("demo", { plan: "plan.md", json: true })).toBe(2);
+    expect(JSON.parse(lines[0]).error).toContain("failed to read delta specs");
+  });
+
+  it("returns 0 for coverage --plan only when the delta spec has no scenarios", async () => {
+    write(root, "openspec/changes/demo/specs/docs/spec.md", "# Spec Delta\n\nNo scenarios.\n");
+    write(root, "plan.md", "1. Anything\n");
+    const { lines } = capture();
+
+    expect(await coverage("demo", { plan: "plan.md", json: true })).toBe(0);
+    expect(JSON.parse(lines[0])).toEqual({ change: "demo", scenarios: 0, missing: [] });
+  });
+
+  it("does not count a repeated scenario tag as coverage", async () => {
+    addSpec(root, ["First smoke @smoke", "Second smoke @smoke"]);
+    write(root, "playwright.config.ts", "export default {};\n");
+    write(
+      root,
+      "tests/playwright/changes/demo/web.spec.ts",
+      "test('shared marker', { tag: '@smoke' }, async () => {});\n",
+    );
+    const { lines } = capture();
+
+    expect(await coverage("demo", { json: true })).toBe(0);
+    const change = parseJsonReport(lines).changes[0];
+    expect(change.matchedScenarioCount).toBe(0);
+    expect(change.coveragePct).toBe(0);
+    expect(change.unmapped).toHaveLength(2);
+  });
+
   it("counts only deterministic matches and reports advisory near-misses", async () => {
     addSpec(root, ["User can log in", "Login success redirects home", "A-B"]);
     write(root, "playwright.config.ts", "export default {};\n");

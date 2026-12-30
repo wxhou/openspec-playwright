@@ -187,18 +187,38 @@ describe("summary command", () => {
     expect(out).toContain("- **Verification:** fail (2/3 scenarios verified)");
   });
 
-  it("marks malformed gate verification unavailable", () => {
+  it("accepts unavailable verification even when every scenario is verified", () => {
     const gate = write(
       "gate.json",
       JSON.stringify(
         gateReport({
-          verification: { scenarios: 3, verified: -1, status: "fail" },
+          verification: { scenarios: 3, verified: 3, status: "unavailable" },
         }),
       ),
     );
     const { code, out } = run({ gate });
     expect(code).toBe(0);
-    expect(out).toContain("unavailable: invalid verification");
+    expect(out).toContain("- **Verification:** unavailable (3/3 scenarios verified)");
+  });
+
+  it("marks malformed gate verification unavailable", () => {
+    const cases = [
+      { scenarios: 3, verified: -1, status: "fail" },
+      { scenarios: 1, verified: 3, status: "fail" },
+      { scenarios: 3.5, verified: 2, status: "fail" },
+      { scenarios: 3, verified: 1.5, status: "fail" },
+      { scenarios: 3, verified: 2, status: "pass" },
+      { scenarios: 3, verified: 3, status: "fail" },
+    ];
+    cases.forEach((verification, index) => {
+      const gate = write(
+        `gate-${index}.json`,
+        JSON.stringify(gateReport({ verification })),
+      );
+      const { code, out } = run({ gate });
+      expect(code).toBe(0);
+      expect(out).toContain("unavailable: invalid verification");
+    });
   });
 
   it("renders repeatable reports as separate sections", () => {

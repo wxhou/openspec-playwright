@@ -1,6 +1,8 @@
+import { createHash } from "crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import {
+  capabilityFromSpecPath,
   collectMarkdownFiles,
   collectSpecFiles,
   parseScenarios,
@@ -14,9 +16,11 @@ import {
 import type { LedgerSuite } from "./gate-ledger.js";
 import {
   mapScenarios,
+  mappingRules,
   matchesScenario,
   normalizeTitle,
   stripTags,
+  type ScenarioBinding,
   type UnmappedReason,
 } from "./scenario-map.js";
 import {
@@ -39,13 +43,21 @@ export interface ReportOptions {
 
 type EvidenceStatus = LedgerTestStatus | "not-run";
 
+export type ReportEvidenceStatus =
+  | EvidenceStatus
+  | "unavailable"
+  | "ambiguous"
+  | "mismatch"
+  | "stale";
+
 export interface ReportRow {
   requirement: string;
+  capability?: string;
   scenario: string;
   test: string;
   mapping: "mapped" | "unmapped";
   reason: UnmappedReason | "none";
-  lastStatus: EvidenceStatus | "unavailable";
+  lastStatus: ReportEvidenceStatus;
   evidence: string;
 }
 
@@ -70,13 +82,16 @@ export interface BuildReportOptions {
 
 interface ScenarioEntry {
   requirement: string;
+  capability?: string;
   name: string;
   tags: string[];
 }
 
 interface StaticTest {
   name: string;
+  titlePath?: string;
   tags: string[];
+  bindings?: ScenarioBinding[];
   file: string;
   suite: LedgerSuite;
 }
@@ -89,6 +104,7 @@ interface EvidenceEntry {
   project?: string;
   status: EvidenceStatus;
   evidence: string;
+  stale?: boolean;
 }
 
 class ReportInputError extends Error {}
@@ -171,6 +187,7 @@ function collectLedgerEvidence(
   path: string,
   cwd: string,
   label: string,
+  stale = false,
 ): EvidenceEntry[] {
   const entries: EvidenceEntry[] = [];
   const add = (raw: unknown, allowNotRun: boolean): void => {
@@ -195,6 +212,7 @@ function collectLedgerEvidence(
       ...(typeof raw.project === "string" ? { project: raw.project } : {}),
       status: ledgerStatus(raw.status, label, allowNotRun),
       evidence,
+      ...(stale ? { stale: true } : {}),
     });
   };
 
@@ -251,7 +269,63 @@ function collectReportEvidence(
   });
 }
 
-function collectEvidence(options: BuildReportOptions): EvidenceEntry[] {
+function collectSpecSnapshotFiles(root: string): string[] {
+  const files: string[] = [];
+  const stack = [root];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) stack.push(full);
+      else if (entry.isFile() && entry.name.endsWith(".md")) files.push(full);
+    }
+  }
+  return files;
+}
+
+function ledgerEvidenceStale(
+  value: unknown,
+  cwd: string,
+  specsDir: string,
+): boolean {
+  if (!isRecord(value) || !("evidence" in value) || value.evidence === undefined) {
+    return false;
+  }
+  const evidence = value.evidence;
+  if (!isRecord(evidence) || !Array.isArray(evidence.specs)) return true;
+  let current: string[];
+  try {
+    current = collectSpecSnapshotFiles(specsDir).map((file) => resolve(file));
+  } catch {
+    return true;
+  }
+  const currentSet = new Set(current);
+  const seen = new Set<string>();
+  for (const spec of evidence.specs) {
+    if (
+      !isRecord(spec) ||
+      typeof spec.path !== "string" ||
+      typeof spec.sha256 !== "string"
+    ) {
+      return true;
+    }
+    const file = resolveInput(cwd, spec.path);
+    if (!currentSet.has(file) || seen.has(file)) return true;
+    seen.add(file);
+    try {
+      const actual = createHash("sha256").update(readFileSync(file)).digest("hex");
+      if (actual !== spec.sha256) return true;
+    } catch {
+      return true;
+    }
+  }
+  return seen.size !== current.length;
+}
+
+function collectEvidence(
+  options: BuildReportOptions,
+  specsDir: string,
+): EvidenceEntry[] {
   const entries: EvidenceEntry[] = [];
   if (options.ledger) {
     const label = options.ledger;
@@ -262,7 +336,8 @@ function collectEvidence(options: BuildReportOptions): EvidenceEntry[] {
     } catch {
       throw new ReportInputError(`--ledger ${label}: not valid JSON`);
     }
-    entries.push(...collectLedgerEvidence(value, path, options.cwd, label));
+    const stale = ledgerEvidenceStale(value, options.cwd, specsDir);
+    entries.push(...collectLedgerEvidence(value, path, options.cwd, label, stale));
   }
   if (options.report) {
     const label = options.report;
@@ -272,37 +347,18 @@ function collectEvidence(options: BuildReportOptions): EvidenceEntry[] {
   return entries;
 }
 
-function scenarioRequirements(filePath: string): string[] {
-  const requirements: string[] = [];
-  const lines = readFileSync(filePath, "utf-8").split(/\r?\n/);
-  for (let index = 0; index < lines.length; index++) {
-    const heading = /^###\s+Requirement:\s*(.+?)\s*$/.exec(lines[index]);
-    if (heading) {
-      const requirement = heading[1].trim();
-      for (
-        let scan = index + 1;
-        scan < lines.length && !/^###\s+/.test(lines[scan]);
-        scan++
-      ) {
-        if (/^####\s+Scenario:\s*/.test(lines[scan])) requirements.push(requirement);
-      }
-    }
-  }
-  return requirements;
-}
-
 function collectScenarios(specsDir: string): ScenarioEntry[] {
   const scenarios: ScenarioEntry[] = [];
   for (const file of collectMarkdownFiles(specsDir).sort()) {
-    const requirements = scenarioRequirements(file);
-    const parsed = parseScenarios(file);
-    parsed.forEach((scenario, index) => {
+    const capability = capabilityFromSpecPath(specsDir, file);
+    for (const scenario of parseScenarios(file)) {
       scenarios.push({
-        requirement: requirements[index] ?? "",
+        requirement: scenario.requirement ?? "",
+        ...(capability ? { capability } : {}),
         name: scenario.name,
         tags: scenario.tags,
       });
-    });
+    }
   }
   return scenarios;
 }
@@ -332,7 +388,9 @@ function collectTests(
       for (const test of parseTestCases(file)) {
         tests.push({
           name: test.name,
+          ...(test.titlePath ? { titlePath: test.titlePath } : {}),
           tags: test.tags,
+          ...(test.bindings ? { bindings: test.bindings } : {}),
           file: relativePosix(cwd, test.file),
           suite: root.suite,
         });
@@ -352,25 +410,77 @@ function fileMatches(staticFile: string, evidenceFile: string): boolean {
   );
 }
 
-function titleMatches(test: StaticTest, evidence: EvidenceEntry): boolean {
-  const expected = normalizeTitle(stripTags(test.name));
-  if (!expected) return false;
-  const full = normalizeTitle(stripTags(evidence.titlePath ?? evidence.title));
-  const leaf = normalizeTitle(stripTags(evidence.title));
-  return full === expected || leaf === expected || full.endsWith(expected);
+type EvidenceResolution =
+  | { kind: "match"; status: EvidenceStatus; evidence: string }
+  | { kind: "ambiguous"; status: "ambiguous"; evidence: string }
+  | { kind: "mismatch"; status: "mismatch"; evidence: string }
+  | { kind: "stale"; status: "stale"; evidence: string }
+  | { kind: "none"; status: "unavailable"; evidence: "unavailable" };
+
+const NO_EVIDENCE: EvidenceResolution = {
+  kind: "none",
+  status: UNAVAILABLE,
+  evidence: UNAVAILABLE,
+};
+
+function fullTitle(title: string, titlePath?: string): string {
+  if (!titlePath) return normalizeTitle(stripTags(title));
+  return titlePath
+    .split("›")
+    .map((segment) => normalizeTitle(stripTags(segment)))
+    .filter((segment) => segment.length > 0)
+    .join("›");
+}
+
+function leafTitle(title: string, titlePath?: string): string {
+  const parts = (titlePath ?? "").split("›");
+  const leaf = title.trim() ? title : parts[parts.length - 1] ?? "";
+  return normalizeTitle(stripTags(leaf));
 }
 
 function evidenceForTest(
   test: StaticTest,
   entries: EvidenceEntry[],
-): EvidenceEntry | undefined {
+): EvidenceResolution {
+  const expectedFull = fullTitle(test.name, test.titlePath);
+  if (!expectedFull) return NO_EVIDENCE;
   const sameSuite = entries.filter((entry) => entry.suite === test.suite);
-  const sameFile = sameSuite.filter((entry) =>
-    fileMatches(test.file, entry.file),
+  const sameFile = sameSuite.filter((entry) => fileMatches(test.file, entry.file));
+  const exact = sameFile.filter(
+    (entry) => fullTitle(entry.title, entry.titlePath) === expectedFull,
   );
-  const byFile = sameFile.find((entry) => titleMatches(test, entry));
-  if (byFile) return byFile;
-  return sameSuite.find((entry) => titleMatches(test, entry));
+  if (exact.length > 0) {
+    const current = exact.filter((entry) => !entry.stale);
+    if (current.length === 1) {
+      return { kind: "match", status: current[0].status, evidence: current[0].evidence };
+    }
+    if (current.length > 1) {
+      return { kind: "ambiguous", status: "ambiguous", evidence: current[0].evidence };
+    }
+    return { kind: "stale", status: "stale", evidence: exact[0].evidence };
+  }
+
+  const expectedLeaf = leafTitle(test.name);
+  if (expectedLeaf) {
+    const mismatches = sameFile.filter(
+      (entry) => leafTitle(entry.title, entry.titlePath) === expectedLeaf,
+    );
+    const mismatch = mismatches.find((entry) => !entry.stale) ?? mismatches[0];
+    if (mismatch) {
+      return { kind: "mismatch", status: "mismatch", evidence: mismatch.evidence };
+    }
+  }
+
+  const moved =
+    sameSuite.find(
+      (entry) =>
+        !entry.stale && fullTitle(entry.title, entry.titlePath) === expectedFull,
+    ) ??
+    sameSuite.find((entry) => fullTitle(entry.title, entry.titlePath) === expectedFull);
+  if (moved) {
+    return { kind: "stale", status: "stale", evidence: moved.evidence };
+  }
+  return NO_EVIDENCE;
 }
 
 export function buildReport(options: BuildReportOptions): ReportData {
@@ -381,30 +491,36 @@ export function buildReport(options: BuildReportOptions): ReportData {
     throw new ReportInputError(`change "${options.change}" not found`);
   }
   const roots = options.testRoots ?? projectTestRoots(options.cwd);
-  const evidence = collectEvidence(options);
   const scenarios = collectScenarios(specsDir);
+  const rules = mappingRules(scenarios);
+  const evidence = collectEvidence(options, specsDir);
   const tests = collectTests(options.cwd, options.change, roots);
 
   const rows = scenarios.map((scenario) => {
-    const mapping = mapScenarios([scenario], tests);
+    const mapping = mapScenarios([scenario], tests, rules);
     const mapped = mapping.unmapped.length === 0;
     const reason = mapping.unmapped[0]?.reason;
-    const matches = tests.filter((test) => matchesScenario(scenario, test));
-    const test = matches[0];
-    const found = matches
-      .map((candidate) => ({
-        candidate,
-        entry: evidenceForTest(candidate, evidence),
-      }))
-      .find((match) => match.entry);
+    const matches = tests.filter((test) =>
+      matchesScenario(scenario, test, rules),
+    );
+    const resolved = matches.map((candidate) => ({
+      candidate,
+      resolution: evidenceForTest(candidate, evidence),
+    }));
+    const selected =
+      resolved.find(({ resolution }) => resolution.kind === "match") ??
+      resolved.find(({ resolution }) => resolution.kind !== "none");
+    const outcome = selected?.resolution ?? NO_EVIDENCE;
+    const test = selected?.candidate ?? matches[0];
     return {
       requirement: scenario.requirement,
+      ...(scenario.capability ? { capability: scenario.capability } : {}),
       scenario: scenario.name,
       test: test ? `${test.name} (${test.file})` : UNAVAILABLE,
       mapping: mapped ? ("mapped" as const) : ("unmapped" as const),
       reason: reason ?? ("none" as const),
-      lastStatus: found?.entry?.status ?? UNAVAILABLE,
-      evidence: found?.entry?.evidence ?? UNAVAILABLE,
+      lastStatus: outcome.status,
+      evidence: outcome.evidence,
     };
   });
 

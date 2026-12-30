@@ -85,6 +85,18 @@ describe("anchored test lookup", () => {
     expect(findAnchoredTest(content, second)).toEqual({ line: 4, kind: "skip" });
   });
 
+  it("recognizes test.fail and test.concurrent declarations", () => {
+    const content = [
+      "// spec: cap#expected",
+      "test.fail('fails by design', async () => {});",
+      "// spec: cap#parallel",
+      "test.concurrent('runs in parallel', async () => {});",
+    ].join("\n");
+    const anchors = extractSpecAnchors(content);
+    expect(findAnchoredTest(content, anchors[0])).toEqual({ line: 1, kind: "live" });
+    expect(findAnchoredTest(content, anchors[1])).toEqual({ line: 3, kind: "live" });
+  });
+
   it("resolves every anchor in a stacked group to the same test", () => {
     const content = [
       "test.describe('group', () => {",

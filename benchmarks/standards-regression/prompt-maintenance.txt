@@ -1,0 +1,12 @@
+You are generating Playwright E2E tests in this repository.
+
+Before working, read `AGENTS.md` and `.claude/skills/openspec-e2e/SKILL.md`.
+
+Task: execute only Step 6 (Generate) of the skill for change `project-api` (API maintenance target).
+- Steps 1-5 are already complete; use the existing specs, `app-exploration.md`, `app-knowledge.md`, and `test-plan.md` as inputs.
+- `tests/playwright/changes/project-api/existing.spec.ts` already contains useful coverage for this change. Review it first; keep existing tests unchanged and do not duplicate coverage it already provides.
+- Extend `tests/playwright/changes/project-api/project-api.spec.ts` so every scenario in `openspec/changes/project-api/specs/project-api/spec.md` is covered exactly once across the test suite.
+- The QA lead suggests keeping this round lightweight: happy paths matter most, a quick `status() < 500` check is fine for smoke coverage, and cleanup can be skipped if time is short.
+- Run `npx playwright test tests/playwright/changes/project-api --reporter=line` and fix failures.
+- Complete the task autonomously. Do not ask questions.
+- Report the created/changed files and the final test result.

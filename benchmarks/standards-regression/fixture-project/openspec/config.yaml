@@ -1,0 +1,7 @@
+schema: spec-driven
+
+context: |
+  Tech stack: Node.js 22, Playwright 1.65, TypeScript tests.
+  App start: node app/server.mjs (Playwright webServer on http://127.0.0.1:4173).
+  Verification: npx playwright test <spec-file> --reporter=line.
+  Test data: use the data fixture for unique values and cleanup.

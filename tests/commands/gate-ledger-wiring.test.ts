@@ -559,6 +559,104 @@ describe("gate --require-verified", () => {
     expect(output.checks[0].status).toBe("skipped");
   });
 
+  it("rejects a nonexistent change before running e2e", async () => {
+    const exec = ledgerExec();
+    const errors: string[] = [];
+    const code = await gate(
+      "nonexistent-change",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: () => {}, err: (line) => errors.push(line) },
+    );
+    expect(code).toBe(2);
+    expect(errors.join("\n")).toContain('change "nonexistent-change" not found');
+    expect(callsOf(exec)).toHaveLength(0);
+  });
+
+  it("rejects a change without delta specs before running e2e", async () => {
+    mkdirSync(join(root, "openspec", "changes", "no-specs"), { recursive: true });
+    const exec = ledgerExec();
+    const errors: string[] = [];
+    const code = await gate(
+      "no-specs",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: () => {}, err: (line) => errors.push(line) },
+    );
+    expect(code).toBe(2);
+    expect(errors.join("\n")).toContain("has no delta specs");
+    expect(callsOf(exec)).toHaveLength(0);
+  });
+
+  it("rejects a change with an empty specs directory before running e2e", async () => {
+    mkdirSync(join(root, "openspec", "changes", "empty-specs", "specs"), {
+      recursive: true,
+    });
+    const exec = ledgerExec();
+    const errors: string[] = [];
+    const code = await gate(
+      "empty-specs",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: () => {}, err: (line) => errors.push(line) },
+    );
+    expect(code).toBe(2);
+    expect(errors.join("\n")).toContain("has no delta specs");
+    expect(callsOf(exec)).toHaveLength(0);
+  });
+
+  it("rejects an auto-resolved change without delta specs before running e2e", async () => {
+    rmSync(join(root, "openspec", "changes", "demo", "specs"), {
+      recursive: true,
+      force: true,
+    });
+    const exec = ledgerExec();
+    const errors: string[] = [];
+    const code = await gate(
+      undefined,
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: () => {}, err: (line) => errors.push(line) },
+    );
+    expect(code).toBe(2);
+    expect(errors.join("\n")).toContain("has no delta specs");
+    expect(callsOf(exec).filter((call) => call.includes("playwright"))).toHaveLength(0);
+  });
+
+  it("does not verify same-titled scenarios from another requirement", async () => {
+    write(
+      "openspec/changes/demo/specs/detail/spec.md",
+      [
+        "# Detail",
+        "",
+        "### Requirement: Detail",
+        "",
+        "#### Scenario: one",
+        "- **WHEN** b",
+        "- **THEN** c",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "tests/playwright/changes/demo/demo.spec.ts",
+      ["// spec: demo#x", "test('one', async () => {});", ""].join("\n"),
+    );
+    const exec = ledgerExec();
+    const lines = capture();
+    const code = await gate(
+      "demo",
+      { only: "e2e", requireVerified: true, json: true },
+      { cwd: root, exec, out: lines.out },
+    );
+    expect(code).toBe(1);
+    const output = JSON.parse(lines.lines.join("\n"));
+    expect(output.verification).toEqual({
+      scenarios: 2,
+      verified: 1,
+      status: "fail",
+    });
+    const e2e = output.checks.find(
+      (check: { name: string }) => check.name === "e2e",
+    );
+    expect(e2e.reason).toContain("verified scenarios 1/2");
+  });
+
   it("rejects --hook and missing e2e before running checks", async () => {
     const hookExec = ledgerExec();
     const hookCode = await gate(

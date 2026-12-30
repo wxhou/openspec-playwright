@@ -357,6 +357,13 @@ describe("template regressions", () => {
     expect(uiSetup).toContain("E2E_AUTH_CHECK_PATH");
   });
 
+  it("API seed rejects unauthorized credentials instead of only checking for 5xx", () => {
+    const seed = readFileSync(join(process.cwd(), "templates", "api", "seed.spec.ts"), "utf-8");
+    expect(seed).toContain("E2E_AUTH_CHECK_PATH");
+    expect(seed).toContain("[401, 403]");
+    expect(seed).toContain("not.toContain(response.status())");
+  });
+
   it("seed and BasePage use Playwright baseURL when BASE_URL env is unset", () => {
     const seed = readFileSync(join(process.cwd(), "templates", "seed.spec.ts"), "utf-8");
     const basePage = readFileSync(join(process.cwd(), "templates", "pages", "BasePage.ts"), "utf-8");

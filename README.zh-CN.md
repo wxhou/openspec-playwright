@@ -149,17 +149,17 @@ runner 随脚手架放在项目内的 `tests/playwright/runner/`，模板以相�
 | `openspec-pw mini-dev [project]` | 启动小程序开发服务器，用于在浏览器里探索页面；`--path <page>` 直接打开页面，`--open` 打开浏览器。 |
 | `openspec-pw gate [change]` | 运行全部质量检查：validate → lint → typecheck → test → flake → e2e。含 `## REMOVED Requirements` 的 change 在 validate 之后另跑 `removal`。 |
 | `openspec-pw add api` | 为已有 Web 项目追加零浏览器 API 套件。 |
-| `openspec-pw coverage <change>` | 使用确定性场景映射（共享 `@tag` 或规范化后标题相同）报告 spec 与测试的覆盖情况；关键词/子串重叠只作为 advisory 显示。`--fail-under <pct>` 设阈值（缺少套件或 change 时退出 `2`）；`--plan <file>` 校验测试计划；`--require-mapped` 在存在未映射场景时失败。 |
+| `openspec-pw coverage <change>` | 使用确定性场景映射（仅出现在一个场景中的 `@tag`、在 change 中唯一的规范化标题，或由 `// spec: capability#requirement` 锚点绑定的重名标题）报告 spec 与测试的覆盖情况；重复/通用标签与关键词/子串重叠只作为 advisory 显示，未绑定的重名标题以 `duplicate-title` 列为未映射。`--fail-under <pct>` 设阈值（缺少套件或 change 时退出 `2`）；`--plan <file>` 校验有效 Markdown 计划内容，change、delta spec 或计划文件不可读时退出 `2`；`--require-mapped` 在存在未映射场景时失败。 |
 | `openspec-pw summary` | 从 `--gate`、可重复的 `--report` 与 `--ledger` JSON 生成紧凑 Markdown 摘要（含 gate 验证状态、已验证计数与未验证场景）；`--artifacts-url` 添加运行链接。缺失、损坏或超大输入标为 unavailable；至少提供一个输入时退出 0。 |
-| `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供证据（含账本中的 `not-run` 测试引用）；`--force` 覆盖已有输出。 |
-| `openspec-pw audit` | 列出 spec 锚已失效的测试；`--gate` 有发现时退出 1。 |
+| `openspec-pw report [change]` | 打印只读的 spec → scenario → test 追溯矩阵，省略 change 时选择：`--json` 输出结构化数据；`--out <path>` 写入项目内路径；`--ledger` / `--report` 提供按套件、文件与完整标题路径匹配的证据，并明确输出 `stale`、`mismatch`、`ambiguous` 与 `unavailable` 状态（含过期账本 spec 哈希）；`--force` 覆盖已有输出。 |
+| `openspec-pw audit` | 审计失效的 spec 锚（含未归档 change delta 中的新增/修改需求）、同一文件内完整测试标题冲突、跨文件/测试体/重复代码提示与脚手架问题；`--gate` 在阻断发现时退出 1。 |
 | `openspec-pw flake` | 检测不稳定模式；`--gate <severity>`（HIGH、MEDIUM 或 ALL）有发现时退出非零。 |
 | `openspec-pw migrate` | 迁移旧测试文件到当前目录结构。 |
 | `openspec-pw explore` | 用 Playwright 探索应用路由。 |
 | `openspec-pw remove` | 删除工具自有文件；`--all` 扫描 home 目录，`--yes` 跳过确认。单项目移除还会清理受管 git `pre-push` 钩子块。 |
 | `openspec-pw install --claude` | 打印或执行官方 Claude Code 安装器；`--run` 执行安装，`--verify` 检查已有安装。 |
 
-`gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。`--require-verified` 要求每个 delta-spec 场景都有通过的已执行测试（需要 e2e，不要求同时传 `--ledger`）。账本会列出 `mapped-not-run` 场景，并包含 `evidence`（命令、git 提交与工作区状态、spec SHA-256、保留的报告路径与 gate 结果）。`removal` 在被删需求的锚定测试仍为 live（或停用但无理由）时失败；用 `spec-retire` / `spec-keep` 退休或保留。
+`gate` 退出码 `0`（通过）、`1`（不达标）、`2`（无法判定）。本次运行解析到的 change 必须存在且包含可读 delta spec；缺失、为空或不可读时在运行检查前退出 `2`。`--keep-going` 跑完全部检查，`--only` / `--skip` 选择检查项，`--coverage-min <pct>` 设覆盖率阈值，`--strict-flake` 把 flaky 判失败，`--repeat N` 重跑失败的 E2E，`--ledger <path>` 写出场景账本。`--require-verified` 要求每个 delta-spec 场景都有通过的已执行测试（需要 e2e，不要求同时传 `--ledger`）。账本会列出 `mapped-not-run` 场景，并包含 `evidence`（命令、git 提交与工作区状态、spec SHA-256、保留的报告路径与 gate 结果）。`removal` 在被删需求的锚定测试仍为 live（或停用但无理由）时失败；用 `spec-retire` / `spec-keep` 退休或保留。
 
 常用 `init` 参数：`--tools`（编辑器）、`--lang zh|en`、`--standards general|ml`（`ml` 为 ML-first 规范）、`--hook[=static|full]`、`--git-hook[=static|full]`、`--no-git-hook`、`--ci`、`--auto-pipeline`。
 

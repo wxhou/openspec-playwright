@@ -1,0 +1,27 @@
+schema: spec-driven
+
+context: |
+  Project: openspec-playwright — setup and verification CLI for OpenSpec + Playwright E2E.
+  Tech stack: TypeScript ESM CLI (Node >= 22), Commander, tsup, Vitest, ESLint.
+  Layout:
+  - src/commands/ — CLI commands; src/shared/ — shared helpers; src/index.ts — CLI entry.
+  - templates/e2e-command.md — single source for E2E workflow instructions; templates/api/ — API target templates.
+  - standards/ — employee standards SSOT (general and ML profiles); docs/ — documentation site.
+  - tests/ — Vitest suites; generated editor copies under .claude/ and .agents/ are gitignored.
+  Verification commands:
+  - npm run lint
+  - npm run typecheck
+  - npm run typecheck:runner
+  - npm run typecheck:templates
+  - npm run typecheck:docs
+  - npm run build && npm run test:run
+  - npm run check:lines
+  - npm run standards:sync -- --check
+  Project-specific constraints:
+  - AGENTS.md is generated from standards/employee-standards.md by npm run standards:sync; never edit it by hand.
+  - docs/src/content/standards.ts is a hand-condensed landing-page copy guarded by tests/docs-sync.test.ts; update it and the anchors with standards changes.
+  - Sync standards/employee-standards.en.md with the Chinese general standards; ML profiles are maintained independently.
+  - Changing src/commands/* or src/index.ts requires README and CHANGELOG updates in the same commit; templates/* requires CHANGELOG and README when paths are involved.
+  - Edit templates/e2e-command.md, never the editor-generated SKILL/command copies in .claude/ or .agents/.
+  - Tests must not hardcode absolute paths; use process.cwd() or env vars.
+  - Never bump versions, tag, or release without an explicitly requested version; publish only through CI tag releases.

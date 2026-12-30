@@ -5,9 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.137] - 2026-12-30
 
 ### Added
+- `audit` 新增重复测试检查：仅同一文件内完整 `describe`+`test` 标题路径精确（区分大小写）冲突时阻断；跨文件同名、相同测试体与重复 2 行代码块仅作人工确认提示，不因代码相同误判不同角色、fixture 或 `test.use({ storageState })` 上下文；锚点审计同时读取未归档 change delta 中新增/修改/重命名的需求
+- E2E 生成模板新增质量闸门：每条测试绑定单个需求锚点与可观察结果，禁止用存在性或 `status < 500` 充当唯一断言，要求 API 使用 `request`、跨文件去重、复用 helper 并清理未使用代码
+- API seed 的凭据校验拒绝 401/403，支持 `E2E_AUTH_CHECK_PATH` 指向受保护接口
 - 场景账本区分映射与执行：静态未执行测试参与映射并记为 `mapped-not-run`，场景测试引用支持 `not-run`，`summary.verified` 只统计 `passed` 场景
 - 账本 JSON/Markdown 新增 `evidence`：命令、工具版本、git 提交与工作区状态、delta spec SHA-256、保留的 Playwright 报告/运行目录相对路径与同次 gate 结果
 - `gate --require-verified` 要求所有场景均为 `passed`：任一未验证场景退出 `1`，账本不可用退出 `2`，不要求同时写账本；启用时 JSON 增加 `verification`
@@ -17,10 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init --ci` 生成的 E2E workflow 在支持 `--add-reporter` 时按套件采集 JSON 报告并写入 job summary 与运行链接；已有 JSON reporter 配置保持原样（复用其输出文件或跳过采集），旧版 Playwright 回退原命令，摘要步骤不改变测试结论且不携带 secrets
 - auto-pipeline 的 PR `gate` 与 agent `Gate` 步骤把门禁裁决、检查结果与场景账本写入 job summary，不改变门禁退出码、权限、PR 正文或账本 artifact
 - `init --git-hook[=static|full]` 在仓库生效的 hooks 目录安装受管 git `pre-push` 钩子，复用 `gate --hook` 档位并保留用户已有钩子；超时按阻断推送处理（Stop hook 保持非阻塞），`--no-git-hook` 与单项目 `remove` 移除受管块或仅工具文件并保留用户内容，拒绝符号链接、损坏标记与项目外 `core.hooksPath`
+- Playwright 配置探测支持 `.mjs` 文件
 
 ### Changed
+- E2E 生成模板新增重复检查修复循环：生成后运行 `openspec-pw audit --gate`，只修复同一文件内阻断的重复标题发现；跨文件同名、相同测试体与重复代码提示仅供人工确认，不得删除独立场景覆盖或断言
+- E2E 模板将生成质量要求合并回既有测试原则、测试形态与幂等条款，移除独立质量闸门段落
+- 项目专属技术栈、目录、验证命令与约束下沉到 `openspec/config.yaml`，`CLAUDE.md` 修正规范同步路径与生成 Skill 副本说明
+- 员工规范合并 lint/typecheck 与测试验证层条款，明确截图仅作辅助、收窄数据编撰禁令以允许基于已核实契约构造隔离测试数据，并把自动回退限制为自身失败改动
 - 员工规范删除注释密度偏好，压缩竞态防护门槛，并保留 OpenAPI 来源要求、基线安全例外与状态建模指引
-- **BREAKING**: `coverage` 默认改用确定性场景映射（共享 `@tag` 或规范化标题相同）；关键词/子串只作 advisory，依赖旧宽松匹配的覆盖率可能下降
+- **BREAKING**: `coverage`、`report` 与场景账本改用无歧义的确定性映射：共享 `@tag` 必须在 change 全部场景中只出现一次，规范化标题必须在 change 内唯一；重名场景只接受唯一标签或测试 `// spec: capability#requirement` 锚点绑定身份，未绑定重名标题以 `duplicate-title` 列为未映射；重复/通用标签、关键词/子串只作 advisory，依赖重名标题或重复标签匹配的覆盖率可能下降
 - `coverage --fail-under` 在缺少测试套件根目录或 change 不存在时返回退出码 `2`，`--json` 输出 `error`，不再按通过处理
 - **BREAKING**: 移除 `init` / `update` 的 `--no-mcp` 空操作兼容别名与 `explore --parallel` 空操作参数；传入这些参数会按未知选项失败
 - auto-pipeline 在 Playwright 支持 `--add-reporter` 时给 agent `Gate` 同时传入 `--require-verified`，reporter 不可用或 E2E 关闭时不传
@@ -28,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - README 与 README.zh-CN 的流程图链接指向 `docs/public/assets/workflow.svg`，修复 GitHub 上图片 404
 - 账本 `evidence.command` 用 POSIX 单引号转义含空格或 shell 字符的 change 名，`$`、反引号与换行保持字面值，避免复跑命令被拆词或展开
+- `report` 证据仅在同 suite、同文件且完整分段标题路径唯一匹配时采用；跨文件同标题改为 `stale`，同文件叶标题但路径不同改为 `mismatch`，多条匹配改为 `ambiguous`；账本 `evidence.specs` 按 `specs/` 全部 Markdown（含 test-plan）校验哈希与文件集合，过期账本记为 `stale`，另一份精确匹配证据仍可覆盖
+- `summary` 拒绝非整数、越界或 `pass`/`fail` 计数矛盾的 gate `verification`，允许 `unavailable` 在全部场景已验证时通过校验，避免出现 `3/1 scenarios verified`
+- 账本静态映射按 describe 全路径匹配，同文件兄弟用例已执行时不再抑制未运行的同叶标题用例，保留 `mapped-not-run` 与 `not-run` 引用
+- 账本 spec 枚举按确定性顺序遍历；达到上限时在 `evidence.command` 标明截断，不再静默省略
+- `coverage --plan` 对不存在的 change、缺失/不可读的 delta spec（含空 `specs/` 目录）或计划文件返回退出码 `2`（`--json` 输出 `error`），仅在有效 change 明确无场景时返回 `0`；HTML 注释（含跨行）与围栏代码块中的场景标题不计为覆盖，行内代码中的 `<!--` 不当作注释
+- `coverage --require-mapped` 对空 `specs/` 目录或不可读 delta spec 返回退出码 `2`，不再按零场景通过
+- `gate` 在运行检查前校验本次解析到的 change 存在且含可读 delta spec；不存在的 change、缺少、为空或不可读的 `specs/` 以退出码 `2` 结束，自动解析与显式传入的 change 都不再让 `--require-verified` 按 0/0 场景通过
+- 场景账本按完整分段标题路径匹配静态测试与失败归因，修复标题路径分段合并导致的碰撞；同文件不同 describe 下的同名测试不再丢失 `// spec:` 锚点绑定，`test.fail` / `test.concurrent` 声明也能识别锚点
 
 ## [0.3.136] - 2026-12-16
 

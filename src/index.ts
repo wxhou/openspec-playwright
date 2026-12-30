@@ -337,7 +337,7 @@ program
 program
   .command("audit")
   .description(
-    "Audit test files for orphaned specs, missing auth, sitemap issues",
+    "Audit test files for orphaned specs, missing auth, sitemap and duplicate test issues",
   )
   .option("--gate", "Exit non-zero when any issue is found")
   .action(async (opts) => {
@@ -350,7 +350,7 @@ program
 program
   .command("coverage [change-name]")
   .description(
-    "Analyze spec–test coverage with deterministic scenario mapping (shared @tag or equal normalized title; keyword/substring overlaps are advisory)",
+    "Analyze spec–test coverage with deterministic scenario mapping (a @tag unique to one scenario, a normalized title unique across the change, or a duplicate title bound by // spec: capability#requirement; repeated/generic tags and keyword/substring overlaps are advisory only; unbound duplicate titles are reported as duplicate-title)",
   )
   .option("--json", "Output results as JSON")
   .option(
@@ -359,7 +359,7 @@ program
   )
   .option(
     "--plan <path>",
-    "Check that every delta-spec scenario appears in this test plan (exit 1 if not)",
+    "Check that every delta-spec scenario appears in visible test-plan Markdown (exit 2 when inputs cannot be read, exit 1 when scenarios are missing)",
   )
   .option(
     "--require-mapped",

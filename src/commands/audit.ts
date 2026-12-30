@@ -14,11 +14,13 @@ import {
   resolveProjectTarget,
 } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
+import { findSpecDuplicates } from "./audit-duplicates.js";
 import {
   anchorIsExplicitlyHandled,
   directiveProblem,
   extractFixmeLines,
   extractSpecAnchors,
+  normalizeEol,
   type SpecAnchor,
 } from "./spec-directives.js";
 
@@ -135,6 +137,26 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
     );
   }
 
+  // 4d. Duplicate test identities/behavior within each suite root. Repeated
+  // two-line code blocks are advisory hints and never affect --gate.
+  const duplicateHints: string[] = [];
+  for (const root of roots) {
+    const rootFiles = scanned
+      .filter((entry) => entry.root.dir === root.dir)
+      .map((entry) => entry.file);
+    const sources = rootFiles
+      .filter((file) => !SHARED_FILES.has(file.split("/").pop() ?? ""))
+      .map((file) => ({
+        relPath: relative(root.dir, file).split(sep).join("/"),
+        content: readFileSync(file, "utf-8"),
+      }));
+    const duplicateReport = findSpecDuplicates(sources);
+    results.push(...duplicateReport.issues);
+    for (const hint of duplicateReport.hints) {
+      duplicateHints.push(`${hint.fileName} — ${hint.issue}: ${hint.detail}`);
+    }
+  }
+
   // 5. Check for missing auth.setup when tests reference protected routes.
   // Companion API specs authenticate through tests/api/api-client.ts, so UI
   // auth assets are required only for Web specs.
@@ -183,12 +205,13 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
   }
 
   // 7. Output results
-  // Anchor-free info stats: visibility signal only, never counted as issues.
-  for (const line of anchorStats) {
+  // Anchor-free and duplicate-code stats: visibility signals only, never
+  // counted as issues.
+  for (const line of [...anchorStats, ...duplicateHints]) {
     console.log(chalk.gray(`  ℹ ${line}`));
   }
   if (results.length === 0) {
-    if (anchorStats.length === 0) {
+    if (anchorStats.length === 0 && duplicateHints.length === 0) {
       console.log(
         chalk.green("  ✅ No issues found. All tests look healthy.\n"),
       );
@@ -235,6 +258,13 @@ export async function audit(opts?: { gate?: boolean }): Promise<number> {
       chalk.green("  Update sitemap or verify route is intentional."),
     );
   }
+  if (Object.keys(grouped).some((k) => k.startsWith("Duplicate test"))) {
+    console.log(
+      chalk.green(
+        "  Rename or merge tests whose full describe+test title path collides within one file; keep independent scenario coverage, anchors and assertions.",
+      ),
+    );
+  }
   console.log();
   return auditExitCode(results.length, opts?.gate);
 }
@@ -255,6 +285,35 @@ function anchorIsFixmeExempt(fixmeLines: Set<number>, line: number): boolean {
   return fixmeLines.has(line);
 }
 
+/** OpenSpec drops a trailing `#` run only when whitespace precedes it. */
+function normalizeRequirementTitle(raw: string): string {
+  return raw.trim().replace(/\s+#+\s*$/, "").trim();
+}
+
+/** Requirement titles an active delta adds, modifies or renames. */
+export function deltaRequirementTitles(content: string): Set<string> {
+  const titles = new Set<string>();
+  let section = "";
+  for (const rawLine of normalizeEol(content).split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("## ")) {
+      section = line;
+      continue;
+    }
+    if (section === "## REMOVED Requirements") continue;
+    const requirement = /^### Requirement:\s*(.+)$/.exec(line);
+    if (requirement) {
+      titles.add(normalizeRequirementTitle(requirement[1]));
+      continue;
+    }
+    if (section === "## RENAMED Requirements") {
+      const renamedTo = /^-\s*TO:\s*`?### Requirement:\s*(.+?)`?\s*$/.exec(line);
+      if (renamedTo) titles.add(normalizeRequirementTitle(renamedTo[1]));
+    }
+  }
+  return titles;
+}
+
 interface AnchorAuditInput {
   /** Project root containing `openspec/`. */
   projectRoot: string;
@@ -273,13 +332,14 @@ export interface AnchorAuditOutput {
 
 /**
  * Check 4c: report tests whose spec anchor points at a requirement that no
- * longer exists in the main spec. Pure computation over injected reads so
- * unit tests never need a real openspec tree — the fs-reading variant below
- * wires this into audit().
+ * longer exists in the main spec or any active change delta. Pure computation
+ * over injected reads so unit tests never need a real openspec tree — the
+ * fs-reading variant below wires this into audit().
  */
 export function auditAnchorsCore(
   input: AnchorAuditInput & {
     readMainSpec: (capability: string) => string | null;
+    readActiveDeltas?: (capability: string) => Array<{ change: string; content: string }>;
     readArchivedDeltas: (capability: string) => Array<{ change: string; content: string }>;
     /** Active + archived change dir names, for detecting change-name anchors. */
     changeDirNames: string[];
@@ -294,6 +354,7 @@ export function auditAnchorsCore(
     testsDir,
     specFiles,
     readMainSpec,
+    readActiveDeltas = () => [],
     readArchivedDeltas,
     changeDirNames,
     isExplicitlyHandled = anchorIsExplicitlyHandled,
@@ -309,6 +370,24 @@ export function auditAnchorsCore(
   const getMainSpec = (cap: string): string | null => {
     if (!mainSpecCache.has(cap)) mainSpecCache.set(cap, readMainSpec(cap));
     return mainSpecCache.get(cap) ?? null;
+  };
+  const activeCache = new Map<
+    string,
+    { exists: boolean; titles: Set<string> }
+  >();
+  const getActive = (cap: string): { exists: boolean; titles: Set<string> } => {
+    const cached = activeCache.get(cap);
+    if (cached) return cached;
+    const deltas = readActiveDeltas(cap);
+    const titles = new Set<string>();
+    for (const delta of deltas) {
+      for (const title of deltaRequirementTitles(delta.content)) {
+        titles.add(title);
+      }
+    }
+    const entry = { exists: deltas.length > 0, titles };
+    activeCache.set(cap, entry);
+    return entry;
   };
 
   for (const file of specFiles) {
@@ -345,7 +424,8 @@ export function auditAnchorsCore(
     for (const anchor of anchors) {
       if (anchor.line >= 0 && anchorIsFixmeExempt(fixmeLines, anchor.line)) continue;
       const mainSpec = getMainSpec(anchor.capability);
-      if (mainSpec === null) {
+      const active = getActive(anchor.capability);
+      if (mainSpec === null && !active.exists) {
         // A missing capability dir has two very different causes: the anchor
         // misuses a change name (generator slip — the test itself is fine) or
         // the capability was genuinely renamed/removed. Distinguishing them
@@ -365,7 +445,11 @@ export function auditAnchorsCore(
         });
         continue;
       }
-      if (!mainSpec.includes(anchor.requirementTitle)) {
+      const inMain = mainSpec?.includes(anchor.requirementTitle) ?? false;
+      const inActive = active.titles.has(
+        normalizeRequirementTitle(anchor.requirementTitle),
+      );
+      if (!inMain && !inActive) {
         // An explicit retire/keep marker is a decision, not an oversight.
         if (isExplicitlyHandled(content, anchor)) continue;
         const archived = readArchivedDeltas(anchor.capability);
@@ -410,6 +494,30 @@ function auditSpecAnchors(
       const specPath = join(projectRoot, "openspec", "specs", ...cap.split("/"), "spec.md");
       if (!existsSync(specPath)) return null;
       return readFileSync(specPath, "utf-8");
+    },
+    readActiveDeltas: (cap) => {
+      const changesDir = join(projectRoot, "openspec", "changes");
+      if (!existsSync(changesDir)) return [];
+      const out: Array<{ change: string; content: string }> = [];
+      for (const entry of readdirSync(changesDir, { withFileTypes: true })) {
+        if (
+          !entry.isDirectory() ||
+          entry.name === "archive" ||
+          entry.name.startsWith(".")
+        ) {
+          continue;
+        }
+        const deltaPath = join(
+          changesDir,
+          entry.name,
+          "specs",
+          ...cap.split("/"),
+          "spec.md",
+        );
+        if (!existsSync(deltaPath)) continue;
+        out.push({ change: entry.name, content: readFileSync(deltaPath, "utf-8") });
+      }
+      return out;
     },
     readArchivedDeltas: (cap) => {
       const archiveDir = join(projectRoot, "openspec", "changes", "archive");

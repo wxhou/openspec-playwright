@@ -132,12 +132,15 @@ function readToolVersion(): string {
   return "unknown";
 }
 
-function collectSpecMarkdown(root: string): string[] {
-  if (!existsSync(root)) return [];
+function collectSpecMarkdown(
+  root: string,
+  maxEntries: number,
+): { files: string[]; truncated: boolean } {
+  if (!existsSync(root)) return { files: [], truncated: false };
   const files: string[] = [];
   const stack = [root];
   let visited = 0;
-  while (stack.length > 0 && visited < MAX_SPEC_ENTRIES) {
+  while (stack.length > 0) {
     const dir = stack.pop()!;
     let entries;
     try {
@@ -145,15 +148,16 @@ function collectSpecMarkdown(root: string): string[] {
     } catch {
       continue;
     }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (visited >= MAX_SPEC_ENTRIES) break;
+      if (visited >= maxEntries) return { files: files.sort(), truncated: true };
       visited += 1;
       const full = join(dir, entry.name);
       if (entry.isDirectory()) stack.push(full);
       else if (entry.isFile() && entry.name.endsWith(".md")) files.push(full);
     }
   }
-  return files.sort();
+  return { files: files.sort(), truncated: false };
 }
 
 function sha256File(file: string): string | null {
@@ -169,12 +173,17 @@ function sha256File(file: string): string | null {
 function collectSpecs(
   cwd: string,
   change: string,
-): Array<{ path: string; sha256: string | null }> {
+  maxEntries: number,
+): { specs: Array<{ path: string; sha256: string | null }>; truncated: boolean } {
   const root = join(cwd, "openspec", "changes", change, "specs");
-  return collectSpecMarkdown(root).flatMap((file) => {
-    const rel = projectRelative(cwd, file);
-    return rel ? [{ path: rel, sha256: sha256File(file) }] : [];
-  });
+  const { files, truncated } = collectSpecMarkdown(root, maxEntries);
+  return {
+    specs: files.flatMap((file) => {
+      const rel = projectRelative(cwd, file);
+      return rel ? [{ path: rel, sha256: sha256File(file) }] : [];
+    }),
+    truncated,
+  };
 }
 
 function collectRetainedPaths(
@@ -226,18 +235,24 @@ export interface CollectEvidenceInput {
   now?: () => Date;
   toolVersion?: string;
   readGit?: () => GitState;
+  maxSpecEntries?: number;
 }
 
 export function collectLedgerEvidence(input: CollectEvidenceInput): LedgerEvidence {
   const generatedAt = (input.now?.() ?? new Date()).toISOString();
   const git = input.readGit ? input.readGit() : readGitState(input.cwd);
   const { reports, artifacts } = collectRetainedPaths(input.cwd, input.runDirs ?? []);
+  const { specs, truncated } = collectSpecs(
+    input.cwd,
+    input.change,
+    input.maxSpecEntries ?? MAX_SPEC_ENTRIES,
+  );
   return {
     generatedAt,
     toolVersion: input.toolVersion ?? readToolVersion(),
-    command: input.command,
+    command: truncated ? `${input.command} # spec list truncated` : input.command,
     ...(git.commit !== undefined || git.dirty !== undefined ? { git } : {}),
-    specs: collectSpecs(input.cwd, input.change),
+    specs,
     reports,
     artifacts,
     gate: {

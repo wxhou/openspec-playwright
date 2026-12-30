@@ -49,6 +49,7 @@ import {
 } from "./gate-evidence.js";
 import {
   applyRequireVerified,
+  validateRequestedChange,
   validateRequireVerifiedOption,
   type GateVerification,
 } from "./gate-verify.js";
@@ -371,7 +372,7 @@ function collectDeltaSpecFiles(dir: string, out: string[] = []): string[] {
 
 /** The project's Playwright config, or null when E2E is not set up here. */
 export function findPlaywrightConfig(projectRoot: string): string | null {
-  for (const name of ["playwright.config.ts", "playwright.config.js", "playwright.config.mts", "playwright.config.cjs"]) {
+  for (const name of ["playwright.config.ts", "playwright.config.js", "playwright.config.mts", "playwright.config.mjs", "playwright.config.cjs"]) {
     if (existsSync(join(projectRoot, name))) return join(projectRoot, name);
   }
   return null;
@@ -1004,14 +1005,17 @@ function runE2eSuites(
 // change-scoped checks. `environment` means the resolver itself is broken.
 type ChangeResolution =
   | { change: string }
-  | { error: string; kind: "none" | "multiple" | "environment" };
+  | { error: string; kind: "none" | "multiple" | "missing" | "environment" };
 
 function resolveChange(
   exec: Executor,
   cwd: string,
   requested?: string,
 ): ChangeResolution {
-  if (requested) return { change: requested };
+  if (requested) {
+    const error = validateRequestedChange(cwd, requested);
+    return error ? { error, kind: "missing" } : { change: requested };
+  }
   let res = exec("openspec", ["list", "--json"], { cwd, timeoutMs: 30_000 });
   if (res.failure?.kind === "missing") {
     res = exec("npx", ["openspec", "list", "--json"], { cwd, timeoutMs: 60_000 });
@@ -1141,6 +1145,11 @@ export async function gate(
       err(`  gate: ${resolved.error}`);
       return 2;
     }
+    const changeError = validateRequestedChange(cwd, resolved.change);
+    if (changeError) {
+      err(`  gate: ${changeError}`);
+      return 2;
+    }
     ledgerChange = resolved.change;
   }
 
@@ -1201,7 +1210,11 @@ export async function gate(
   if (needsChange && ledgerChange === null) {
     const resolved = resolveChange(exec, cwd, changeName);
     if ("error" in resolved) {
-      if (hookMode && resolved.kind !== "environment") {
+      if (
+        hookMode &&
+        resolved.kind !== "environment" &&
+        resolved.kind !== "missing"
+      ) {
         changeSkipReason = resolved.error;
       } else {
         err(`  gate: ${resolved.error}`);

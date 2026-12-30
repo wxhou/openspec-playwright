@@ -310,6 +310,31 @@ describe("e2e-command template: mini-program target", () => {
   );
 });
 
+describe("e2e-command template: generated test quality", () => {
+  it("keeps quality rules in the existing principles and idempotency sections", () => {
+    expect(template).not.toContain("Generation quality gate");
+    expect(template).toContain("A business test must fail when the behavior it covers is broken");
+    expect(template).toContain("pure existence or tautological assertions are not acceptance evidence");
+    expect(template).toContain("Pure API tests use the Playwright `request` fixture");
+    expect(template).toContain("parameterize input variants of the same flow");
+    expect(template).toContain("before generating, review the whole existing test suite");
+    expect(template).toContain("reuse helpers, keep existing useful tests");
+    expect(template).toContain("remove only unused code introduced by this generation");
+    expect(template).not.toContain("replacing the expected value with the broken value");
+  });
+
+  it("requires the duplicate audit fix loop without forcing helper extraction", () => {
+    expect(template).toContain("**Duplicate check (required)**");
+    expect(template).toContain("openspec-pw audit --gate");
+    expect(template).toContain("collides within the same file");
+    expect(template).toContain("keep independent scenario coverage and assertions");
+    expect(template).toContain(
+      "Cross-file duplicate titles, identical test bodies and repeated-code hints are advisory only",
+    );
+    expect(template).toContain("never add helpers just to clear a hint");
+  });
+});
+
 describe("e2e-command template: API target", () => {
   it("documents detection and overrides the browser steps", () => {
     expect(template).toContain("## API target");

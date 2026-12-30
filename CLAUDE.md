@@ -6,8 +6,7 @@ Setup tool for OpenSpec + Playwright E2E integration.
 
 - `src/commands/init.ts` — `openspec-pw init` setup logic
 - `src/commands/doctor.ts` — `openspec-pw doctor` prerequisites checker
-- `templates/e2e-command.md` — E2E workflow template, installed as `/opsx:e2e` / `/opsx-e2e` on command-based editors and as an `opsx-e2e` skill on MiniMax Code and DeepSeek Harness
-- `.claude/commands/opsx/e2e.md` — Claude Code command (installed copy)
+- `templates/e2e-command.md` — E2E workflow source, installed as `/opsx:e2e` / `/opsx-e2e` or an `openspec-e2e` skill; generated editor copies (e.g. `.claude/skills/openspec-e2e/SKILL.md`, `.agents/skills/openspec-e2e/SKILL.md`, `.claude/commands/opsx/e2e.md`) are installed from it — never edit those copies by hand
 - `templates/seed.spec.ts` — Playwright seed test template
 - `templates/auth.setup.ts` — Authentication setup (API + UI login)
 - `templates/credentials.yaml` — Test credentials configuration
@@ -19,14 +18,7 @@ Setup tool for OpenSpec + Playwright E2E integration.
 
 ## Build & Test
 
-```bash
-npm run build
-npm run test:run          # all tests (requires build first)
-npm run test:smoke        # build + smoke tests only
-npm run lint              # ESLint
-npm run typecheck         # TypeScript type-check
-npm run check:lines       # 1500-line-per-file cap (also runs in test:run)
-```
+Project stack, directory layout, verification commands, and constraints live in `openspec/config.yaml`. Release gates stay in the checklist below.
 
 ## CI / Release
 
@@ -46,7 +38,7 @@ When touching these files, the docs **must be updated in the same commit**:
 | `src/commands/*.ts` or `src/index.ts` | `README.md` (CLI tree), `CHANGELOG.md` |
 | `templates/*` | `README.md` (if paths are involved), `CHANGELOG.md` |
 | Any CLI logic change | `README.md` (CLI docs), `CHANGELOG.md` |
-| `employee-standards.md` | `AGENTS.md` (local mirror, `npm run standards:sync`), `docs/script.js` `CLAUDE_MD_ZH`/`CLAUDE_MD_EN`, `tests/docs-sync.test.ts` anchors |
+| `standards/employee-standards.md`（同步 `standards/employee-standards.en.md`） | `AGENTS.md` (local mirror, `npm run standards:sync`), `docs/src/content/standards.ts` `CLAUDE_MD_ZH`/`CLAUDE_MD_EN`, `tests/docs-sync.test.ts` anchors |
 
 > Rule: doc updates land in the **same commit** as the code change — never split them out.
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -93,7 +94,18 @@ describe("report data", () => {
   });
 
   it("keeps same-title scenarios distinct when tags differ", () => {
-    const { cwd, specsDir, testRoots } = fixture();
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    writeFileSync(
+      join(testRoot, "demo.spec.ts"),
+      [
+        "import { test, expect } from '@playwright/test';",
+        "test('Login fails', async ({ page }) => { expect(page).toBeTruthy(); });",
+        "test('signup fails', { tag: '@signup' }, async () => {});",
+        "test('Rate limited near miss', async ({ request }) => { expect(request).toBeTruthy(); });",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
     writeFileSync(
       join(specsDir, "extra.md"),
       [
@@ -108,12 +120,17 @@ describe("report data", () => {
     const data = buildReport({ change: "demo", specsDir, testRoots, cwd });
     const rows = data.rows;
     const tagged = rows.find((row) => row.requirement === "Signup");
+    const login = rows.find((row) => row.requirement === "Login");
     expect(rows).toHaveLength(3);
     expect(tagged).toMatchObject({
       requirement: "Signup",
       scenario: "Login fails",
       mapping: "mapped",
       reason: "none",
+    });
+    expect(login).toMatchObject({
+      mapping: "unmapped",
+      reason: "duplicate-title",
     });
   });
 
@@ -319,6 +336,454 @@ describe("report data", () => {
     });
     expect(data.rows[0].lastStatus).toBe("expected");
     expect(data.rows[1].lastStatus).toBe("unavailable");
+  });
+
+  it("marks old-report evidence stale when the test file was renamed", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    rmSync(join(testRoot, "demo.spec.ts"));
+    writeFileSync(
+      join(testRoot, "renamed.spec.ts"),
+      "test('Login fails', async () => {});\n",
+      "utf-8",
+    );
+    const playwrightReport = join(cwd, "old-report.json");
+    writeFileSync(
+      playwrightReport,
+      JSON.stringify({
+        config: { rootDir: join(cwd, "tests", "playwright") },
+        suites: [
+          {
+            title: "changes/demo/demo.spec.ts",
+            file: "changes/demo/demo.spec.ts",
+            specs: [
+              {
+                title: "Login fails",
+                file: "changes/demo/demo.spec.ts",
+                tests: [{ status: "passed", results: [{ status: "passed" }] }],
+              },
+            ],
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({
+      change: "demo",
+      specsDir,
+      testRoots,
+      cwd,
+      report: playwrightReport,
+    });
+    expect(data.rows[0]).toMatchObject({
+      lastStatus: "stale",
+      evidence: "old-report.json",
+    });
+  });
+
+  it("marks same-file describe-path mismatches explicitly", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    rmSync(join(testRoot, "demo.spec.ts"));
+    writeFileSync(
+      join(testRoot, "group.spec.ts"),
+      [
+        "test.describe('group', () => {",
+        "  test('Login fails', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+    const playwrightReport = join(cwd, "report.json");
+    writeFileSync(
+      playwrightReport,
+      JSON.stringify({
+        config: { rootDir: join(cwd, "tests", "playwright") },
+        suites: [
+          {
+            title: "changes/demo/group.spec.ts",
+            file: "changes/demo/group.spec.ts",
+            suites: [
+              {
+                title: "other",
+                file: "changes/demo/group.spec.ts",
+                specs: [
+                  {
+                    title: "Login fails",
+                    file: "changes/demo/group.spec.ts",
+                    tests: [{ status: "passed", results: [{ status: "passed" }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({
+      change: "demo",
+      specsDir,
+      testRoots,
+      cwd,
+      report: playwrightReport,
+    });
+    expect(data.rows[0]).toMatchObject({
+      lastStatus: "mismatch",
+      evidence: "report.json",
+    });
+  });
+
+  it("marks duplicate file and title-path matches ambiguous", () => {
+    const { cwd, specsDir, testRoots } = fixture();
+    const playwrightReport = join(cwd, "report.json");
+    writeFileSync(
+      playwrightReport,
+      JSON.stringify({
+        config: { rootDir: join(cwd, "tests", "playwright") },
+        suites: [
+          {
+            title: "changes/demo/demo.spec.ts",
+            file: "changes/demo/demo.spec.ts",
+            specs: [
+              {
+                title: "Login fails",
+                file: "changes/demo/demo.spec.ts",
+                tests: [
+                  {
+                    projectName: "chromium",
+                    status: "passed",
+                    results: [{ status: "passed" }],
+                  },
+                  {
+                    projectName: "firefox",
+                    status: "passed",
+                    results: [{ status: "passed" }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({
+      change: "demo",
+      specsDir,
+      testRoots,
+      cwd,
+      report: playwrightReport,
+    });
+    expect(data.rows[0]).toMatchObject({
+      lastStatus: "ambiguous",
+      evidence: "report.json",
+    });
+  });
+
+  it("marks ledger evidence stale when delta specs changed and prefers current reports", () => {
+    const { cwd, specsDir, testRoots } = fixture();
+    const specPath = join(specsDir, "spec.md");
+    const sha256 = createHash("sha256").update(readFileSync(specPath)).digest("hex");
+    const ledger = join(cwd, "ledger.json");
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        evidence: {
+          generatedAt: "2026-01-01T00:00:00.000Z",
+          toolVersion: "0.0.0",
+          command: "gate demo",
+          specs: [{ path: "openspec/changes/demo/specs/spec.md", sha256 }],
+          reports: [],
+          artifacts: [],
+          gate: { verdict: "pass", checks: [] },
+        },
+        tests: [
+          {
+            title: "Login fails",
+            titlePath: "Login fails",
+            file: "tests/playwright/changes/demo/demo.spec.ts",
+            suite: "web",
+            status: "passed",
+            attempts: 1,
+            durationMs: 0,
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    expect(
+      buildReport({ change: "demo", specsDir, testRoots, cwd, ledger }).rows[0]
+        .lastStatus,
+    ).toBe("passed");
+
+    writeFileSync(
+      specPath,
+      `${readFileSync(specPath, "utf-8")}\n<!-- changed -->\n`,
+      "utf-8",
+    );
+    expect(
+      buildReport({ change: "demo", specsDir, testRoots, cwd, ledger }).rows[0],
+    ).toMatchObject({ lastStatus: "stale", evidence: "ledger.json" });
+
+    const playwrightReport = join(cwd, "current-report.json");
+    writeFileSync(
+      playwrightReport,
+      JSON.stringify({
+        config: { rootDir: join(cwd, "tests", "playwright") },
+        suites: [
+          {
+            title: "changes/demo/demo.spec.ts",
+            file: "changes/demo/demo.spec.ts",
+            specs: [
+              {
+                title: "Login fails",
+                file: "changes/demo/demo.spec.ts",
+                tests: [{ status: "failed", results: [{ status: "failed" }] }],
+              },
+            ],
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    expect(
+      buildReport({
+        change: "demo",
+        specsDir,
+        testRoots,
+        cwd,
+        ledger,
+        report: playwrightReport,
+      }).rows[0],
+    ).toMatchObject({ lastStatus: "failed", evidence: "current-report.json" });
+  });
+
+  it("disambiguates duplicate scenario titles with spec anchors", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    for (const [capability, requirement] of [
+      ["board", "Board"],
+      ["detail", "Detail"],
+    ]) {
+      const dir = join(specsDir, capability);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "spec.md"),
+        `### Requirement: ${requirement}\n\n#### Scenario: Reopen a closed ticket\n- **WHEN** a\n`,
+        "utf-8",
+      );
+    }
+    writeFileSync(
+      join(testRoot, "tickets.spec.ts"),
+      [
+        "// spec: board#Board",
+        "test('Reopen a closed ticket', async () => {});",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+    const data = buildReport({ change: "demo", specsDir, testRoots, cwd });
+    const board = data.rows.find((row) => row.requirement === "Board");
+    const detail = data.rows.find((row) => row.requirement === "Detail");
+    expect(board).toMatchObject({
+      capability: "board",
+      mapping: "mapped",
+      reason: "none",
+    });
+    expect(detail).toMatchObject({
+      capability: "detail",
+      mapping: "unmapped",
+      reason: "duplicate-title",
+    });
+  });
+
+  it("does not map scenarios from a tag shared by more than one scenario", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    writeFileSync(
+      join(specsDir, "smoke.md"),
+      [
+        "### Requirement: Smoke",
+        "",
+        "#### Scenario: First smoke @smoke",
+        "",
+        "#### Scenario: Second smoke @smoke",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+    writeFileSync(
+      join(testRoot, "smoke.spec.ts"),
+      "test('shared marker', { tag: '@smoke' }, async () => {});\n",
+      "utf-8",
+    );
+    const data = buildReport({ change: "demo", specsDir, testRoots, cwd });
+    const smokeRows = data.rows.filter((row) => row.requirement === "Smoke");
+    expect(smokeRows).toHaveLength(2);
+    expect(smokeRows.every((row) => row.mapping === "unmapped")).toBe(true);
+  });
+
+  it("validates ledger spec snapshots including test-plan Markdown", () => {
+    const { cwd, specsDir, testRoots } = fixture();
+    const planDir = join(specsDir, "playwright");
+    mkdirSync(planDir, { recursive: true });
+    const planPath = join(planDir, "test-plan.md");
+    writeFileSync(planPath, "# Plan\n", "utf-8");
+    const sha256 = (file: string) =>
+      createHash("sha256").update(readFileSync(file)).digest("hex");
+    const ledger = join(cwd, "ledger.json");
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        evidence: {
+          generatedAt: "2026-01-01T00:00:00.000Z",
+          toolVersion: "0.0.0",
+          command: "gate demo",
+          specs: [
+            {
+              path: "openspec/changes/demo/specs/spec.md",
+              sha256: sha256(join(specsDir, "spec.md")),
+            },
+            {
+              path: "openspec/changes/demo/specs/playwright/test-plan.md",
+              sha256: sha256(planPath),
+            },
+          ],
+          reports: [],
+          artifacts: [],
+          gate: { verdict: "pass", checks: [] },
+        },
+        tests: [
+          {
+            title: "Login fails",
+            titlePath: "Login fails",
+            file: "tests/playwright/changes/demo/demo.spec.ts",
+            suite: "web",
+            status: "passed",
+            attempts: 1,
+            durationMs: 0,
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    expect(
+      buildReport({ change: "demo", specsDir, testRoots, cwd, ledger }).rows[0],
+    ).toMatchObject({ lastStatus: "passed", evidence: "ledger.json" });
+
+    writeFileSync(planPath, "# Plan\nupdated\n", "utf-8");
+    expect(
+      buildReport({ change: "demo", specsDir, testRoots, cwd, ledger }).rows[0],
+    ).toMatchObject({ lastStatus: "stale", evidence: "ledger.json" });
+  });
+
+  it("keeps title-path segment boundaries when matching evidence", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    rmSync(join(testRoot, "demo.spec.ts"));
+    writeFileSync(
+      join(testRoot, "paths.spec.ts"),
+      [
+        "test.describe('a b', () => {",
+        "  test('c', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+    writeFileSync(
+      join(specsDir, "paths.md"),
+      "### Requirement: Paths\n\n#### Scenario: c\n- **WHEN** a\n",
+      "utf-8",
+    );
+    const ledger = join(cwd, "ledger.json");
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        tests: [
+          {
+            title: "c",
+            titlePath: "a › b c",
+            file: "tests/playwright/changes/demo/paths.spec.ts",
+            suite: "web",
+            status: "passed",
+            attempts: 1,
+            durationMs: 0,
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({ change: "demo", specsDir, testRoots, cwd, ledger });
+    const row = data.rows.find((entry) => entry.requirement === "Paths");
+    expect(row).toMatchObject({ lastStatus: "mismatch", evidence: "ledger.json" });
+  });
+
+  it("marks described tests mismatched against a ledger without titlePath", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    rmSync(join(testRoot, "demo.spec.ts"));
+    writeFileSync(
+      join(testRoot, "group.spec.ts"),
+      [
+        "test.describe('group', () => {",
+        "  test('Login fails', async () => {});",
+        "});",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+    const ledger = join(cwd, "ledger.json");
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        tests: [
+          {
+            title: "Login fails",
+            file: "tests/playwright/changes/demo/group.spec.ts",
+            suite: "web",
+            status: "passed",
+            attempts: 1,
+            durationMs: 0,
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({ change: "demo", specsDir, testRoots, cwd, ledger });
+    expect(data.rows[0]).toMatchObject({
+      lastStatus: "mismatch",
+      evidence: "ledger.json",
+    });
+  });
+
+  it("prefers a matched evidence candidate when a scenario maps multiple tests", () => {
+    const { cwd, specsDir, testRoot, testRoots } = fixture();
+    writeFileSync(
+      join(testRoot, "duplicate.spec.ts"),
+      "test('Login fails', async () => {});\n",
+      "utf-8",
+    );
+    const ledger = join(cwd, "ledger.json");
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        tests: [
+          {
+            title: "Login fails",
+            titlePath: "Login fails",
+            file: "tests/playwright/changes/demo/duplicate.spec.ts",
+            suite: "web",
+            status: "passed",
+            attempts: 1,
+            durationMs: 0,
+          },
+        ],
+      }),
+      "utf-8",
+    );
+    const data = buildReport({ change: "demo", specsDir, testRoots, cwd, ledger });
+    expect(data.rows[0]).toMatchObject({
+      lastStatus: "passed",
+      evidence: "ledger.json",
+    });
+    expect(data.rows[0].test).toContain("duplicate.spec.ts");
   });
 
   it("rejects a missing or malformed explicit evidence file", async () => {
