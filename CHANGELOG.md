@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - auto-pipeline 在 Playwright 支持 `--add-reporter` 时给 agent `Gate` 同时传入 `--require-verified`，reporter 不可用或 E2E 关闭时不传
 
 ### Fixed
+- 员工规范把 §1 与「修复预算」的模糊引用改为具体校验与修复规则（同一失败最多修复 2 轮），同步中英文、AGENTS 镜像与文档副本
 - README 与 README.zh-CN 的流程图链接指向 `docs/public/assets/workflow.svg`，修复 GitHub 上图片 404
 - 账本 `evidence.command` 用 POSIX 单引号转义含空格或 shell 字符的 change 名，`$`、反引号与换行保持字面值，避免复跑命令被拆词或展开
 - `report` 证据仅在同 suite、同文件且完整分段标题路径唯一匹配时采用；跨文件同标题改为 `stale`，同文件叶标题但路径不同改为 `mismatch`，多条匹配改为 `ambiguous`；账本 `evidence.specs` 按 `specs/` 全部 Markdown（含 test-plan）校验哈希与文件集合，过期账本记为 `stale`，另一份精确匹配证据仍可覆盖

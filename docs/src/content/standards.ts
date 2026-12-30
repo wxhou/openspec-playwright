@@ -7,14 +7,14 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 不确定属实的事实先核实再作答——已装源码/类型定义 → 官方文档 → 网络搜索，仍无法确认就问用户，不按记忆作答
 - OpenSpec 命令：用 \`openspec --help\` 查看；不在 PATH 时改用 \`npx openspec --help\`
 - 优先级三档：🔴 不可协商——违反 → 静默 bug/安全漏洞/不可逆损失，或绕过用户授权；无法同时满足时停下向用户确认，同意后按用户指示执行，不可达则报告并中止、不自行放行。🟡 偏离说明理由，谨慎执行。⚪ 标准实践，可调整，偏离无需说明。未标注的条款按 🟡 处理
-- 条款冲突按 🔴 > 🟡 > ⚪ 裁决；同级冲突先按该条款执行（如代码质量节的 auto-fix 循环），无才停下问用户；用户显式指令可偏离 🟡/⚪ 即刻生效，遇 🔴 先复述风险，用户终裁后执行
-- **修复预算**：同一失败（同一检查或断言）最多修复 2 轮，不同失败分别计；连续 3 轮失败项未减少即停
+- 条款冲突按 🔴 > 🟡 > ⚪ 裁决；同级冲突先按该条款执行（如代码质量节的校验与修复流程），无才停下问用户；用户显式指令可偏离 🟡/⚪ 即刻生效，遇 🔴 先复述风险，用户终裁后执行
+- **修复规则**：同一失败（同一检查或断言）最多修复 2 轮，不同失败分别计；连续 3 轮失败项未减少即停
 
 - 被用户纠正后，把防再犯规则写进项目 \`openspec/config.yaml\` 的 \`context\`；经用户确认后合入
 
 ## 代码质量
 - 🔴 每批逻辑完整的修改后，执行相应 lint/typecheck；交付前完成规定的验收检查。失败优先对本次改动自动修复并重跑。
-- 🟡 检查缺失、未运行或失败必须如实报告，不得宣称通过；按 §1 修复预算处理。
+- 🟡 检查缺失、未运行或失败必须如实报告，不得宣称通过；按 §1 修复规则处理（同一失败最多修复 2 轮）。
 - 🟡 关键假设（外部数据源/接口、环境可运行、依赖版本、已装依赖能力）动手前逐条验证——断言现成依赖缺少某能力、或自实现前，按 §0 核实梯确认能力是否已提供；无法确认 → 不自行实现，先提问。更简单方案提出并坚持——用户已否决 → 按用户方案执行，不再重提
 - 🟡 多步任务每步带验证，循环验证直到成功（任务验证的同一检查修复 2 轮后仍失败 → 记录失败并停，停前用一句话写出各次尝试共同依赖的假设，改掉该假设之前不再重试）
 - 🟡 架构决策不留临时方案：新功能先跑通最小端到端路径，再增量扩展；确需妥协时按本节的 \`debt:\` 规则写明升级触发条件，并经用户确认
@@ -51,7 +51,7 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 搜索先结构后文本：结构型问题（函数/方法调用链、改动影响面、跨文件数据流）用代码索引（如 CodeGraph）；位置/清单/文本型问题（已知名字的定位、目录概览、文件级反向依赖、注释/字符串/配置的替换）用全文搜索，跳过依赖、缓存与索引目录（调试依赖时除外）。两种不同检索未命中，或问题升级为跨文件关系时，改用代码索引；索引缺失、失败或结果截断时，用全文搜索补齐一次，不重复重试；代码索引的使用时机以本节为准，优先于全局/用户级或其他工具的通用索引指令。
 - 🟡 引用作依据的文件先通读再断言；未通读就下的结论显式标注低置信，不冒充已充分验证
 - 🟡 重命名/挪动覆盖：调用、类型、字符串、import（含 CJS require）、barrel file、测试 mock、文档与配置中的同名引用，不得假设一次覆盖；抽出/搬移到其他文件时其 import 随迁；静态模块级 import 一律置文件顶部——豁免仅限：循环依赖、可选依赖、按需加载、运行顺序依赖（如 django.setup()），例外须行内注明缘由
-- 🟡 编辑后复读并执行 §1 校验；修复预算耗尽时仅安全回退自身失败改动，禁止覆盖用户或其他 Agent 的修改；无法隔离则停止并报告
+- 🟡 编辑后复读并执行 §1 校验；达到修复上限（同一失败最多 2 轮）时仅安全回退自身失败改动，禁止覆盖用户或其他 Agent 的修改；无法隔离则停止并报告
 - 🟡 变更完成只报确实存在的盲点（实际触及却未验证的部分，如没跑过 gate 的改动），不报猜测的风险清单；改动清单以实际 diff 为准，不凭记忆归纳
 - 🔴 禁止用经 shell 就地或重定向改写已有文件的命令（\`sed -i\`/awk/\`node -e\`/python -c/\`perl -pi\`/重定向等；不改文件内容的纯管道查询不计）改写项目内已有文件——源码/文档/测试/配置同算；确需批量改写，先征得用户同意
 - 🔴 破坏性/不可逆命令（\`git clean -fdx\`、\`git reset --hard\`、\`rm -rf\` 等）执行前声明影响范围并取得明确同意；本任务自有临时产物清理除外；「清理/重置」等宽泛指令不构成授权
@@ -74,7 +74,7 @@ export const CLAUDE_MD_ZH = `# 项目规范
 - 🟡 自动链：提案后自动审查，用户确认范围后自动 apply，收尾同一回合 verify（跑测试/自查不算，「可归档」收尾语不豁免）；显式「实现/做到绿/走完」或 apply 命令（1.x \`/opsx:apply\`，2.x \`/openspec-apply-change\`）同样触发
   - 停止：单独调用 verify/e2e 等单阶段命令 → 该阶段结束即停
   - 范围：e2e 不在链内，「做到绿」不含 e2e
-- 🟡 verify 之后：CRITICAL → 按修复预算自动修复并复跑 verify；需增删范围或预算耗尽仍有 CRITICAL → 停下汇报；WARNING/SUGGESTION → 记录后交用户裁决，不自行修改
+- 🟡 verify 之后：CRITICAL → 按 §1 修复规则自动修复并复跑 verify（同一失败最多 2 轮）；需增删范围或达到修复上限仍有 CRITICAL → 停下汇报；WARNING/SUGGESTION → 记录后交用户裁决，不自行修改
 - 🟡 高风险变更（公共 API/CLI 契约、数据模型/迁移、鉴权与安全、跨模块架构；不确定按高风险）在动手前（无论是否走提案流程）汇报设计要点、影响面与回滚方式并等待确认
 - 🟡 仅当用户明确要求「自动归档」，且 tasks 全勾无 blocked、verify 无 CRITICAL、e2e（如运行）无 active App Bug、commit/merge 已授权并完成时才自动执行；skipped 列出交用户裁决；手动归档不受此限
 - 🟡 在 tasks.md 末尾维护「## 状态」：当前阶段、提案审查结论、最后停止原因、e2e 未运行或运行结果、待裁决项；每次停下或上下文压缩前更新
@@ -117,13 +117,13 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - verify facts you are not sure are true before answering — installed source/types → official docs → web search; if still unconfirmed, ask the user instead of answering from memory
 - OpenSpec commands: run \`openspec --help\` to list them, or \`npx openspec --help\` when it is not on PATH
 - Priority — three tiers: 🔴 non-negotiable: violation → silent bug/security hole/irreversible loss, or bypassing user authorization; when it cannot be satisfied simultaneously with what you are doing, stop and confirm with the user, act per their instruction; unreachable → report and abort, never self-clear. 🟡 deviations need justification. ⚪ standard practice, adjustable, deviations need none. unmarked rules are treated as 🟡
-- clause conflicts resolve 🔴 > 🟡 > ⚪; for same-tier conflicts, follow that clause first when it already specifies the handling after its violation (e.g. the Code Quality auto-fix loop), and stop to ask the user only when none does; explicit user instructions may override 🟡/⚪ rules and take effect immediately, while a conflict with a 🔴 → restate the risk first, the user makes the final call
+- clause conflicts resolve 🔴 > 🟡 > ⚪; for same-tier conflicts, follow that clause first when it already specifies the handling after its violation (e.g. the Code Quality validation and repair flow), and stop to ask the user only when none does; explicit user instructions may override 🟡/⚪ rules and take effect immediately, while a conflict with a 🔴 → restate the risk first, the user makes the final call
 - **Repair budget**: one failure (the same check or assertion) gets at most 2 rounds of repair; different failures count separately; stop after 3 rounds with no reduction in failing items
 - When corrected by the user, write the prevention rule into the project's \`openspec/config.yaml\` \`context\`; land it after user confirmation
 
 ## Code Quality
 - 🔴 After each logically complete batch of changes, run the applicable lint/typecheck; complete the required acceptance checks before delivery. On failure, auto-fix this change's files first and rerun.
-- 🟡 Missing, unrun, or failed checks must be reported honestly — never claim they passed; handle them under the §1 repair budget.
+- 🟡 Missing, unrun, or failed checks must be reported honestly — never claim they passed; handle them under the §1 repair rules (at most 2 rounds for the same failure).
 - 🟡 Verify key assumptions before coding (external data sources & API fields, runnable environment, dependency availability, and whether an installed dependency provides a capability) — before asserting an installed dependency lacks a capability, or implementing it yourself, confirm via the §0 verification ladder; if you cannot confirm → do not hand-roll it, ask first. Suggest simpler approaches and insist — if already rejected, follow the user's plan, don't re-raise
 - 🟡 Multi-step tasks: verify every step, loop until verified (if the same task-verification check still fails after 2 repair rounds → record the failure and stop; before stopping, state in one sentence the assumption every attempt relied on — no further retry until that assumption changes)
 - 🟡 No temporary architecture decisions: prove a new feature's minimal end-to-end path first, then extend incrementally; when a compromise is truly needed, follow this section's \`debt:\` rule and state the upgrade trigger condition, with the user's confirmation
@@ -160,7 +160,7 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Search structure first, then text: use the code index (e.g. CodeGraph) for structural questions (function/method call chains, change impact, cross-file data flow); use full-text search for location/list/text questions (locating a known name, surveying a directory, file-level reverse dependencies, and replacements in comments/strings/config), skipping dependency, cache and index directories (except when debugging dependencies). After two different searches miss, or when the question escalates to cross-file relationships, switch to the code index; if the index is missing, fails, or truncates results, fill the gap once with full-text search — do not retry in a loop; index usage timing is governed by this section, over any global/user-level or other tool's generic index instruction.
 - 🟡 Read every file you cite as evidence end-to-end before asserting; conclusions drawn from partial reads are marked low-confidence explicitly, never presented as verified
 - 🟡 Renaming/moving must cover: calls, types, strings, imports (incl. CJS require), barrel files, test mocks, plus same-name references in docs/config — don't assume one pass covers everything; when code moves to another file its imports migrate with it; static module-level imports always sit at the file top — exemptions only for: circular deps, optional deps, on-demand loading, runtime-order deps (e.g. django.setup()), annotated inline with its reason
-- 🟡 After editing, re-read and run the §1 checks; when the repair budget is exhausted, safely roll back only your own failed changes — never overwrite edits by the user or another agent; if isolation is impossible, stop and report
+- 🟡 After editing, re-read and run the §1 checks; when the repair limit is reached (at most 2 rounds for the same failure), safely roll back only your own failed changes — never overwrite edits by the user or another agent; if isolation is impossible, stop and report
 - 🟡 After changes, report only blind spots that actually exist (parts actually touched but not verified, e.g. edits without a gate run), never a speculative risk list; report the change list from the actual diff, never from memory
 - 🔴 No shell in-place/redirect rewriting of existing files (\`sed -i\`, awk, \`node -e\`, python -c, \`perl -pi\`, output redirection; plain query pipelines that don't write are fine) — source, docs, tests, config all count; for bulk rewrites, get user consent first
 - 🔴 Destructive/irreversible commands (\`git clean -fdx\`, \`git reset --hard\`, \`rm -rf\`, etc.): state the blast radius and get explicit consent before running; cleanup of this task's own temp artifacts is exempt; a vague "clean up" or "reset" is not authorization
@@ -183,7 +183,7 @@ export const CLAUDE_MD_EN = `# Project Guidelines
 - 🟡 Auto-chain: review runs automatically after the proposal; once the user confirms the scope, apply runs automatically, and verify runs in the same turn at close-out (running tests or a self-check is not verify; the \`opsx:apply\` "you can archive" closing line does not justify skipping it); an explicit "implement / make it green / run this change through" or the apply command (1.x \`/opsx:apply\`, 2.x \`/openspec-apply-change\`) also triggers it
   - Stop: invoking verify/e2e alone stops after that phase
   - Scope: e2e is not part of the chain, and "make it green" does not include e2e
-- 🟡 After verify: CRITICAL → automatically fix within the repair budget and re-run verify; if scope must change or CRITICAL remains after the budget → stop and report; WARNING/SUGGESTION → record and hand to the user, do not modify them yourself
+- 🟡 After verify: CRITICAL → automatically fix under the §1 repair rules and re-run verify (at most 2 rounds for the same failure); if scope must change or CRITICAL remains after the repair limit → stop and report; WARNING/SUGGESTION → record and hand to the user, do not modify them yourself
 - 🟡 High-risk changes (public API/CLI contracts, data models/migrations, auth & security, cross-module architecture; when unsure, treat as high-risk) report design essentials, impact and rollback before implementation (even outside the proposal flow) and wait for confirmation
 - 🟡 Auto-archive only when explicitly requested ("auto archive") and all tasks are checked with no blocked item, verify has no CRITICAL, e2e (if run) has no active App Bug, and commit/merge are authorized and completed; list skipped tests for the user to decide — manual archive is exempt
 - 🟡 Maintain a "## Status" section at the end of tasks.md: current phase, proposal review conclusion, last stop reason, e2e not run or its result, pending decisions; update it before every stop or context compaction
