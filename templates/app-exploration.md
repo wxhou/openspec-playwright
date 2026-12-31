@@ -61,13 +61,13 @@ Generated: <timestamp>
 
 ## Visual Anomalies
 
-Filled in by review: record a layout problem the exploration (or a later run) actually saw. Nothing ships a detector today, so an empty table is a normal result.
+Review each affected page's actual rendered screenshot for text wrapping, overflow, occlusion and key control visibility. Record every problem the exploration (or a later run) actually saw; an empty table is valid only when the screenshot review found none. Nothing ships a detector today.
 
 | Route | Element | Type | Position | Severity | Description |
 | --- | --- | --- | --- | --- | --- |
 | | | | | | |
 
-> **Type legend**: `obscured` (element covered) | `crowded` (spacing too narrow) | `overflowed` (content clipped)
+> **Type legend**: `obscured` (element covered) | `crowded` (spacing too narrow) | `overflowed` (content clipped) | `wrapped` (text wraps unexpectedly)
 >
 > **Severity**: `blocking` (cannot interact) | `warning` (usability issue) | `minor` (cosmetic)
 

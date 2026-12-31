@@ -87,6 +87,21 @@ describe("anchor pure functions", () => {
     expect(titles.has("新名称")).toBe(true);
     expect(titles.has("已删除需求")).toBe(false);
   });
+
+  it("ignores delta requirement titles inside HTML comments and code blocks", () => {
+    const titles = deltaRequirementTitles(
+      [
+        "## MODIFIED Requirements",
+        "<!-- ### Requirement: 注释需求 -->",
+        "```md",
+        "### Requirement: 示例需求",
+        "```",
+        "    ### Requirement: 缩进示例需求",
+        "### Requirement: 正式需求",
+      ].join("\n"),
+    );
+    expect([...titles]).toEqual(["正式需求"]);
+  });
 });
 
 describe("audit spec-anchor check (fixture)", () => {
@@ -136,6 +151,56 @@ describe("audit spec-anchor check (fixture)", () => {
     await audit();
     expect(report()).not.toContain("Anchored to removed requirement");
     expect(report()).not.toContain("spec anchors");
+  });
+
+  it("anchor title must exactly match a main-spec requirement title", async () => {
+    writeMainSpec("coupon", ["管理员删除项目"]);
+    writeTestFile("coupon", [
+      "// spec: coupon#删除项目",
+      "test('delete project', async ({ page }) => {",
+      "});",
+    ].join("\n"));
+    await audit();
+    expect(report()).toContain("Anchored to removed requirement");
+  });
+
+  it("ignores main-spec requirement headings inside HTML comments and code blocks", async () => {
+    writeFileSync(
+      join(root, "openspec", "specs", "coupon", "spec.md"),
+      [
+        "# coupon",
+        "",
+        "## Requirements",
+        "",
+        "<!--",
+        "### Requirement: 注释需求",
+        "-->",
+        "",
+        "```md",
+        "### Requirement: 示例需求",
+        "```",
+        "",
+        "    ### Requirement: 缩进需求",
+        "",
+        "### Requirement: 正式需求",
+      ].join("\n"),
+    );
+    writeTestFile("coupon", [
+      "// spec: coupon#正式需求",
+      "test('formal', async ({ page }) => {});",
+      "// spec: coupon#注释需求",
+      "test('commented', async ({ page }) => {});",
+      "// spec: coupon#示例需求",
+      "test('fenced', async ({ page }) => {});",
+      "// spec: coupon#缩进需求",
+      "test('indented', async ({ page }) => {});",
+    ].join("\n"));
+    await audit();
+    const r = report();
+    expect(r).not.toContain('Requirement "正式需求" is gone');
+    expect(r).toContain('Requirement "注释需求" is gone');
+    expect(r).toContain('Requirement "示例需求" is gone');
+    expect(r).toContain('Requirement "缩进需求" is gone');
   });
 
   it("b. requirement deleted + archived REMOVED delta → report cites the change", async () => {

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.138] - 2026-12-31
+
+### Changed
+- 员工规范 §1 合并校验与修复计数、精准改动（要求解决根因而非临时绕过）、架构取舍及数据结构/状态建模条款；`debt:` 仅用于性能取舍，迁移允许必要自定义 SQL，原子操作可按契约捕获异常
+- 员工规范在 UI 验证层补充本次变更入口清单、实际渲染截图检查与用户可观察断言要求；E2E 模板 Step 4 与探索模板同步要求逐页检查视觉异常和 Console 错误，不要求新增自动化测试；路由快照缓存仅复用路由清单，受影响 UI 仍须重新获取截图、Console 与交互证据，`explore --file` 仅作路由初查
+- E2E Skill 收紧完成判定（验收项与 UI 证据不完整不得标记 Verified），按验收范围约束空状态与状态互斥断言，测试数据规则对齐 §4，修复计数统一引用 §1（初次执行不算修复），并补齐 `tasks.md`、`tmp/` 写入白名单
+- Release 校验补齐模板、runner、小程序模板与 docs 独立 typecheck 及行数检查，与 CI 门禁对齐
+
+### Fixed
+- `audit` 的主 spec 需求锚点改为精确需求标题匹配，避免旧锚点因子串命中新标题（如“删除项目”匹配“管理员删除项目”）而被误判有效
+- `audit`、`coverage` 与 `gate` 的需求标题解析统一过滤 HTML 注释、围栏及缩进代码块，避免注释或示例中的 `### Requirement:` / `## REMOVED Requirements` 被当作正式需求
+
 ## [0.3.137] - 2026-12-30
 
 ### Added

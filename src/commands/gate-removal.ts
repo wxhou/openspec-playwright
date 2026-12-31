@@ -13,13 +13,14 @@ import {
   SHARED_FILE_NAMES,
   WEB_SUITE_ROOT,
   hasApiCompanion,
+  requirementTitleFromLine,
+  visibleMarkdownLines,
 } from "../shared/index.js";
 import {
   directiveConflictsWithTest,
   extractSpecAnchors,
   extractTestDirectives,
   findAnchoredTest,
-  normalizeEol,
   type TestDirective,
 } from "./spec-directives.js";
 import type { CheckResult } from "./gate.js";
@@ -89,11 +90,6 @@ function collectSpecFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** OpenSpec drops a trailing `#` run only when whitespace precedes it. */
-function normalizeRequirementTitle(raw: string): string {
-  return raw.trim().replace(/\s+#+\s*$/, "").trim();
-}
-
 function toPosix(p: string): string {
   return p.replaceAll(pathSep, "/");
 }
@@ -129,18 +125,19 @@ export function parseRemovedRequirements(
       };
     }
     let inRemoved = false;
-    for (const line of normalizeEol(content).split("\n")) {
+    for (const rawLine of visibleMarkdownLines(content)) {
+      const line = rawLine.trim();
       if (/^##\s+/.test(line)) {
-        inRemoved = line.trim() === "## REMOVED Requirements";
+        inRemoved = line === "## REMOVED Requirements";
         if (inRemoved) hasRemovedSection = true;
         continue;
       }
       if (!inRemoved) continue;
-      const m = /^### Requirement:\s*(.+)$/.exec(line);
-      if (!m) continue;
+      const requirement = requirementTitleFromLine(rawLine);
+      if (!requirement) continue;
       requirements.push({
         capability,
-        requirement: normalizeRequirementTitle(m[1]),
+        requirement,
         specFile: toPosix(relative(projectRoot, file)),
       });
     }

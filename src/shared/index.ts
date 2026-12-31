@@ -100,6 +100,11 @@ export type { WxaProjectResolution, PageManifest } from "./miniprogram.js";
 export { renderWorkflowTemplate } from "./workflow-render.js";
 export type { WorkflowRenderOptions } from "./workflow-render.js";
 export {
+  visibleMarkdownLines,
+  normalizeRequirementTitle,
+  requirementTitleFromLine,
+} from "./requirements.js";
+export {
   detectInstalledLanguage,
   detectSystemLanguage,
   missingEnglishSections,

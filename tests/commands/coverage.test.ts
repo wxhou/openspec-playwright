@@ -137,6 +137,30 @@ describe("parseScenarios", () => {
     expect(scenarios[0].name).toBe("@auth-fail");
   });
 
+  it("ignores requirement and scenario headings inside HTML comments and code blocks", async () => {
+    const { parseScenarios } = await importCoverage();
+    vi.mocked(readFileSync).mockReturnValue(
+      [
+        "<!--",
+        "### Requirement: 注释需求",
+        "#### Scenario: 注释场景",
+        "-->",
+        "```md",
+        "### Requirement: 示例需求",
+        "#### Scenario: 示例场景",
+        "```",
+        "    ### Requirement: 缩进需求",
+        "    #### Scenario: 缩进场景",
+        "### Requirement: 正式需求",
+        "#### Scenario: 正式场景",
+      ].join("\n"),
+    );
+    const scenarios = parseScenarios("/fake/spec.md");
+    expect(scenarios).toHaveLength(1);
+    expect(scenarios[0].name).toBe("正式场景");
+    expect(scenarios[0].requirement).toBe("正式需求");
+  });
+
   it("ignores tags that only appear in fenced or inline code", async () => {
     const { parseScenarios } = await importCoverage();
     vi.mocked(readFileSync).mockReturnValue(

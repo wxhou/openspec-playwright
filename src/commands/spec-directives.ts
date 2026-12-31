@@ -7,7 +7,7 @@
 
 // Anchor format: `// spec: <capability>#<requirement-title-verbatim>`. The
 // title is the exact `### Requirement:` text from the delta spec — no slug
-// conversion, so matching against a main spec is a plain `includes`.
+// conversion, so matching against a main spec is exact title equality.
 
 export interface SpecAnchor {
   capability: string;

@@ -271,7 +271,9 @@ describe("e2e-command template: autonomous mode", () => {
   });
 
   it("does not mark tasks verified when tests were skipped", () => {
-    expect(template).toContain("0 active App Bugs and 0 skipped");
+    expect(template).toContain(
+      "0 active App Bugs, 0 skipped and acceptance evidence is complete",
+    );
     expect(template).toContain("E2E incomplete");
   });
 });

@@ -37,8 +37,23 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Type check templates
+        run: npm run typecheck:templates
+
+      - name: Type check runner
+        run: npm run typecheck:runner
+
+      - name: Type check mini-program templates
+        run: npm run typecheck:templates:miniprogram
+
       - name: Build
         run: npm run build
+
+      - name: Type check docs
+        run: npm run typecheck:docs
+
+      - name: Check file size limits
+        run: npm run check:lines
 
       - name: Run tests
         run: npm run test:run

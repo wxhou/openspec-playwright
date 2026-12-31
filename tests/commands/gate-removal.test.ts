@@ -50,6 +50,56 @@ const writeDelta = (
 const writeTest = (rel: string, body: string): void => write(rel, body);
 
 describe("parseRemovedRequirements", () => {
+  it("ignores HTML-commented REMOVED sections and fenced requirement headings", () => {
+    write(
+      "openspec/changes/demo/specs/coupon/spec.md",
+      [
+        "# Spec Delta",
+        "<!--",
+        "## REMOVED Requirements",
+        "### Requirement: 注释需求",
+        "-->",
+        "",
+        "```md",
+        "## REMOVED Requirements",
+        "### Requirement: 示例需求",
+        "```",
+      ].join("\n"),
+    );
+    expect(parseRemovedRequirements(root, "demo")).toEqual({
+      hasRemovedSection: false,
+      requirements: [],
+    });
+  });
+
+  it("reads only formal requirements when comments and code blocks also contain headings", () => {
+    write(
+      "openspec/changes/demo/specs/coupon/spec.md",
+      [
+        "<!--",
+        "## REMOVED Requirements",
+        "### Requirement: 注释需求",
+        "-->",
+        "## REMOVED Requirements",
+        "### Requirement: 真正删除",
+        "```md",
+        "### Requirement: 示例需求",
+        "```",
+        "    ### Requirement: 缩进需求",
+      ].join("\n"),
+    );
+    expect(parseRemovedRequirements(root, "demo")).toEqual({
+      hasRemovedSection: true,
+      requirements: [
+        {
+          capability: "coupon",
+          requirement: "真正删除",
+          specFile: "openspec/changes/demo/specs/coupon/spec.md",
+        },
+      ],
+    });
+  });
+
   it("reads requirements from one capability", () => {
     writeDelta("coupon", ["优惠券七天后过期"]);
     const parsed = parseRemovedRequirements(root, "demo");

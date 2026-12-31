@@ -11,7 +11,10 @@ import {
   TIMEOUT,
   detectAppServer,
   diagnoseProjectShape,
+  normalizeRequirementTitle,
+  requirementTitleFromLine,
   resolveProjectTarget,
+  visibleMarkdownLines,
 } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
 import { findSpecDuplicates } from "./audit-duplicates.js";
@@ -20,7 +23,6 @@ import {
   directiveProblem,
   extractFixmeLines,
   extractSpecAnchors,
-  normalizeEol,
   type SpecAnchor,
 } from "./spec-directives.js";
 
@@ -285,25 +287,20 @@ function anchorIsFixmeExempt(fixmeLines: Set<number>, line: number): boolean {
   return fixmeLines.has(line);
 }
 
-/** OpenSpec drops a trailing `#` run only when whitespace precedes it. */
-function normalizeRequirementTitle(raw: string): string {
-  return raw.trim().replace(/\s+#+\s*$/, "").trim();
-}
-
-/** Requirement titles an active delta adds, modifies or renames. */
-export function deltaRequirementTitles(content: string): Set<string> {
+/** Requirement titles in a spec body, skipping REMOVED entries. */
+function requirementTitles(content: string): Set<string> {
   const titles = new Set<string>();
   let section = "";
-  for (const rawLine of normalizeEol(content).split("\n")) {
+  for (const rawLine of visibleMarkdownLines(content)) {
     const line = rawLine.trim();
     if (line.startsWith("## ")) {
       section = line;
       continue;
     }
     if (section === "## REMOVED Requirements") continue;
-    const requirement = /^### Requirement:\s*(.+)$/.exec(line);
+    const requirement = requirementTitleFromLine(rawLine);
     if (requirement) {
-      titles.add(normalizeRequirementTitle(requirement[1]));
+      titles.add(requirement);
       continue;
     }
     if (section === "## RENAMED Requirements") {
@@ -312,6 +309,11 @@ export function deltaRequirementTitles(content: string): Set<string> {
     }
   }
   return titles;
+}
+
+/** Requirement titles an active delta adds, modifies or renames. */
+export function deltaRequirementTitles(content: string): Set<string> {
+  return requirementTitles(content);
 }
 
 interface AnchorAuditInput {
@@ -366,9 +368,12 @@ export function auditAnchorsCore(
   const toRelPosix = (absPath: string) =>
     absPath.replace(testsDir + pathSep, "").replaceAll(pathSep, "/");
 
-  const mainSpecCache = new Map<string, string | null>();
-  const getMainSpec = (cap: string): string | null => {
-    if (!mainSpecCache.has(cap)) mainSpecCache.set(cap, readMainSpec(cap));
+  const mainSpecCache = new Map<string, Set<string> | null>();
+  const getMainSpecTitles = (cap: string): Set<string> | null => {
+    if (!mainSpecCache.has(cap)) {
+      const content = readMainSpec(cap);
+      mainSpecCache.set(cap, content === null ? null : requirementTitles(content));
+    }
     return mainSpecCache.get(cap) ?? null;
   };
   const activeCache = new Map<
@@ -423,9 +428,9 @@ export function auditAnchorsCore(
 
     for (const anchor of anchors) {
       if (anchor.line >= 0 && anchorIsFixmeExempt(fixmeLines, anchor.line)) continue;
-      const mainSpec = getMainSpec(anchor.capability);
+      const mainTitles = getMainSpecTitles(anchor.capability);
       const active = getActive(anchor.capability);
-      if (mainSpec === null && !active.exists) {
+      if (mainTitles === null && !active.exists) {
         // A missing capability dir has two very different causes: the anchor
         // misuses a change name (generator slip — the test itself is fine) or
         // the capability was genuinely renamed/removed. Distinguishing them
@@ -445,16 +450,17 @@ export function auditAnchorsCore(
         });
         continue;
       }
-      const inMain = mainSpec?.includes(anchor.requirementTitle) ?? false;
-      const inActive = active.titles.has(
-        normalizeRequirementTitle(anchor.requirementTitle),
-      );
+      const requirementTitle = normalizeRequirementTitle(anchor.requirementTitle);
+      const inMain = mainTitles?.has(requirementTitle) ?? false;
+      const inActive = active.titles.has(requirementTitle);
       if (!inMain && !inActive) {
         // An explicit retire/keep marker is a decision, not an oversight.
         if (isExplicitlyHandled(content, anchor)) continue;
         const archived = readArchivedDeltas(anchor.capability);
         const culprit = archived.find((d) =>
-          d.content.includes(`### Requirement: ${anchor.requirementTitle}`),
+          visibleMarkdownLines(d.content).some(
+            (line) => requirementTitleFromLine(line) === requirementTitle,
+          ),
         );
         const problem = directiveProblem(content, anchor);
         const note = problem ? ` ${problem}` : "";

@@ -6,6 +6,8 @@ import {
   TIMEOUT,
   WEB_SUITE_ROOT,
   diagnoseProjectShape,
+  requirementTitleFromLine,
+  visibleMarkdownLines,
 } from "../shared/index.js";
 import { execFileSync } from "../shared/exec.js";
 import {
@@ -346,77 +348,6 @@ function renderStrictReport(
 
 // ─── Plan coverage (the deterministic gate behind `e2e --auto`) ────────
 
-/** Markdown lines after removing HTML comments and fenced code blocks. */
-function visibleMarkdownLines(text: string): string[] {
-  const lines: string[] = [];
-  let current = "";
-  let i = 0;
-  let inComment = false;
-  let inlineCode = 0;
-  let fence: { char: string; length: number } | null = null;
-
-  const flush = () => {
-    if (current.trim()) lines.push(current);
-    current = "";
-    inlineCode = 0;
-  };
-
-  while (i < text.length) {
-    if (fence) {
-      const lineEnd = text.indexOf("\n", i);
-      const end = lineEnd === -1 ? text.length : lineEnd;
-      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(text.slice(i, end));
-      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
-        fence = null;
-      }
-      i = lineEnd === -1 ? text.length : lineEnd + 1;
-      continue;
-    }
-    const atLineStart = i === 0 || text[i - 1] === "\n";
-    if (atLineStart) {
-      const lineEnd = text.indexOf("\n", i);
-      const end = lineEnd === -1 ? text.length : lineEnd;
-      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text.slice(i, end));
-      if (open && (open[1][0] === "~" || !open[2].includes("`"))) {
-        flush();
-        fence = { char: open[1][0], length: open[1].length };
-        i = lineEnd === -1 ? text.length : lineEnd + 1;
-        continue;
-      }
-    }
-    if (inComment) {
-      const close = text.indexOf("-->", i);
-      if (close === -1) {
-        i = text.length;
-        break;
-      }
-      inComment = false;
-      i = close + 3;
-      continue;
-    }
-    if (text[i] === "`") {
-      let end = i;
-      while (end < text.length && text[end] === "`") end++;
-      const ticks = end - i;
-      if (inlineCode === 0) inlineCode = ticks;
-      else if (inlineCode === ticks) inlineCode = 0;
-      current += text.slice(i, end);
-      i = end;
-      continue;
-    }
-    if (inlineCode === 0 && text.startsWith("<!--", i)) {
-      inComment = true;
-      i += 4;
-      continue;
-    }
-    if (text[i] === "\n") flush();
-    else current += text[i];
-    i++;
-  }
-  flush();
-  return lines;
-}
-
 export function planCoverage(
   scenarios: string[],
   planText: string,
@@ -735,15 +666,15 @@ function readSpecScenarios(specsDir: string): Scenario[] {
 export function parseScenarios(filePath: string): Scenario[] {
   const content = readFileSync(filePath, "utf-8");
   const scenarios: Scenario[] = [];
-  const lines = content.split("\n");
+  const lines = visibleMarkdownLines(content);
   let currentRequirement = "";
 
   let currentScenario: Partial<Scenario> | null = null;
   let descriptionLines: string[] = [];
 
   for (const line of lines) {
-    const requirementMatch = /^###\s+Requirement:\s*(.+?)\s*$/.exec(line);
-    if (requirementMatch) currentRequirement = requirementMatch[1].trim();
+    const requirement = requirementTitleFromLine(line);
+    if (requirement !== null) currentRequirement = requirement;
     const scenarioMatch = line.match(/^#### Scenario:\s*(.+)/);
     if (scenarioMatch) {
       if (currentScenario) {
